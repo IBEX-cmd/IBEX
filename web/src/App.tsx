@@ -85,7 +85,9 @@ function RangeBar({ tick, pos }: { tick: number; pos: Position }) {
 export default function App() {
   const params = new URLSearchParams(location.search)
   const SOAK_WALLET = '0x0000000000000000000000000000000000000000'
-  const [wallet, setWallet] = useState<string>(params.get('wallet') ?? localStorage.getItem('wallet') ?? SOAK_WALLET)
+  // || not ??: an empty string in storage (poisoned by an old build, or a
+  // cleared input) must fall through to the default, not shadow it
+  const [wallet, setWallet] = useState<string>(params.get('wallet') || localStorage.getItem('wallet') || SOAK_WALLET)
   const [pools, setPools] = useState<PoolView[]>([])
   const [wv, setWv] = useState<WalletView | null>(null)
   const [updated, setUpdated] = useState<string>('')
