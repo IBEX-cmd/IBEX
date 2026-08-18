@@ -59,7 +59,9 @@ async function fetchPool(mp: ManagedPool, wallet?: `0x${string}`): Promise<PoolV
       ids.forEach((id, i) => {
         const p = rows[i] as readonly unknown[]
         const pair = new Set([String(p[2]).toLowerCase(), String(p[3]).toLowerCase()])
-        if (pair.has(WETH.toLowerCase()) && pair.has(USDG.toLowerCase()))
+        // exact pool identity: pair AND positions()[4] key — pair-only
+        // matching renders foreign same-pair NFTs on the wrong card
+        if (pair.has(WETH.toLowerCase()) && pair.has(USDG.toLowerCase()) && Number(p[4]) === mp.key)
           positions.push({ tokenId: id, tickLower: Number(p[5]), tickUpper: Number(p[6]), liquidity: p[7] as bigint, staked: false })
       })
     }
@@ -114,7 +116,11 @@ export default function App() {
     return () => clearInterval(t)
   }, [refresh])
 
-  useEffect(() => { localStorage.setItem('wallet', wallet) }, [wallet])
+  useEffect(() => {
+    // persist only deliberate non-empty edits; a shared ?wallet= link must
+    // not clobber the saved wallet, and '' must not shadow the default
+    if (wallet && !params.get('wallet')) localStorage.setItem('wallet', wallet)
+  }, [wallet])
 
   return (
     <div className="app">
