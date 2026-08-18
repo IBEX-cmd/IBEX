@@ -10,6 +10,13 @@ interface Position { tokenId: bigint; tickLower: number; tickUpper: number; liqu
 interface PoolView { mp: ManagedPool; tick: number; spacing: number; positions: Position[] }
 interface WalletView { eth: bigint; weth: bigint; usdg: bigint; up: bigint }
 
+// token addresses per pool for the owned-NFT pair filter
+import { UP_TOKEN } from './chain'
+const POOL_TOKENS: Record<string, [string, string]> = {
+  '0x16679e2ac1A798865eCf1c1639e67693ddB1C220': [WETH.toLowerCase(), USDG.toLowerCase()],
+  '0x23D641FeCcD207E8794c593e8240444A0674C4Ba': [WETH.toLowerCase(), UP_TOKEN.toLowerCase()],
+}
+
 const tickToPrice = (tick: number, dec0: number, dec1: number) =>
   Math.pow(1.0001, tick) * Math.pow(10, dec0 - dec1)
 
@@ -59,9 +66,8 @@ async function fetchPool(mp: ManagedPool, wallet?: `0x${string}`): Promise<PoolV
       ids.forEach((id, i) => {
         const p = rows[i] as readonly unknown[]
         const pair = new Set([String(p[2]).toLowerCase(), String(p[3]).toLowerCase()])
-        // exact pool identity: pair AND positions()[4] key — pair-only
-        // matching renders foreign same-pair NFTs on the wrong card
-        if (pair.has(WETH.toLowerCase()) && pair.has(USDG.toLowerCase()) && Number(p[4]) === mp.key)
+        // exact pool identity: this pool's pair AND positions()[4] key
+        if (pair.has(POOL_TOKENS[mp.pool][0]) && pair.has(POOL_TOKENS[mp.pool][1]) && Number(p[4]) === mp.key)
           positions.push({ tokenId: id, tickLower: Number(p[5]), tickUpper: Number(p[6]), liquidity: p[7] as bigint, staked: false })
       })
     }
@@ -96,7 +102,7 @@ export default function App() {
   const refresh = useCallback(async () => {
     try {
       const w = /^0x[a-fA-F0-9]{40}$/.test(wallet) ? (wallet as `0x${string}`) : undefined
-      const pv = await Promise.all(MANAGED_POOLS.map((mp) => fetchPool(mp, w)))
+      const pv = await Promise.all(MANAGED_POOLS.map((mp) => fetchPool(mp, mp.wallet ?? w)))
       setPools(pv)
       if (w) {
         const [eth, weth, usdg, up] = await Promise.all([

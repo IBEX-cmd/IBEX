@@ -24,24 +24,28 @@ export interface ManagedPool {
   pool: `0x${string}`
   gauge?: `0x${string}`
   key: number   // positions()[4]: tickSpacing (slipstream) or fee (univ3) — exact pool identity
+  wallet?: `0x${string}`   // engine wallet for this pool (one pool per pair per wallet)
   token0: { symbol: string; decimals: number }
   token1: { symbol: string; decimals: number }
 }
 
-// mirrors up_keeper/run.py CONFIGS["soak"]
+// mirrors up_keeper/run.py CONFIGS — one engine wallet per pool
 export const MANAGED_POOLS: ManagedPool[] = [
   {
     label: 'up. WETH/USDG', venue: 'slipstream',
     pool: '0x16679e2ac1A798865eCf1c1639e67693ddB1C220',
     gauge: '0xC39791dF403a77E8Fb0f614d60eD96f790b69343',
     key: 10,
+    wallet: '0x0000000000000000000000000000000000000000',
     token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'USDG', decimals: 6 },
   },
   {
-    label: 'Uni V3 WETH/USDG', venue: 'univ3',
-    pool: '0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca',
-    key: 100,
-    token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'USDG', decimals: 6 },
+    label: 'up. UP/WETH', venue: 'slipstream',
+    pool: '0x23D641FeCcD207E8794c593e8240444A0674C4Ba',
+    gauge: '0x889D370c7cBE4F34334EAAD8498af250297266A7',
+    key: 200,
+    wallet: '0x0000000000000000000000000000000000000000',
+    token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'UP', decimals: 18 },
   },
 ]
 
