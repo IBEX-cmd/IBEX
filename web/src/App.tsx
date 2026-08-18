@@ -11,7 +11,6 @@ interface PoolView { mp: ManagedPool; tick: number; spacing: number; positions: 
 interface WalletView { eth: bigint; weth: bigint; usdg: bigint; up: bigint }
 
 // token addresses per pool for the owned-NFT pair filter
-import { UP_TOKEN } from './chain'
 const POOL_TOKENS: Record<string, [string, string]> = {
   '0x16679e2ac1A798865eCf1c1639e67693ddB1C220': [WETH.toLowerCase(), USDG.toLowerCase()],
   '0x23D641FeCcD207E8794c593e8240444A0674C4Ba': [WETH.toLowerCase(), UP_TOKEN.toLowerCase()],
