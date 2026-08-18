@@ -1,0 +1,165 @@
+import { useCallback, useEffect, useState } from 'react'
+import { formatUnits } from 'viem'
+import {
+  client, ERC20_ABI, GAUGE_ABI, MANAGED_POOLS, NFPM_ABI, POOL_ABI, UNI_NFPM,
+  UNI_POOL_ABI, UP_NFPM, UP_TOKEN, USDG, WETH, type ManagedPool,
+} from './chain'
+import './App.css'
+
+interface Position { tokenId: bigint; tickLower: number; tickUpper: number; liquidity: bigint; staked: boolean; earned?: bigint }
+interface PoolView { mp: ManagedPool; tick: number; spacing: number; positions: Position[] }
+interface WalletView { eth: bigint; weth: bigint; usdg: bigint; up: bigint }
+
+const tickToPrice = (tick: number, dec0: number, dec1: number) =>
+  Math.pow(1.0001, tick) * Math.pow(10, dec0 - dec1)
+
+const MAX_OWNED = 25  // cap enumeration; a keeper wallet holds few NFTs
+
+async function fetchPool(mp: ManagedPool, wallet?: `0x${string}`): Promise<PoolView> {
+  const abi = mp.venue === 'univ3' ? UNI_POOL_ABI : POOL_ABI
+  const [slot0, spacing] = await client.multicall({
+    contracts: [
+      { address: mp.pool, abi, functionName: 'slot0' },
+      { address: mp.pool, abi, functionName: 'tickSpacing' },
+    ],
+    allowFailure: false,
+  })
+  const tick = Number((slot0 as unknown as [bigint, number])[1])
+  const positions: Position[] = []
+  if (wallet) {
+    const nfpm = mp.venue === 'slipstream' ? UP_NFPM : UNI_NFPM
+    if (mp.venue === 'slipstream' && mp.gauge) {
+      const staked = (await client.readContract({ address: mp.gauge, abi: GAUGE_ABI, functionName: 'stakedValues', args: [wallet] })) as bigint[]
+      if (staked.length) {
+        const rows = await client.multicall({
+          contracts: staked.flatMap((id) => [
+            { address: nfpm, abi: NFPM_ABI, functionName: 'positions', args: [id] } as const,
+            { address: mp.gauge!, abi: GAUGE_ABI, functionName: 'earned', args: [wallet, id] } as const,
+          ]),
+          allowFailure: false,
+        })
+        staked.forEach((id, i) => {
+          const p = rows[i * 2] as readonly unknown[]
+          positions.push({ tokenId: id, tickLower: Number(p[5]), tickUpper: Number(p[6]), liquidity: p[7] as bigint, staked: true, earned: rows[i * 2 + 1] as bigint })
+        })
+      }
+    }
+    const n = (await client.readContract({ address: nfpm, abi: NFPM_ABI, functionName: 'balanceOf', args: [wallet] })) as bigint
+    const count = Number(n > BigInt(MAX_OWNED) ? BigInt(MAX_OWNED) : n)
+    if (count > 0) {
+      const ids = (await client.multicall({
+        contracts: Array.from({ length: count }, (_, i) => ({
+          address: nfpm, abi: NFPM_ABI, functionName: 'tokenOfOwnerByIndex', args: [wallet, BigInt(i)] } as const)),
+        allowFailure: false,
+      })) as bigint[]
+      const rows = await client.multicall({
+        contracts: ids.map((id) => ({ address: nfpm, abi: NFPM_ABI, functionName: 'positions', args: [id] } as const)),
+        allowFailure: false,
+      })
+      ids.forEach((id, i) => {
+        const p = rows[i] as readonly unknown[]
+        const pair = new Set([String(p[2]).toLowerCase(), String(p[3]).toLowerCase()])
+        if (pair.has(WETH.toLowerCase()) && pair.has(USDG.toLowerCase()))
+          positions.push({ tokenId: id, tickLower: Number(p[5]), tickUpper: Number(p[6]), liquidity: p[7] as bigint, staked: false })
+      })
+    }
+  }
+  return { mp, tick, spacing: Number(spacing), positions }
+}
+
+function RangeBar({ tick, pos }: { tick: number; pos: Position }) {
+  const w = pos.tickUpper - pos.tickLower
+  const lo = pos.tickLower - w, hi = pos.tickUpper + w   // view window: 3x range width
+  const pct = (t: number) => Math.min(98, Math.max(2, ((t - lo) / (hi - lo)) * 100))
+  const inRange = tick >= pos.tickLower && tick < pos.tickUpper
+  return (
+    <div className="rangebar">
+      <div className="band" style={{ left: `${pct(pos.tickLower)}%`, width: `${pct(pos.tickUpper) - pct(pos.tickLower)}%` }} />
+      <div className={`marker ${inRange ? 'in' : 'out'}`} style={{ left: `${pct(tick)}%` }} />
+    </div>
+  )
+}
+
+export default function App() {
+  const params = new URLSearchParams(location.search)
+  const [wallet, setWallet] = useState<string>(params.get('wallet') ?? localStorage.getItem('wallet') ?? '')
+  const [pools, setPools] = useState<PoolView[]>([])
+  const [wv, setWv] = useState<WalletView | null>(null)
+  const [updated, setUpdated] = useState<string>('')
+  const [err, setErr] = useState<string>('')
+
+  const refresh = useCallback(async () => {
+    try {
+      const w = /^0x[a-fA-F0-9]{40}$/.test(wallet) ? (wallet as `0x${string}`) : undefined
+      const pv = await Promise.all(MANAGED_POOLS.map((mp) => fetchPool(mp, w)))
+      setPools(pv)
+      if (w) {
+        const [eth, weth, usdg, up] = await Promise.all([
+          client.getBalance({ address: w }),
+          client.readContract({ address: WETH, abi: ERC20_ABI, functionName: 'balanceOf', args: [w] }),
+          client.readContract({ address: USDG, abi: ERC20_ABI, functionName: 'balanceOf', args: [w] }),
+          client.readContract({ address: UP_TOKEN, abi: ERC20_ABI, functionName: 'balanceOf', args: [w] }),
+        ])
+        setWv({ eth, weth: weth as bigint, usdg: usdg as bigint, up: up as bigint })
+      } else setWv(null)
+      setUpdated(new Date().toLocaleTimeString())
+      setErr('')
+    } catch (e) { setErr(String(e).slice(0, 140)) }
+  }, [wallet])
+
+  useEffect(() => {
+    refresh()
+    const t = setInterval(refresh, 15000)
+    return () => clearInterval(t)
+  }, [refresh])
+
+  useEffect(() => { localStorage.setItem('wallet', wallet) }, [wallet])
+
+  return (
+    <div className="app">
+      <header>
+        <h1>up-keeper</h1>
+        <span className="sub">Robinhood Chain CL range keeper — live view</span>
+        <input placeholder="bot wallet 0x…" value={wallet} onChange={(e) => setWallet(e.target.value.trim())} />
+      </header>
+      {err && <div className="error">{err}</div>}
+      {wv && (
+        <div className="walletcard">
+          <span>Ξ {Number(formatUnits(wv.eth, 18)).toFixed(4)}</span>
+          <span>WETH {Number(formatUnits(wv.weth, 18)).toFixed(4)}</span>
+          <span>USDG {Number(formatUnits(wv.usdg, 6)).toFixed(2)}</span>
+          <span>UP {Number(formatUnits(wv.up, 18)).toFixed(2)}</span>
+        </div>
+      )}
+      <div className="pools">
+        {pools.map((pv) => {
+          const { mp } = pv
+          const price = tickToPrice(pv.tick, mp.token0.decimals, mp.token1.decimals)
+          return (
+            <div className="poolcard" key={mp.pool}>
+              <div className="poolhead">
+                <b>{mp.label}</b>
+                <span className="venue">{mp.venue}</span>
+                <span className="price">{mp.token1.symbol} {price.toFixed(2)} / {mp.token0.symbol}</span>
+                <span className="tick">tick {pv.tick} · spacing {pv.spacing}</span>
+              </div>
+              {pv.positions.length === 0 && <div className="nopos">no positions {wallet ? '' : '(set wallet above)'}</div>}
+              {pv.positions.map((p) => (
+                <div className="pos" key={String(p.tokenId)}>
+                  <div className="posmeta">
+                    <span>#{String(p.tokenId)}</span>
+                    <span className={p.staked ? 'staked' : 'unstaked'}>{p.staked ? 'staked' : 'unstaked'}</span>
+                    <span>[{p.tickLower}, {p.tickUpper})</span>
+                    {p.earned !== undefined && <span className="earned">earned {Number(formatUnits(p.earned, 18)).toFixed(2)} UP</span>}
+                  </div>
+                  <RangeBar tick={pv.tick} pos={p} />
+                </div>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+      <footer>updated {updated || '…'} · refresh 15s · chain 4663</footer>
+    </div>
+  )
+}

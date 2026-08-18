@@ -1,0 +1,76 @@
+// Robinhood Chain + up-keeper contract config
+import { createPublicClient, defineChain, http } from 'viem'
+
+export const robinhoodChain = defineChain({
+  id: 4663,
+  name: 'Robinhood Chain',
+  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+  rpcUrls: { default: { http: ['https://rpc.mainnet.chain.robinhood.com', 'https://robinhood-rpc.publicnode.com'] } },
+  blockExplorers: { default: { name: 'Blockscout', url: 'https://robinhoodchain.blockscout.com' } },
+  contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
+})
+
+export const client = createPublicClient({ chain: robinhoodChain, transport: http() })
+
+export const UP_TOKEN = '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as const
+export const WETH = '0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73' as const
+export const USDG = '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168' as const
+export const UP_NFPM = '0x07F44c47743A2f36414A82b9F558ECFCf0EEdCEf' as const
+export const UNI_NFPM = '0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3' as const
+
+export interface ManagedPool {
+  label: string
+  venue: 'slipstream' | 'univ3'
+  pool: `0x${string}`
+  gauge?: `0x${string}`
+  token0: { symbol: string; decimals: number }
+  token1: { symbol: string; decimals: number }
+}
+
+// mirrors up_keeper/run.py CONFIGS["soak"]
+export const MANAGED_POOLS: ManagedPool[] = [
+  {
+    label: 'up. WETH/USDG', venue: 'slipstream',
+    pool: '0x16679e2ac1A798865eCf1c1639e67693ddB1C220',
+    gauge: '0xC39791dF403a77E8Fb0f614d60eD96f790b69343',
+    token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'USDG', decimals: 6 },
+  },
+  {
+    label: 'Uni V3 WETH/USDG', venue: 'univ3',
+    pool: '0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca',
+    token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'USDG', decimals: 6 },
+  },
+]
+
+export const POOL_ABI = [
+  { name: 'slot0', type: 'function', stateMutability: 'view', inputs: [],
+    outputs: [{ type: 'uint160' }, { type: 'int24' }, { type: 'uint16' }, { type: 'uint16' }, { type: 'uint16' }, { type: 'bool' }] },
+  { name: 'tickSpacing', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'int24' }] },
+] as const
+
+// Uni v3 slot0 has 7 fields; only first two are used, so a loose ABI works for both venues
+export const UNI_POOL_ABI = [
+  { name: 'slot0', type: 'function', stateMutability: 'view', inputs: [],
+    outputs: [{ type: 'uint160' }, { type: 'int24' }, { type: 'uint16' }, { type: 'uint16' }, { type: 'uint16' }, { type: 'uint8' }, { type: 'bool' }] },
+  { name: 'tickSpacing', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'int24' }] },
+] as const
+
+export const ERC20_ABI = [
+  { name: 'balanceOf', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] },
+] as const
+
+export const NFPM_ABI = [
+  { name: 'balanceOf', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] },
+  { name: 'tokenOfOwnerByIndex', type: 'function', stateMutability: 'view',
+    inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [{ type: 'uint256' }] },
+  { name: 'positions', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }],
+    outputs: [{ type: 'uint96' }, { type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'int24' },
+              { type: 'int24' }, { type: 'int24' }, { type: 'uint128' }, { type: 'uint256' }, { type: 'uint256' },
+              { type: 'uint128' }, { type: 'uint128' }] },
+] as const
+
+export const GAUGE_ABI = [
+  { name: 'stakedValues', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256[]' }] },
+  { name: 'earned', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [{ type: 'uint256' }] },
+  { name: 'rewardRate', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+] as const

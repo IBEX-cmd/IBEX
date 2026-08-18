@@ -1,0 +1,26 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #0d1117; color: #e6edf3; font: 14px/1.5 -apple-system, 'Segoe UI', sans-serif; }
+.app { max-width: 860px; margin: 0 auto; padding: 24px 16px; }
+header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+h1 { font-size: 22px; margin: 0; }
+.sub { color: #8b949e; font-size: 13px; flex: 1; }
+header input { background: #161b22; border: 1px solid #30363d; color: #e6edf3; border-radius: 6px; padding: 6px 10px; width: 340px; font-family: ui-monospace, monospace; font-size: 12px; }
+.error { background: #3d1d1d; border: 1px solid #f85149; border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; font-size: 12px; }
+.walletcard { display: flex; gap: 18px; background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 10px 16px; margin-bottom: 16px; font-family: ui-monospace, monospace; font-size: 13px; }
+.pools { display: flex; flex-direction: column; gap: 14px; }
+.poolcard { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 14px 16px; }
+.poolhead { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.venue { font-size: 11px; color: #0d1117; background: #58a6ff; border-radius: 4px; padding: 1px 6px; }
+.price { font-family: ui-monospace, monospace; }
+.tick { color: #8b949e; font-size: 12px; }
+.nopos { color: #8b949e; font-size: 13px; margin-top: 8px; }
+.pos { margin-top: 10px; }
+.posmeta { display: flex; gap: 12px; font-size: 12px; font-family: ui-monospace, monospace; margin-bottom: 4px; }
+.staked { color: #3fb950; } .unstaked { color: #d29922; }
+.earned { color: #58a6ff; }
+.rangebar { position: relative; height: 14px; background: #21262d; border-radius: 7px; overflow: hidden; }
+.band { position: absolute; top: 0; bottom: 0; background: #1f6feb55; border-left: 1px solid #58a6ff; border-right: 1px solid #58a6ff; }
+.marker { position: absolute; top: 0; bottom: 0; width: 3px; border-radius: 2px; }
+.marker.in { background: #3fb950; } .marker.out { background: #f85149; }
+footer { margin-top: 18px; color: #8b949e; font-size: 12px; }
