@@ -1,0 +1,5 @@
+@openzeppelin/contracts/=vendored/openzeppelin-contracts/contracts/
+@openzeppelin/contracts-upgradeable/=vendored/openzeppelin-contracts-upgradeable/contracts/
+@uniswap/v3-core/=vendored/v3-core/
+@uniswap/v3-periphery/=vendored/v3-periphery/
+forge-std/=lib/forge-std/src/
