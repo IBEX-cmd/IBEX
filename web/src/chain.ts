@@ -47,6 +47,14 @@ export const MANAGED_POOLS: ManagedPool[] = [
     wallet: '0x0000000000000000000000000000000000000000',
     token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'UP', decimals: 18 },
   },
+  {
+    label: 'up. UP/WETH (b)', venue: 'slipstream',
+    pool: '0x23D641FeCcD207E8794c593e8240444A0674C4Ba',
+    gauge: '0x889D370c7cBE4F34334EAAD8498af250297266A7',
+    key: 200,
+    wallet: '0x0000000000000000000000000000000000000000',
+    token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'UP', decimals: 18 },
+  },
 ]
 
 export const POOL_ABI = [
