@@ -11,9 +11,15 @@ interface PoolView { mp: ManagedPool; tick: number; spacing: number; positions: 
 interface WalletView { eth: bigint; weth: bigint; usdg: bigint; up: bigint }
 
 // token addresses per pool for the owned-NFT pair filter
+const YARD = '0xE3FA12dA7fa026B21817f16622E8AE48fA785166'
+const NVDA = '0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC'
+const AAPL = '0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9'
 const POOL_TOKENS: Record<string, [string, string]> = {
   '0x16679e2ac1A798865eCf1c1639e67693ddB1C220': [WETH.toLowerCase(), USDG.toLowerCase()],
   '0x23D641FeCcD207E8794c593e8240444A0674C4Ba': [WETH.toLowerCase(), UP_TOKEN.toLowerCase()],
+  '0xEbc250ae14467403029D4943CA4ad4B53B511f34': [WETH.toLowerCase(), YARD.toLowerCase()],
+  '0x18A5aF4E442F8be68968Cc1f00D537F8af2D12Cd': [USDG.toLowerCase(), NVDA.toLowerCase()],
+  '0x19D55ABa3E5d2C389B7011c634725136dFDcaE33': [USDG.toLowerCase(), AAPL.toLowerCase()],
 }
 
 const tickToPrice = (tick: number, dec0: number, dec1: number) =>

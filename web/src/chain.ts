@@ -55,6 +55,30 @@ export const MANAGED_POOLS: ManagedPool[] = [
     wallet: '0x0000000000000000000000000000000000000000',
     token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'UP', decimals: 18 },
   },
+  {
+    label: 'up. YARD/WETH', venue: 'slipstream',
+    pool: '0xEbc250ae14467403029D4943CA4ad4B53B511f34',
+    gauge: '0x8aBF9BCd988d45D620ffc271088D88CF528388C6',
+    key: 2000,
+    wallet: '0x0000000000000000000000000000000000000000',
+    token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'YARD', decimals: 18 },
+  },
+  {
+    label: 'up. NVDA/USDG', venue: 'slipstream',
+    pool: '0x18A5aF4E442F8be68968Cc1f00D537F8af2D12Cd',
+    gauge: '0xCeE5D9356415A28407F723b1F5837F79de7D67EC',
+    key: 60,
+    wallet: '0x0000000000000000000000000000000000000000',
+    token0: { symbol: 'USDG', decimals: 6 }, token1: { symbol: 'NVDA', decimals: 18 },
+  },
+  {
+    label: 'up. AAPL/USDG', venue: 'slipstream',
+    pool: '0x19D55ABa3E5d2C389B7011c634725136dFDcaE33',
+    gauge: '0x9E0Fb6dFb40Bb8A8F7495E2f16c40373e2c90eae',
+    key: 60,
+    wallet: '0x0000000000000000000000000000000000000000',
+    token0: { symbol: 'USDG', decimals: 6 }, token1: { symbol: 'AAPL', decimals: 18 },
+  },
 ]
 
 export const POOL_ABI = [
