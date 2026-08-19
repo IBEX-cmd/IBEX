@@ -8,6 +8,7 @@ import "../src/FeeTransferHelper.sol";
 import "../src/adapters/AerodromePositionAdapter.sol";
 import "../src/adapters/AerodromeRewardAdapter.sol";
 import "@openzeppelin/contracts/proxy/transparent/TransparentUpgradeableProxy.sol";
+import "../src/FeeTransferHelper.sol";
 
 /// @notice Fork test: the full audited stack deploys, wires, and accepts the
 /// launch pool on live Robinhood Chain state.
@@ -27,6 +28,7 @@ contract DeployGraphTest is Test {
 
     SnuggleVaultUpgradeable vault;
     StakingManager sm;
+    FeeTransferHelper feeHelper;
     AerodromePositionAdapter posAdapter;
     AerodromeRewardAdapter rewAdapter;
 
@@ -45,13 +47,23 @@ contract DeployGraphTest is Test {
             UP_VOTER, UP_NFPM, UP_CL_FACTORY, UP_TOKEN,
             address(vault), address(sm), treasury);
 
+        feeHelper = new FeeTransferHelper(
+            address(vault), address(sm), POOL, UP_NFPM, int24(10));
+
         vm.startPrank(owner);
         vault.setAdminSatellite(owner);          // owner acts as satellite (v1)
         vault.setStakingManager(address(sm));
+        // full staking chain: vault -> sm.tryStake -> rewardAdapter -> gauge
+        rewAdapter.setStakingManager(address(sm));
+        sm.setFeeTransferHelper(address(feeHelper));
         vault.setPerformanceFee(400);            // the 4% decision
+        // Slipstream semantics: the adapter forwards `fee` into
+        // MintParams.tickSpacing (Slipstream pools are keyed by spacing, not
+        // fee) — so fee MUST carry the tick spacing here. MaxFi's own
+        // convention for Aerodrome pools.
         vault.addPoolDirect(
             keccak256("up:WETH/USDG"), POOL, WETH, USDG,
-            uint24(500), int24(10), address(posAdapter), address(rewAdapter), UP_NFPM);
+            uint24(10), int24(10), address(posAdapter), address(rewAdapter), UP_NFPM);
         vm.stopPrank();
     }
 

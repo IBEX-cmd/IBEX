@@ -20,10 +20,18 @@ via-IR (matches their production build).
    adapters we don't use, Chainlink keeper glue)
 2. ~~SlipstreamPositionAdapter~~ DONE: AerodromePositionAdapter deploys as-is (interface identical)
 3. ~~SlipstreamRewardAdapter~~ DONE: AerodromeRewardAdapter deploys as-is (UP in the reward-token slot)
-4. Zap periphery: ETH in -> wrap/swap/mint/stake; zap-out on withdraw
+4. ~~Zap contract~~ CANCELLED for v1: vault binds owner to msg.sender (no
+   depositFor), and a zap contract would custody positions. Instead the
+   ETH-in flow is FRONTEND-ORCHESTRATED (router accepts native ETH; swap ->
+   approve -> deposit, wallet-batched). Zero new Solidity shipped. Zap+
+   depositFor = v2 candidate, reviewed together.
 5. Fee plumbing at 4% performance (Snuggle ships 15% — config change)
 6. One-click withdraw: user-signed vault.withdraw(), atomic, keeper-free
-7. Foundry fork tests vs live RH chain (FORK_RPC=blxrbdn), mirroring the
-   Python suites' scenarios + MaxFi's V22-V40 audit checklist
+7. DONE: fork tests 8/8 vs live RH chain (DeployGraph 3 + VaultLifecycle 5:
+   deposit->stake->earn, claim pays exactly 96% (4% fee VERIFIED), keeper
+   push->track->snuggle->restake, withdraw-with-keeper-dead, stranger
+   rejected). Gotchas encoded in tests: Slipstream pools take tickSpacing in
+   the fee field; reward ADAPTER is the gauge depositor; snuggle re-mints a
+   new NFT id.
 8. Free ultra review -> fix -> testnet 46630 -> guarded mainnet (TVL cap)
 # deps: run 'forge install foundry-rs/forge-std' after clone (lib/ untracked)
