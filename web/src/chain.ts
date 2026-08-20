@@ -79,6 +79,14 @@ export const MANAGED_POOLS: ManagedPool[] = [
     wallet: '0x0000000000000000000000000000000000000000',
     token0: { symbol: 'USDG', decimals: 6 }, token1: { symbol: 'AAPL', decimals: 18 },
   },
+  {
+    // engine wallet pending — generated on the box that runs it, added here then
+    label: 'up. WETH/STONKBROKER', venue: 'slipstream',
+    pool: '0xB11ba9a4d345434c25d625C076f23Ad14abC6B3c',
+    gauge: '0x534577F108201CDD0f121ED5f7Ff97B8994bbD07',
+    key: 200,
+    token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'STONKBROKER', decimals: 18 },
+  },
 ]
 
 export const POOL_ABI = [
