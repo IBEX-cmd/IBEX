@@ -55,6 +55,36 @@ contract Deploy is Script {
             UP_VOTER, UP_NFPM, UP_CL_FACTORY, UP_TOKEN,
             address(vault), address(sm), treasury);
 
+        // 4. full wiring IN the broadcast (audit: console-only runbooks get
+        // missed; a skipped setPerformanceFee silently charges the 15%
+        // initialize default, a skipped setFeeTransferHelper leaves a
+        // codeless address(0) whose failure ESCAPES the SM's try/catch and
+        // bricks fee-bearing withdrawals). The broadcast key MUST be OWNER:
+        // every call below is owner- or satellite-gated (satellite = owner
+        // in v1) and reverts loudly otherwise. sm.setFeeTransferHelper is
+        // gated on vault.owner(), NOT the satellite.
+        vault.setAdminSatellite(owner);
+        vault.setStakingManager(address(sm));
+        sm.setFeeTransferHelper(address(feeHelper));
+        vault.setPerformanceFee(400);            // the 4% decision
+
+        // gauge must exist and be alive, or deposits silently sit unstaked
+        // earning zero emissions (StakingManager.tryStake soft-fails)
+        rewAdapter.validatePool(POOL_WETH_USDG);
+        vault.addPoolDirect(
+            keccak256("up:WETH/USDG"), POOL_WETH_USDG, WETH, USDG,
+            uint24(10), int24(10), address(posAdapter), address(rewAdapter), UP_NFPM);
+
+        // V19-I-06 phantom pool: addPoolDirect is the ONLY path that grants
+        // the vault's ERC20 allowances, and the FeeTransferHelper needs them
+        // to move trading-fee performance/referral/compound legs out of the
+        // vault. Without this, every such transfer silently no-ops (try/
+        // catch) and the tokens strand in the vault, which has no rescue.
+        // Every future pool with NEW tokens needs its own phantom entry.
+        vault.addPoolDirect(
+            keccak256("phantom:feeHelper:WETH/USDG"), POOL_WETH_USDG, WETH, USDG,
+            uint24(10), int24(10), address(feeHelper), address(0), UP_NFPM);
+
         vm.stopBroadcast();
 
         console.log("vault (proxy):", address(vault));
@@ -63,8 +93,5 @@ contract Deploy is Script {
         console.log("feeHelper:", address(feeHelper));
         console.log("positionAdapter:", address(posAdapter));
         console.log("rewardAdapter:", address(rewAdapter));
-        console.log("NEXT (as owner): setAdminSatellite(owner); then as satellite:");
-        console.log("  setStakingManager, setPerformanceFee(400), addPoolDirect(WETH/USDG)");
-        console.log("  sm.setFeeTransferHelper(feeHelper)");
     }
 }

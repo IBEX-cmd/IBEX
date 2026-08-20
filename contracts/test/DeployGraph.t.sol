@@ -53,10 +53,12 @@ contract DeployGraphTest is Test {
         vm.startPrank(owner);
         vault.setAdminSatellite(owner);          // owner acts as satellite (v1)
         vault.setStakingManager(address(sm));
-        // full staking chain: vault -> sm.tryStake -> rewardAdapter -> gauge
-        rewAdapter.setStakingManager(address(sm));
+        // (rewAdapter's stakingManager is set by its constructor arg — no
+        // separate wiring call exists; keep test wiring identical to script)
         sm.setFeeTransferHelper(address(feeHelper));
         vault.setPerformanceFee(400);            // the 4% decision
+        // gauge liveness gate, same as the deploy script
+        rewAdapter.validatePool(POOL);
         // Slipstream semantics: the adapter forwards `fee` into
         // MintParams.tickSpacing (Slipstream pools are keyed by spacing, not
         // fee) — so fee MUST carry the tick spacing here. MaxFi's own
@@ -64,6 +66,13 @@ contract DeployGraphTest is Test {
         vault.addPoolDirect(
             keccak256("up:WETH/USDG"), POOL, WETH, USDG,
             uint24(10), int24(10), address(posAdapter), address(rewAdapter), UP_NFPM);
+        // V19-I-06 phantom pool: grants the vault's WETH/USDG allowances to
+        // the FeeTransferHelper (addPoolDirect is the only approval path);
+        // without it every SM fee transfer silently strands tokens in the
+        // vault. Mirrors Deploy.s.sol exactly.
+        vault.addPoolDirect(
+            keccak256("phantom:feeHelper:WETH/USDG"), POOL, WETH, USDG,
+            uint24(10), int24(10), address(feeHelper), address(0), UP_NFPM);
         vm.stopPrank();
     }
 
