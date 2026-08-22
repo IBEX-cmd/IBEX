@@ -88,12 +88,19 @@ export const MANAGED_POOLS: ManagedPool[] = [
     token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'UP', decimals: 18 },
   },
   {
-    // engine wallet pending — generated on the box that runs it, added here then
     label: 'up. WETH/STONKBROKER', venue: 'slipstream',
     pool: '0xB11ba9a4d345434c25d625C076f23Ad14abC6B3c',
     gauge: '0x534577F108201CDD0f121ED5f7Ff97B8994bbD07',
     key: 200,
+    wallet: '0x0000000000000000000000000000000000000000',
     token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'STONKBROKER', decimals: 18 },
+  },
+  {
+    label: 'uni. WETH/USDG', venue: 'univ3',
+    pool: '0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca',
+    key: 100,   // REAL fee tier: canonical Uni V3 keys positions by fee
+    wallet: '0x0000000000000000000000000000000000000000',
+    token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'USDG', decimals: 6 },
   },
 ]
 

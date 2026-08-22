@@ -22,6 +22,7 @@ const POOL_TOKENS: Record<string, [string, string]> = {
   '0x18A5aF4E442F8be68968Cc1f00D537F8af2D12Cd': [USDG.toLowerCase(), NVDA.toLowerCase()],
   '0x19D55ABa3E5d2C389B7011c634725136dFDcaE33': [USDG.toLowerCase(), AAPL.toLowerCase()],
   '0xB11ba9a4d345434c25d625C076f23Ad14abC6B3c': [WETH.toLowerCase(), STONK.toLowerCase()],
+  '0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca': [WETH.toLowerCase(), USDG.toLowerCase()],
 }
 
 const tickToPrice = (tick: number, dec0: number, dec1: number) =>
