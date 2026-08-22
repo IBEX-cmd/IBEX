@@ -59,6 +59,9 @@ contract DeployGraphTest is Test {
         vault.setPerformanceFee(400);            // the 4% decision
         // gauge liveness gate, same as the deploy script
         rewAdapter.validatePool(POOL);
+        // registration cross-validation, same as the deploy script (audit)
+        require(posAdapter.getPool(WETH, USDG, uint24(10)) == POOL, "pool/fee mismatch");
+        require(posAdapter.getTickSpacing(POOL) == int24(10), "ts mismatch");
         // Slipstream semantics: the adapter forwards `fee` into
         // MintParams.tickSpacing (Slipstream pools are keyed by spacing, not
         // fee) — so fee MUST carry the tick spacing here. MaxFi's own

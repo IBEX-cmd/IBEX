@@ -23,7 +23,6 @@ contract UniswapV3PositionAdapter is IPositionAdapter {
     address public immutable vault;
 
     error NotAuthorized();
-    error PoolDoesNotExist();
     error InvalidAddress();
     error InvalidTWAPInterval();
     error TWAPObservationFailed();
@@ -212,7 +211,10 @@ contract UniswapV3PositionAdapter is IPositionAdapter {
     }
 
     /// @inheritdoc IPositionAdapter
-    function approvePosition(uint256 tokenId) external override onlyVault {
-        nftPositionManager.approve(vault, tokenId);
+    /// @dev TRUE no-op per the interface doc (audit): the vault already owns
+    /// canonical-Uniswap NFTs and ERC721.approve(owner) REVERTS with
+    /// 'approval to current owner' — and there is no gauge to approve for.
+    function approvePosition(uint256 tokenId) external view override onlyVault {
+        tokenId; // silence
     }
 }

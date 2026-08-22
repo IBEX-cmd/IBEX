@@ -21,7 +21,6 @@ interface IUniV3PoolMin {
         bool unlocked
     );
     function tickSpacing() external view returns (int24);
-    function fee() external view returns (uint24);
     function observe(uint32[] calldata secondsAgos) external view returns (
         int56[] memory tickCumulatives,
         uint160[] memory secondsPerLiquidityCumulativeX128s

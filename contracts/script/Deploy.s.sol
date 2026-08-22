@@ -71,6 +71,14 @@ contract Deploy is Script {
         // gauge must exist and be alive, or deposits silently sit unstaked
         // earning zero emissions (StakingManager.tryStake soft-fails)
         rewAdapter.validatePool(POOL_WETH_USDG);
+        // audit: addPoolDirect stores pool/fee/tickSpacing with ZERO
+        // cross-validation, and the Slipstream ts-in-fee convention makes
+        // fat-fingering it easy. Bind them here: the adapter must resolve
+        // this exact pool from (tokens, fee-field) and agree on spacing.
+        require(posAdapter.getPool(WETH, USDG, uint24(10)) == POOL_WETH_USDG,
+            "pool/fee mismatch");
+        require(posAdapter.getTickSpacing(POOL_WETH_USDG) == int24(10),
+            "tickSpacing mismatch");
         vault.addPoolDirect(
             keccak256("up:WETH/USDG"), POOL_WETH_USDG, WETH, USDG,
             uint24(10), int24(10), address(posAdapter), address(rewAdapter), UP_NFPM);

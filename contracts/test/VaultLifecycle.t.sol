@@ -251,9 +251,11 @@ contract VaultLifecycleTest is DeployGraphTest {
     function _pushPriceBelow(int24 lower) internal {
         // wrap fresh WETH: borrowing push capital from the pool broke when
         // LPs drained it (live-state drift, 2026-08-22)
-        vm.deal(bob, 6 ether);
+        // budget must exceed the loop's max spend (30 x 0.4 = 12) or the
+        // failure mode is an opaque router revert, not the labeled assert
+        vm.deal(bob, 14 ether);
         vm.startPrank(bob);
-        IWETHLike(WETH).deposit{value: 5 ether}();
+        IWETHLike(WETH).deposit{value: 13 ether}();
         IERC20Like(WETH).approve(ROUTER, type(uint256).max);
         for (uint256 i; i < 30; ++i) {
             (, int24 tick,,,,) = ICLPoolLike(POOL).slot0();

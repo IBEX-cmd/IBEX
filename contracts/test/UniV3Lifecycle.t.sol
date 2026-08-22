@@ -4,6 +4,10 @@ pragma solidity ^0.8.20;
 import "./DeployGraph.t.sol";
 import "../src/adapters/UniswapV3PositionAdapter.sol";
 
+interface IWETHLike2 {
+    function deposit() external payable;
+}
+
 interface IERC20Like2 {
     function balanceOf(address) external view returns (uint256);
     function approve(address, uint256) external returns (bool);
@@ -51,6 +55,10 @@ contract UniV3LifecycleTest is DeployGraphTest {
     function setUp() public override {
         super.setUp();
         uniAdapter = new UniswapV3PositionAdapter(UNI_NFPM2, UNI_FACTORY, address(vault));
+        // registration cross-validation (audit): REAL fee tier must resolve
+        // this pool and the spacing field must match the pool's own
+        require(uniAdapter.getPool(WETH, USDG, uint24(100)) == UNI_POOL, "uni pool/fee mismatch");
+        require(uniAdapter.getTickSpacing(UNI_POOL) == int24(1), "uni ts mismatch");
         vm.prank(owner);
         // REAL fee tier in the fee field (canonical convention), no reward adapter
         vault.addPoolDirect(
@@ -110,16 +118,26 @@ contract UniV3LifecycleTest is DeployGraphTest {
         // trade through the position's range to accrue fees both ways
         _swapBothWays(dave, 5 ether);
         uint256 w0 = IERC20Like2(WETH).balanceOf(carol);
+        uint256 u0 = IERC20Like2(USDG).balanceOf(carol);
         uint256 tw0 = IERC20Like2(WETH).balanceOf(treasury);
+        uint256 tu0 = IERC20Like2(USDG).balanceOf(treasury);
         vm.prank(carol);
         vault.harvest(tokenId);
         uint256 gained = IERC20Like2(WETH).balanceOf(carol) - w0;
+        uint256 gainedU = IERC20Like2(USDG).balanceOf(carol) - u0;
         uint256 tGained = IERC20Like2(WETH).balanceOf(treasury) - tw0;
-        assertGt(gained, 0, "user received trading fees");
-        assertGt(tGained, 0, "treasury received cut via FeeTransferHelper");
-        // 4% of the total harvested WETH leg, tight tolerance
+        uint256 tGainedU = IERC20Like2(USDG).balanceOf(treasury) - tu0;
+        // BOTH legs must flow (audit: the fee pipeline is silent-forgo by
+        // design — a stranded USDG leg produced zero reverts and was
+        // invisible to a WETH-only assertion)
+        assertGt(gained, 0, "user received WETH fees");
+        assertGt(gainedU, 0, "user received USDG fees");
+        assertGt(tGained, 0, "treasury WETH cut via FeeTransferHelper");
+        assertGt(tGainedU, 0, "treasury USDG cut via FeeTransferHelper");
         assertApproxEqRel(tGained, ((gained + tGained) * 400) / 10000,
-            0.001e18, "4pct split on trading fees");
+            0.001e18, "4pct split WETH leg");
+        assertApproxEqRel(tGainedU, ((gainedU + tGainedU) * 400) / 10000,
+            0.001e18, "4pct split USDG leg");
     }
 
     function test_uni_harvest_reverts_with_no_fees() public {
@@ -129,12 +147,12 @@ contract UniV3LifecycleTest is DeployGraphTest {
         vault.harvest(tokenId);
     }
 
-    function test_uni_keeper_snuggles_unstaked_position() public {
-        uint256 tokenId = _depositUni(carol);
-        (,,, int24 lower,,) = _uniTicks(tokenId);
-        // push price below range with one-way swaps
-        _fundUni(dave, 60 ether, 0);
+    function _pushUniBelow(int24 lower) internal {
+        // wrap fresh WETH (audit: borrowing push capital from the pool is
+        // the live-state-drift pattern that broke the slipstream suite)
+        vm.deal(dave, 70 ether);
         vm.startPrank(dave);
+        IWETHLike2(WETH).deposit{value: 65 ether}();
         IERC20Like2(WETH).approve(ROUTER02, type(uint256).max);
         for (uint256 i; i < 40; ++i) {
             (, int24 t,,,,,) = IUniPoolLike(UNI_POOL).slot0();
@@ -145,6 +163,12 @@ contract UniV3LifecycleTest is DeployGraphTest {
         vm.stopPrank();
         (, int24 tickNow,,,,,) = IUniPoolLike(UNI_POOL).slot0();
         assertTrue(tickNow < lower, "push failed");
+    }
+
+    function test_uni_keeper_snuggles_unstaked_position() public {
+        uint256 tokenId = _depositUni(carol);
+        (,,, int24 lower,,) = _uniTicks(tokenId);
+        _pushUniBelow(lower);
         vm.warp(block.timestamp + 600);
 
         vm.startPrank(keeper);
@@ -152,11 +176,66 @@ contract UniV3LifecycleTest is DeployGraphTest {
         vault.executeKeeperAction(tokenId, 2);
         vm.stopPrank();
 
-        // snuggle re-mints; new NFT must again sit in VAULT custody (no gauge)
-        // find carol's live position id via the vault's position record
-        // (old id burned): ownerOf on old id must revert
+        // audit: proving only 'old NFT burned' passes even if the re-mint
+        // produced garbage. Assert the FULL post-state: a new id is recorded
+        // for carol, it sits in VAULT custody, carries real liquidity, and
+        // its range moved toward the pushed price.
         vm.expectRevert();
         IERC721Like(UNI_NFPM2).ownerOf(tokenId);
+        uint256 newId = vault.userPositions(carol, 0);
+        assertTrue(newId != 0 && newId != tokenId, "new position recorded");
+        assertEq(IERC721Like(UNI_NFPM2).ownerOf(newId), address(vault), "vault custody");
+        (,,, int24 nLower, int24 nUpper, uint128 nLiq) = _uniTicks(newId);
+        assertGt(nLiq, 0, "re-mint carries real liquidity");
+        assertTrue(nLower != lower, "range moved");
+        (, int24 tickNow,,,,,) = IUniPoolLike(UNI_POOL).slot0();
+        assertTrue(nLower - 120 <= tickNow && tickNow <= nUpper + 120,
+            "new range near current price");
+    }
+
+    function test_uni_manual_snuggle_by_user() public {
+        uint256 tokenId = _depositUni(carol);
+        (,,, int24 lower,,) = _uniTicks(tokenId);
+        _pushUniBelow(lower);
+        vm.warp(block.timestamp + 600);
+        vm.prank(carol);
+        vault.manualSnuggle(tokenId);
+        uint256 newId = vault.userPositions(carol, 0);
+        assertTrue(newId != tokenId, "manual snuggle re-minted");
+        assertEq(IERC721Like(UNI_NFPM2).ownerOf(newId), address(vault));
+        (,,,,, uint128 nLiq) = _uniTicks(newId);
+        assertGt(nLiq, 0);
+    }
+
+    function test_uni_withdraw_returning_nft_to_user() public {
+        // audit: the uni returnNFT path is a different branch than
+        // slipstream (no gauge unstake; direct NFPM.safeTransferFrom out of
+        // vault custody) and was never tested — a user exit path
+        uint256 tokenId = _depositUni(carol);
+        vm.warp(block.timestamp + 1 days);
+        vm.prank(carol);
+        vault.withdraw(tokenId, true);
+        assertEq(IERC721Like(UNI_NFPM2).ownerOf(tokenId), carol, "user holds the NFT");
+    }
+
+    function test_uni_referred_harvest_pays_referrer() public {
+        // audit: trading-fee referral (the ONLY referral revenue on the uni
+        // lane) was untested in every suite — silent-fallback design
+        _fundUni(carol, 0.05 ether, 100e6);
+        vm.startPrank(carol);
+        IERC20Like2(WETH).approve(address(vault), type(uint256).max);
+        IERC20Like2(USDG).approve(address(vault), type(uint256).max);
+        uint256 tokenId = vault.deposit(
+            UNI_POOL_ID, 0.05 ether, 100e6, uint24(60), 0, true, true,
+            block.timestamp + 1800, dave);   // dave refers carol
+        vm.stopPrank();
+        _swapBothWays(makeAddr("erin"), 5 ether);
+        uint256 d0 = IERC20Like2(WETH).balanceOf(dave);
+        uint256 dU0 = IERC20Like2(USDG).balanceOf(dave);
+        vm.prank(carol);
+        vault.harvest(tokenId);
+        assertGt(IERC20Like2(WETH).balanceOf(dave) - d0, 0, "referrer paid WETH");
+        assertGt(IERC20Like2(USDG).balanceOf(dave) - dU0, 0, "referrer paid USDG");
     }
 
     function test_uni_withdraw_returns_both_legs() public {
