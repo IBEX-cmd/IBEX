@@ -15,6 +15,7 @@ const YARD = '0xE3FA12dA7fa026B21817f16622E8AE48fA785166'
 const NVDA = '0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC'
 const AAPL = '0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9'
 const STONK = '0xe934e36A439C94017B64a3FecE66AF12099aBF50'
+const CASHCAT = '0x020bfC650A365f8BB26819deAAbF3E21291018b4'
 const POOL_TOKENS: Record<string, [string, string]> = {
   '0x16679e2ac1A798865eCf1c1639e67693ddB1C220': [WETH.toLowerCase(), USDG.toLowerCase()],
   '0x23D641FeCcD207E8794c593e8240444A0674C4Ba': [WETH.toLowerCase(), UP_TOKEN.toLowerCase()],
@@ -23,6 +24,7 @@ const POOL_TOKENS: Record<string, [string, string]> = {
   '0x19D55ABa3E5d2C389B7011c634725136dFDcaE33': [USDG.toLowerCase(), AAPL.toLowerCase()],
   '0xB11ba9a4d345434c25d625C076f23Ad14abC6B3c': [WETH.toLowerCase(), STONK.toLowerCase()],
   '0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca': [WETH.toLowerCase(), USDG.toLowerCase()],
+  '0xA70fc67C9F69da90B63a0e4C05D229954574E313': [CASHCAT.toLowerCase(), WETH.toLowerCase()],
 }
 
 const tickToPrice = (tick: number, dec0: number, dec1: number) =>

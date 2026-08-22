@@ -96,6 +96,13 @@ export const MANAGED_POOLS: ManagedPool[] = [
     token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'STONKBROKER', decimals: 18 },
   },
   {
+    label: 'uni. CASHCAT/WETH', venue: 'univ3',
+    pool: '0xA70fc67C9F69da90B63a0e4C05D229954574E313',
+    key: 10000,   // 1% fee tier
+    wallet: '0x0000000000000000000000000000000000000000',
+    token0: { symbol: 'CASHCAT', decimals: 18 }, token1: { symbol: 'WETH', decimals: 18 },
+  },
+  {
     label: 'uni. WETH/USDG', venue: 'univ3',
     pool: '0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca',
     key: 100,   // REAL fee tier: canonical Uni V3 keys positions by fee
