@@ -3,6 +3,10 @@ pragma solidity ^0.8.20;
 
 import "./DeployGraph.t.sol";
 
+interface IWETHLike {
+    function deposit() external payable;
+}
+
 interface IERC20Like {
     function balanceOf(address) external view returns (uint256);
     function approve(address, uint256) external returns (bool);
@@ -245,8 +249,11 @@ contract VaultLifecycleTest is DeployGraphTest {
     }
 
     function _pushPriceBelow(int24 lower) internal {
-        _fund(bob, 5 ether, 0);
+        // wrap fresh WETH: borrowing push capital from the pool broke when
+        // LPs drained it (live-state drift, 2026-08-22)
+        vm.deal(bob, 6 ether);
         vm.startPrank(bob);
+        IWETHLike(WETH).deposit{value: 5 ether}();
         IERC20Like(WETH).approve(ROUTER, type(uint256).max);
         for (uint256 i; i < 30; ++i) {
             (, int24 tick,,,,) = ICLPoolLike(POOL).slot0();

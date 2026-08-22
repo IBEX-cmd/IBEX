@@ -34,7 +34,7 @@ contract DeployGraphTest is Test {
 
     address proxyAdmin = makeAddr("proxyAdmin");
 
-    function setUp() public {
+    function setUp() public virtual {
         SnuggleVaultUpgradeable impl = new SnuggleVaultUpgradeable();
         TransparentUpgradeableProxy proxy = new TransparentUpgradeableProxy(
             address(impl), proxyAdmin,
