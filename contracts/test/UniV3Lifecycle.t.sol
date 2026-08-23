@@ -74,6 +74,10 @@ contract UniV3LifecycleTest is DeployGraphTest {
     }
 
     function _depositUni(address who) internal returns (uint256 tokenId) {
+        // ts1 pools carry a 10-tick TWAP-spot divergence cap (INT-07) — on a
+        // volatile live block the fork state can exceed it and every deposit
+        // reverts TWAPSpotDivergence. Warp so TWAP converges to spot first.
+        vm.warp(block.timestamp + 600);
         _fundUni(who, 0.05 ether, 100e6);
         vm.startPrank(who);
         IERC20Like2(WETH).approve(address(vault), type(uint256).max);
@@ -221,6 +225,7 @@ contract UniV3LifecycleTest is DeployGraphTest {
     function test_uni_referred_harvest_pays_referrer() public {
         // audit: trading-fee referral (the ONLY referral revenue on the uni
         // lane) was untested in every suite — silent-fallback design
+        vm.warp(block.timestamp + 600);   // TWAP convergence (see _depositUni)
         _fundUni(carol, 0.05 ether, 100e6);
         vm.startPrank(carol);
         IERC20Like2(WETH).approve(address(vault), type(uint256).max);
