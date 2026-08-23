@@ -8,6 +8,7 @@ import "../interfaces/IRewardAdapter.sol";
 import "../StakingManager.sol";
 import "./TickMath.sol";
 import "./SnuggleLogic.sol";
+import "./SnuggleTypes.sol";
 
 /// @title SnuggleRebalanceLib
 /// @notice Library for rebalance and fee distribution logic, deployed separately to reduce vault bytecode
@@ -24,6 +25,10 @@ library SnuggleRebalanceLib {
     ///         tightens pools where tickSpacing*10 already exceeds it (tickSpacing > 100), never the
     ///         fine pools, and stays generous enough not to reject legitimate off-ratio deposits.
     int24 internal constant MAX_TWAP_SPOT_DIVERGENCE_TICKS = 1000;
+
+    /// @notice Minimum interval before an out-of-range tracking flag may be reset (keeper action 3).
+    ///         Moved from the vault with keeperAction (EIP-170).
+    uint64 internal constant MIN_OOR_TRACKING_INTERVAL = 5 minutes;
 
     // ═══════════════════════════════════════════════════════════════════════════
     // EVENTS (redefined for delegatecall context — emitted as vault events)
@@ -46,6 +51,9 @@ library SnuggleRebalanceLib {
     // TC-01 (V40): a principal leg forgone (left in the vault) because the owner is frozen/blocklisted on it.
     event PrincipalRemainderSkipped(uint256 indexed tokenId, address indexed token, uint256 amount);
     event StakingRewardsClaimed(uint256 indexed tokenId, address indexed owner, address indexed rewardToken, uint256 amount);
+    // keeperAction (EIP-170: moved from vault) — declaration matches the vault's, so delegatecall
+    // emission produces byte-identical logs from the vault address.
+    event OutOfRangeStatusUpdated(uint256 indexed tokenId, bool isOutOfRange, uint256 timestamp);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // ERRORS
@@ -53,6 +61,13 @@ library SnuggleRebalanceLib {
 
     error PositionInRange();
     error RebalanceWouldNotChangeRange();
+    // keeperAction errors (selectors identical to the vault's declarations — same signatures)
+    error OutOfRangeNotTracked();
+    error DelayNotMet();
+    error AlreadyTracking();
+    error StillOutOfRange();
+    error TooSoonToResetTracking();
+    error InvalidActionType();
 
     // ═══════════════════════════════════════════════════════════════════════════
     // STRUCTS
@@ -633,5 +648,46 @@ library SnuggleRebalanceLib {
 
         emit PerformanceFeeCollected(tokenId, rewardTokenAddr, fee, treasuryAmount, referralAmount);
         remaining = amount - fee;
+    }
+
+    /// @notice Keeper action gate machine (EIP-170: moved verbatim from vault.executeKeeperAction).
+    /// @dev Delegatecalled — `pos` is a storage pointer into the vault's `positions` mapping, so the
+    ///      tracking writes land on vault storage and events emit from the vault address. The vault
+    ///      has already verified: caller is an authorized keeper, the position exists, and
+    ///      autoSnuggleEnabled is set. Action semantics (unchanged):
+    ///        1 = start out-of-range tracking   (must be out of range, not already tracking)
+    ///        2 = rebalance                     (tracked + rebalanceDelay elapsed) -> returns true;
+    ///            the vault runs _executeSnuggle itself (needs vault-internal stake plumbing)
+    ///        3 = reset tracking                (back in range, MIN_OOR_TRACKING_INTERVAL elapsed)
+    /// @return doSnuggle True only for a fully-validated action 2.
+    function keeperAction(
+        UserPosition storage pos,
+        PoolConfig memory poolConfig,
+        uint8 actionType,
+        uint32 twapInterval
+    ) public returns (bool doSnuggle) {
+        int24 currentTick = poolConfig.positionAdapter.getTWAPTick(poolConfig.pool, twapInterval);
+        bool isOutOfRange = currentTick < pos.currentTickLower || currentTick >= pos.currentTickUpper;
+
+        if (actionType == 1) {
+            if (!isOutOfRange) revert PositionInRange();
+            if (pos.outOfRangeSince != 0) revert AlreadyTracking();
+            pos.outOfRangeSince = uint64(block.timestamp);
+            emit OutOfRangeStatusUpdated(pos.tokenId, true, block.timestamp);
+        } else if (actionType == 2) {
+            if (!isOutOfRange) revert PositionInRange();
+            if (pos.outOfRangeSince == 0) revert OutOfRangeNotTracked();
+            if (block.timestamp < pos.outOfRangeSince + pos.rebalanceDelay) revert DelayNotMet();
+            doSnuggle = true;
+        } else if (actionType == 3) {
+            if (isOutOfRange) revert StillOutOfRange();
+            if (pos.outOfRangeSince > 0 && block.timestamp < pos.outOfRangeSince + MIN_OOR_TRACKING_INTERVAL) {
+                revert TooSoonToResetTracking();
+            }
+            pos.outOfRangeSince = 0;
+            emit OutOfRangeStatusUpdated(pos.tokenId, false, 0);
+        } else {
+            revert InvalidActionType();
+        }
     }
 }

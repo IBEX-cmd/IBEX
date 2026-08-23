@@ -15,6 +15,7 @@ import "./interfaces/IPositionAdapter.sol";
 import "./interfaces/IRewardAdapter.sol";
 import "./libraries/SnuggleLogic.sol";
 import "./libraries/SnuggleRebalanceLib.sol";
+import "./libraries/SnuggleTypes.sol";
 import "./libraries/TokenApprovalLib.sol";
 import "./StakingManager.sol";
 
@@ -40,7 +41,7 @@ contract SnuggleVaultUpgradeable is
     uint32 internal constant DEFAULT_TWAP_INTERVAL = 5 minutes; // production value across live Base/Arbitrum deployments (was 30m code default; MIN_TWAP_INTERVAL is the 5m floor)
     uint256 internal constant DEFAULT_SLIPPAGE_BPS = 50; // 0.5%
     uint256 public constant MIN_POSITION_HOLD_TIME = 1 minutes;
-    uint64 internal constant MIN_OOR_TRACKING_INTERVAL = 5 minutes;
+    // MIN_OOR_TRACKING_INTERVAL moved to SnuggleRebalanceLib (used only by keeperAction, now lib-side)
 
     // ═══════════════════════════════════════════════════════════════════════════
     // STORAGE (converted from immutables for upgradeability)
@@ -105,44 +106,9 @@ contract SnuggleVaultUpgradeable is
     // STRUCTS
     // ═══════════════════════════════════════════════════════════════════════════
 
-    /// @notice Configuration for an approved pool
-    struct PoolConfig {
-        address pool;
-        address token0;
-        address token1;
-        uint24 fee;
-        int24 tickSpacing;
-        bool active;
-        IPositionAdapter positionAdapter;   // DEX-specific position adapter
-        IRewardAdapter rewardAdapter;        // Optional staking adapter (address(0) if none)
-    }
-
-    /// @notice User's position data (G-1: Packed to 6 storage slots)
-    struct UserPosition {
-        // Slot 1: 32 bytes
-        uint256 tokenId;
-        // Slot 2: 32 bytes
-        bytes32 poolId;
-        // Slot 3: 31 bytes (packed)
-        address owner;              // 20 bytes
-        uint24 rangeWidthBps;       // 3 bytes
-        int24 currentTickLower;     // 3 bytes
-        int24 currentTickUpper;     // 3 bytes
-        bool autoSnuggleEnabled;    // 1 byte
-        bool autoCompoundEnabled;   // 1 byte - compound matching-token fees during snuggle
-        // Slot 4: 32 bytes (packed) - FULL
-        uint64 rebalanceDelay;      // 8 bytes (max ~584 years)
-        uint64 outOfRangeSince;     // 8 bytes (timestamp)
-        uint32 totalRebalances;     // 4 bytes (max 4B rebalances)
-        uint32 lastRebalanceTime;   // 4 bytes (timestamp, good until 2106)
-        uint64 depositTimestamp;    // 8 bytes (timestamp)
-        // Slot 5: 32 bytes - Cumulative trading fees (for APR calculation)
-        uint128 cumulativeFees0;    // 16 bytes (token0 fees earned lifetime)
-        uint128 cumulativeFees1;    // 16 bytes (token1 fees earned lifetime)
-        // Slot 6: 32 bytes - Cumulative staking rewards (AERO/CAKE/etc)
-        uint128 cumulativeRewards;  // 16 bytes (reward token earned lifetime)
-        uint128 __reserved;         // 16 bytes (future use)
-    }
+    // PoolConfig and UserPosition moved to libraries/SnuggleTypes.sol (file-level, shared with
+    // SnuggleRebalanceLib so delegatecalled lib functions can take them as storage/memory params
+    // — EIP-170). Same field order → identical storage layout and getter ABI.
 
     // ═══════════════════════════════════════════════════════════════════════════
     // STORAGE
@@ -872,29 +838,12 @@ contract SnuggleVaultUpgradeable is
         if (pos.owner == address(0)) revert PositionDoesNotExist();
         if (!pos.autoSnuggleEnabled) revert NotAuthorized();
 
-        PoolConfig memory poolConfig = approvedPools[pos.poolId];
-        int24 currentTick = poolConfig.positionAdapter.getTWAPTick(poolConfig.pool, twapInterval);
-        bool isOutOfRange = currentTick < pos.currentTickLower || currentTick >= pos.currentTickUpper;
-
-        if (actionType == 1) {
-            if (!isOutOfRange) revert PositionInRange();
-            if (pos.outOfRangeSince != 0) revert AlreadyTracking();
-            pos.outOfRangeSince = uint64(block.timestamp);
-            emit OutOfRangeStatusUpdated(tokenId, true, block.timestamp);
-        } else if (actionType == 2) {
-            if (!isOutOfRange) revert PositionInRange();
-            if (pos.outOfRangeSince == 0) revert OutOfRangeNotTracked();
-            if (block.timestamp < pos.outOfRangeSince + pos.rebalanceDelay) revert DelayNotMet();
+        // EIP-170: the action gate machine (TWAP read, guards, tracking writes, events) lives in
+        // the delegatecalled lib — storage writes land on the vault's `positions` slot via the
+        // storage-pointer param. Returns true only for a validated action 2 (rebalance), which
+        // must run here because _executeSnuggle needs vault-internal stake/unstake plumbing.
+        if (SnuggleRebalanceLib.keeperAction(pos, approvedPools[pos.poolId], actionType, twapInterval)) {
             _executeSnuggle(tokenId, false);
-        } else if (actionType == 3) {
-            if (isOutOfRange) revert StillOutOfRange();
-            if (pos.outOfRangeSince > 0 && block.timestamp < pos.outOfRangeSince + MIN_OOR_TRACKING_INTERVAL) {
-                revert TooSoonToResetTracking();
-            }
-            pos.outOfRangeSince = 0;
-            emit OutOfRangeStatusUpdated(tokenId, false, 0);
-        } else {
-            revert InvalidActionType();
         }
     }
 
