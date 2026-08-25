@@ -20,29 +20,39 @@ interface IVaultKeeperMin {
 ///         claim: the action provably executed, the gas was measured here,
 ///         and the price cap is enforced here.
 /// @dev Trust surface remaining, stated honestly: liveness (the operator
-///      must run the bot at all) and the flat metering overhead constant.
-///      The vault's own gates make a malicious keeper unable to misplace
-///      positions regardless.
+///      must run the bot at all), the flat metering overhead constant
+///      (bounded by MAX_OVERHEAD), and post-tx gas refunds accruing to the
+///      operator (~dust, audited F5). The vault's own gates make a
+///      malicious keeper unable to misplace positions regardless.
 contract IbexGasBank {
     IVaultKeeperMin public immutable vault;
     address public owner;                 // ops admin: sets bot, sweeps credit
+    address public pendingOwner;          // two-step transfer (audit F6)
     address public bot;                   // only caller of executeAndCharge
 
-    /// flat gas added per charge for the metering/bookkeeping around the
-    /// measured window (calibrated in tests; bounded by MAX_OVERHEAD)
+    /// flat gas added per charge for what the measured window cannot see
+    /// (intrinsic+calldata gas, pre/post bookkeeping, Orbit poster fee;
+    /// audited band 50-75k). Bounded by MAX_OVERHEAD.
     uint256 public overheadGas = 60_000;
     uint256 public constant MAX_OVERHEAD = 120_000;
-    /// chargeable gas price cap: min(tx.gasprice, basefee * MAX_PRICE_X)
+    /// chargeable gas price cap: min(tx.gasprice, basefee * MAX_PRICE_X),
+    /// with an absolute fallback if basefee reads 0 (audit F8: a 0 min-
+    /// basefee chain config must not disable the cap on an immutable
+    /// contract). 1 gwei ~ 40x this chain's current basefee.
     uint256 public constant MAX_PRICE_X = 2;
-    /// per-position daily charge cap (mirrors the keeper's own rebalance cap)
+    uint256 public constant ABS_PRICE_CAP = 1 gwei;
+    /// per-OWNER daily charge cap (audit F7: tokenId-keyed caps reset on
+    /// every rebalance remap; the tank is owner-keyed, so the cap is too)
     uint256 public constant MAX_CHARGES_PER_DAY = 24;
-    /// executeAndCharge refuses to start unless the tank holds at least this
-    /// (prevents burning bot gas on actions whose charge then reverts)
-    uint256 public constant MIN_TANK_WEI = 0.0002 ether;
+    /// executeAndCharge refuses to start below this tank level (audit F4:
+    /// ~6x a worst-case action at current chain prices, so a clamped
+    /// partially-unpaid charge is a rare-spike event, not a strategy)
+    uint256 public constant MIN_TANK_WEI = 0.001 ether;
 
     mapping(address => uint256) public tank;            // posOwner -> wei
-    mapping(bytes32 => uint256) public chargesInDay;    // key(tokenId,day) -> count
+    mapping(bytes32 => uint256) public chargesInDay;    // key(posOwner,day) -> count
     uint256 public keeperCredit;                        // accrued, operator-withdrawable
+    uint256 private _lock = 1;                          // reentrancy mutex (audit F1)
 
     event GasDeposited(address indexed posOwner, address indexed funder, uint256 amount);
     event GasWithdrawn(address indexed posOwner, uint256 amount);
@@ -51,14 +61,24 @@ contract IbexGasBank {
     event KeeperCreditWithdrawn(address indexed to, uint256 amount);
     event BotUpdated(address indexed bot);
     event OverheadUpdated(uint256 overheadGas);
+    event OwnerTransferStarted(address indexed pendingOwner);
     event OwnerUpdated(address indexed owner);
 
     error NotOwner();
     error NotBot();
+    error Reentrancy();
     error PositionDoesNotExist();
     error TankTooLow();
     error DailyChargeCapReached();
     error TransferFailed();
+    error ZeroAddress();
+
+    modifier nonReentrant() {
+        if (_lock != 1) revert Reentrancy();
+        _lock = 2;
+        _;
+        _lock = 1;
+    }
 
     constructor(address _vault, address _bot) {
         vault = IVaultKeeperMin(_vault);
@@ -71,16 +91,19 @@ contract IbexGasBank {
     /// @notice Fund `posOwner`'s gas tank. Anyone may fund any owner (the
     ///         zap flow funds on the depositor's behalf).
     function depositGas(address posOwner) external payable {
+        if (posOwner == address(0)) revert ZeroAddress();   // audit F3
         tank[posOwner] += msg.value;
         emit GasDeposited(posOwner, msg.sender, msg.value);
     }
 
     /// @notice Withdraw your own unused gas budget, any time, in full or part.
-    function withdrawGas(uint256 amount) external {
+    /// @dev If your address is a contract whose receive() reverts, the
+    ///      withdrawal reverts (TransferFailed) — funds stay in your tank.
+    function withdrawGas(uint256 amount) external nonReentrant {
         tank[msg.sender] -= amount;   // reverts on underflow
+        emit GasWithdrawn(msg.sender, amount);              // audit F2: pre-call
         (bool ok, ) = msg.sender.call{value: amount}("");
         if (!ok) revert TransferFailed();
-        emit GasWithdrawn(msg.sender, amount);
     }
 
     // ---------- keeper side ----------
@@ -90,7 +113,7 @@ contract IbexGasBank {
     /// @dev The bank must be an authorized keeper on the vault. The vault
     ///      re-checks every action gate; a bad action reverts here and
     ///      nothing is charged.
-    function executeAndCharge(uint256 tokenId, uint8 actionType) external {
+    function executeAndCharge(uint256 tokenId, uint8 actionType) external nonReentrant {
         if (msg.sender != bot) revert NotBot();
         uint256 g0 = gasleft();
 
@@ -98,15 +121,15 @@ contract IbexGasBank {
         if (posOwner == address(0)) revert PositionDoesNotExist();
         if (tank[posOwner] < MIN_TANK_WEI) revert TankTooLow();
 
-        bytes32 dayKey = keccak256(abi.encode(tokenId, block.timestamp / 1 days));
+        bytes32 dayKey = keccak256(abi.encode(posOwner, block.timestamp / 1 days));
         if (chargesInDay[dayKey] >= MAX_CHARGES_PER_DAY) revert DailyChargeCapReached();
         chargesInDay[dayKey] += 1;
 
         vault.executeKeeperAction(tokenId, actionType);
 
-        uint256 price = tx.gasprice;
         uint256 cap = block.basefee * MAX_PRICE_X;
-        if (cap != 0 && price > cap) price = cap;
+        if (cap == 0 || cap > ABS_PRICE_CAP) cap = ABS_PRICE_CAP;
+        uint256 price = tx.gasprice < cap ? tx.gasprice : cap;
 
         uint256 used = g0 - gasleft() + overheadGas;
         uint256 charge = used * price;
@@ -118,12 +141,12 @@ contract IbexGasBank {
 
     // ---------- ops ----------
 
-    function withdrawKeeperCredit(address to, uint256 amount) external {
+    function withdrawKeeperCredit(address to, uint256 amount) external nonReentrant {
         if (msg.sender != owner) revert NotOwner();
         keeperCredit -= amount;      // reverts on underflow
+        emit KeeperCreditWithdrawn(to, amount);             // audit F2: pre-call
         (bool ok, ) = to.call{value: amount}("");
         if (!ok) revert TransferFailed();
-        emit KeeperCreditWithdrawn(to, amount);
     }
 
     function setBot(address _bot) external {
@@ -139,10 +162,20 @@ contract IbexGasBank {
         emit OverheadUpdated(_overhead);
     }
 
-    function setOwner(address _owner) external {
+    /// @dev Two-step transfer (audit F6): a typo can otherwise permanently
+    ///      strand keeper credit and brick bot rotation on this immutable
+    ///      contract. User tanks are never at risk either way (pull-only).
+    function transferOwner(address _pending) external {
         if (msg.sender != owner) revert NotOwner();
-        require(_owner != address(0), "owner=0");
-        owner = _owner;
-        emit OwnerUpdated(_owner);
+        if (_pending == address(0)) revert ZeroAddress();
+        pendingOwner = _pending;
+        emit OwnerTransferStarted(_pending);
+    }
+
+    function acceptOwner() external {
+        if (msg.sender != pendingOwner) revert NotOwner();
+        owner = pendingOwner;
+        pendingOwner = address(0);
+        emit OwnerUpdated(owner);
     }
 }
