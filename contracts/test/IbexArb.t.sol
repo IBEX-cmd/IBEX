@@ -76,12 +76,62 @@ contract IbexArbTest is Test {
         emit log_named_uint("profit (USDG 6dp)", afterBal - before);
     }
 
+    function test_v2first_direction_profitable() public {
+        // audit F7: whale SELLS UP into the pair -> UP cheap on v2 ->
+        // arb buys on v2 first (v2First=true), exits via CL legs
+        IWETH9(WETH).deposit{value: 0.5 ether}();
+        uint256 upBought = ISlipstreamRouter(ROUTER).exactInputSingle(
+            ISlipstreamRouter.ExactInputSingleParams(
+                WETH, UP, int24(200), address(this),
+                block.timestamp + 600, 0.5 ether, 0, 0));
+        IV2Pair pair = IV2Pair(V2PAIR);
+        uint256 usdgOut = pair.getAmountOut(upBought, UP);
+        IERC20(UP).transfer(V2PAIR, upBought);
+        pair.swap(0, usdgOut, address(this), "");   // token0=UP -> USDG is amount1
+
+        uint256 beforeBal = IERC20(USDG).balanceOf(address(arb));
+        vm.prank(bot);
+        arb.arb(true, 300e6, 1e6);
+        assertGt(IERC20(USDG).balanceOf(address(arb)), beforeBal + 1e6);
+    }
+
+    function test_no_loss_invariant_fuzz(bool v2First, uint96 amountRaw) public {
+        // audit F7: ANY bot params with minProfit=0 either revert or end >= start
+        uint256 amountIn = 1e6 + uint256(amountRaw) % 400e6;
+        uint256 beforeBal = IERC20(USDG).balanceOf(address(arb));
+        vm.prank(bot);
+        try arb.arb(v2First, amountIn, 0) {
+            assertGe(IERC20(USDG).balanceOf(address(arb)), beforeBal);
+        } catch {
+            assertEq(IERC20(USDG).balanceOf(address(arb)), beforeBal);
+        }
+        assertEq(IERC20(UP).balanceOf(address(arb)), 0);
+        assertEq(IERC20(WETH).balanceOf(address(arb)), 0);
+    }
+
+    function test_two_step_owner_and_setbot() public {
+        arb.setBot(address(0));                    // kill switch (F12)
+        vm.prank(bot);
+        vm.expectRevert(IbexArb.NotBot.selector);
+        arb.arb(false, 1e6, 0);
+        arb.setBot(bot);
+        vm.expectRevert(IbexArb.ZeroAddress.selector);
+        arb.transferOwner(address(0));
+        arb.transferOwner(bot);
+        assertEq(arb.owner(), address(this));
+        vm.prank(bot);
+        arb.acceptOwner();
+        assertEq(arb.owner(), bot);
+    }
+
     function test_withdraw_owner_only() public {
         vm.prank(bot);
         vm.expectRevert(IbexArb.NotOwner.selector);
         arb.withdraw(USDG, bot, 1);
         uint256 bal = IERC20(USDG).balanceOf(address(arb));
+        uint256 mine = IERC20(USDG).balanceOf(address(this));
         arb.withdraw(USDG, address(this), bal);
-        assertEq(IERC20(USDG).balanceOf(address(this)) >= bal, true);
+        assertEq(IERC20(USDG).balanceOf(address(this)), mine + bal);
+        assertEq(IERC20(USDG).balanceOf(address(arb)), 0);
     }
 }
