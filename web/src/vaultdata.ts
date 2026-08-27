@@ -67,6 +67,13 @@ export const VAULT_POOLS: VaultPool[] = [
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: true,
   },
+  {
+    poolId: '0x49d4d745c7d4cb9bcaf7fa25e543043e1a723ca874f7ce5cf6dd514decc02b1e',
+    label: 'WETH / USDG', venue: 'uni',
+    pool: '0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 1, gauged: false,
+  },
 ]
 
 export interface VaultPosition {
