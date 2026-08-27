@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { formatUnits } from 'viem'
+import { formatUnits, parseUnits, zeroAddress } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
-  fetchTank, fetchVaultPositions, positionAmounts, tickToPrice,
-  VAULT, VAULT_POOLS, type Venue, type VaultPool, type VaultPosition,
+  ERC20_ABI, fetchTank, fetchVaultPositions, GAS_BANK, GAS_BANK_WRITE_ABI,
+  positionAmounts, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
+  type Venue, type VaultPool, type VaultPosition,
 } from './vaultdata'
+import { connect, disconnect, errText, sendTx, useAccount } from './wallet'
 import './ibex.css'
 
 const VENUES: { id: Venue; label: string }[] = [
   { id: 'up', label: 'up.' },
   { id: 'uni', label: 'Uniswap V3' },
+]
+
+const DELAYS = [
+  { s: 0, label: 'no delay' }, { s: 900, label: '15 min' }, { s: 3600, label: '1 hour' },
+  { s: 14400, label: '4 hours' }, { s: 86400, label: '24 hours' },
 ]
 
 const fmt = (v: bigint, dec: number, places = 4) =>
@@ -22,6 +29,8 @@ const ago = (sec: number) => {
   if (d < 86400) return `${Math.floor(d / 3600)}h ago`
   return `${Math.floor(d / 86400)}d ago`
 }
+
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
 /** Range visual: the band, the live price marker, and how much room is left
  *  on each side. Out-of-range positions show which way they fell out. */
@@ -45,11 +54,21 @@ function Range({ tick, p }: { tick: number; p: VaultPosition }) {
   )
 }
 
-function TankCard({ tank }: { tank: { balance: bigint; floor: bigint; active: boolean } | null }) {
+type Runner = (label: string, fn: () => Promise<unknown>) => Promise<boolean>
+
+function TankCard({ tank, owner, isOwner, run, busy }: {
+  tank: { balance: bigint; floor: bigint; active: boolean } | null
+  owner: `0x${string}`; isOwner: boolean; run: Runner; busy: string
+}) {
+  const [amt, setAmt] = useState('0.002')
   if (!tank) return null
   const bal = Number(formatUnits(tank.balance, 18))
   const floor = Number(formatUnits(tank.floor, 18))
   const pct = Math.min(100, (bal / (floor * 4)) * 100)
+  const topUp = () => run(`topping up ${amt} ETH`, () => sendTx({
+    address: GAS_BANK, abi: GAS_BANK_WRITE_ABI, functionName: 'depositGas',
+    args: [owner], value: parseUnits(amt, 18),
+  }))
   return (
     <div className={`tank ${tank.active ? '' : 'empty'}`}>
       <div className="tankhead">
@@ -61,6 +80,153 @@ function TankCard({ tank }: { tank: { balance: bigint; floor: bigint; active: bo
         <span>{bal.toFixed(5)} ETH</span>
         <span className="dim">floor {floor.toFixed(3)} · charged per action, withdraw any time</span>
       </div>
+      {isOwner && (
+        <div className="tankact">
+          <input value={amt} onChange={(e) => setAmt(e.target.value.trim())} inputMode="decimal" />
+          <button className="act" disabled={!!busy} onClick={topUp}>Top up</button>
+          <button className="act ghosted" disabled={!!busy || tank.balance === 0n}
+            onClick={() => run('withdrawing tank', () => sendTx({
+              address: GAS_BANK, abi: GAS_BANK_WRITE_ABI, functionName: 'withdrawGas', args: [tank.balance],
+            }))}>Withdraw all</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+interface Balances { eth: bigint; t0: bigint; t1: bigint }
+
+/** New-position form. Fill one side for a single-sided deposit, both for a
+ *  classic centered deposit. Approvals run first, in the same click. */
+function DepositForm({ vp, account, balances, run, busy, onDone }: {
+  vp: VaultPool; account: `0x${string}`; balances: Balances | null
+  run: Runner; busy: string; onDone: () => void
+}) {
+  const [v0, setV0] = useState('')
+  const [v1, setV1] = useState('')
+  const [widthPct, setWidthPct] = useState('2')
+  const [delay, setDelay] = useState(900)
+  const [auto, setAuto] = useState(true)
+  const [comp, setComp] = useState(true)
+
+  const a0 = useMemo(() => { try { return parseUnits(v0 || '0', vp.token0.decimals) } catch { return -1n } }, [v0, vp])
+  const a1 = useMemo(() => { try { return parseUnits(v1 || '0', vp.token1.decimals) } catch { return -1n } }, [v1, vp])
+  const widthBps = Math.round(Number(widthPct) * 100)
+  const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || !(widthBps >= 10 && widthBps <= 24000)
+
+  // WETH shortfall the wallet could cover by wrapping ETH (leave dust for gas)
+  const isWeth = (sym: string) => sym === 'WETH'
+  const wethGap = balances && isWeth(vp.token0.symbol) && a0 > balances.t0 ? a0 - balances.t0 : 0n
+  const canWrap = balances && wethGap > 0n && balances.eth > wethGap + parseUnits('0.0002', 18)
+
+  const submit = () => run('depositing', async () => {
+    const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
+    for (const [amt, tok] of [[a0, vp.token0], [a1, vp.token1]] as const) {
+      if (amt <= 0n) continue
+      const allowance = await client.readContract({
+        address: tok.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, VAULT],
+      }) as bigint
+      if (allowance < amt) {
+        await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [VAULT, amt] })
+      }
+    }
+    if (a0 > 0n && a1 > 0n) {
+      await sendTx({
+        address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'deposit',
+        args: [vp.poolId, a0, a1, widthBps, BigInt(delay), auto, comp, deadline, zeroAddress],
+      })
+    } else {
+      const tok = a0 > 0n ? vp.token0 : vp.token1
+      await sendTx({
+        address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'depositSingleSided',
+        args: [vp.poolId, tok.addr, a0 > 0n ? a0 : a1, widthBps, BigInt(delay), auto, comp, deadline, zeroAddress],
+      })
+    }
+    setV0(''); setV1(''); onDone()
+  })
+
+  const balRow = (tok: { symbol: string; decimals: number }, bal: bigint | undefined, set: (s: string) => void) => (
+    <span className="balrow dim">
+      balance {bal !== undefined ? fmt(bal, tok.decimals, tok.decimals === 6 ? 2 : 5) : '…'}
+      {bal !== undefined && bal > 0n && (
+        <button className="linkbtn" onClick={() => set(formatUnits(bal, tok.decimals))}>max</button>
+      )}
+    </span>
+  )
+
+  return (
+    <div className="depform">
+      <div className="deprow">
+        <label>
+          <span>{vp.token0.symbol}</span>
+          <input placeholder="0.0" value={v0} onChange={(e) => setV0(e.target.value.trim())} inputMode="decimal" />
+          {balRow(vp.token0, balances?.t0, setV0)}
+        </label>
+        <label>
+          <span>{vp.token1.symbol}</span>
+          <input placeholder="0.0" value={v1} onChange={(e) => setV1(e.target.value.trim())} inputMode="decimal" />
+          {balRow(vp.token1, balances?.t1, setV1)}
+        </label>
+      </div>
+      {wethGap > 0n && (
+        <div className="wrapnote">
+          {fmt(wethGap, 18, 6)} WETH short.{' '}
+          {canWrap
+            ? <button className="linkbtn" disabled={!!busy}
+                onClick={() => run('wrapping ETH', () => sendTx({
+                  address: vp.token0.addr, abi: ERC20_ABI, functionName: 'deposit', value: wethGap,
+                }))}>wrap from ETH</button>
+            : <span className="dim">not enough ETH to wrap.</span>}
+        </div>
+      )}
+      <div className="deprow opts">
+        <label><span>width %</span>
+          <input value={widthPct} onChange={(e) => setWidthPct(e.target.value.trim())} inputMode="decimal" /></label>
+        <label><span>rebalance delay</span>
+          <select value={delay} onChange={(e) => setDelay(Number(e.target.value))}>
+            {DELAYS.map((d) => <option key={d.s} value={d.s}>{d.label}</option>)}
+          </select></label>
+        <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-rebalance</label>
+        <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
+      </div>
+      <div className="deprow">
+        <button className="act primaryact" disabled={bad || !!busy} onClick={submit}>
+          {a0 > 0n && a1 > 0n ? 'Deposit both tokens' : 'Deposit single-sided'}
+        </button>
+        <span className="dim depnote">
+          {a0 > 0n && a1 === 0n && 'one token only — the vault places it as a single-sided band'}
+          {a1 > 0n && a0 === 0n && 'one token only — the vault places it as a single-sided band'}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/** Inline editor for an existing position's parameters. */
+function ParamsEditor({ p, run, busy, onDone }: {
+  p: VaultPosition; run: Runner; busy: string; onDone: () => void
+}) {
+  const [widthPct, setWidthPct] = useState((p.widthBps / 100).toString())
+  const [delay, setDelay] = useState(p.delaySec)
+  const [auto, setAuto] = useState(p.autoSnuggle)
+  const [comp, setComp] = useState(p.autoCompound)
+  const widthBps = Math.round(Number(widthPct) * 100)
+  const bad = !(widthBps >= 10 && widthBps <= 24000)
+  return (
+    <div className="deprow opts editor">
+      <label><span>width %</span>
+        <input value={widthPct} onChange={(e) => setWidthPct(e.target.value.trim())} inputMode="decimal" /></label>
+      <label><span>delay</span>
+        <select value={delay} onChange={(e) => setDelay(Number(e.target.value))}>
+          {DELAYS.map((d) => <option key={d.s} value={d.s}>{d.label}</option>)}
+        </select></label>
+      <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-rebalance</label>
+      <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
+      <button className="act" disabled={bad || !!busy}
+        onClick={() => run('saving parameters', () => sendTx({
+          address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'updateParameters',
+          args: [p.tokenId, BigInt(delay), widthBps, auto, comp],
+        })).then((ok) => { if (ok) onDone() })}>Save</button>
     </div>
   )
 }
@@ -69,15 +235,22 @@ interface PoolState { tick: number }
 
 export default function Ibex({ onHome }: { onHome: () => void }) {
   const params = new URLSearchParams(location.search)
+  const account = useAccount()
   const [venue, setVenue] = useState<Venue>('up')
   const [addr, setAddr] = useState(params.get('a') || localStorage.getItem('ibex.addr') || '')
   const [positions, setPositions] = useState<VaultPosition[]>([])
   const [tank, setTank] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
+  const [balances, setBalances] = useState<Balances | null>(null)
   const [poolState, setPoolState] = useState<Record<string, PoolState>>({})
   const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState('')
   const [loading, setLoading] = useState(false)
+  const [openForm, setOpenForm] = useState<string | null>(null)
+  const [editing, setEditing] = useState<bigint | null>(null)
+  const [confirmW, setConfirmW] = useState<bigint | null>(null)
 
   const valid = /^0x[a-fA-F0-9]{40}$/.test(addr)
+  const isOwner = !!account && valid && addr.toLowerCase() === account.toLowerCase()
   const pools = useMemo(() => VAULT_POOLS.filter((p) => p.venue === venue), [venue])
 
   const refresh = useCallback(async () => {
@@ -99,14 +272,22 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
         setPositions(pos)
         setTank(tk)
       } else {
-        setPositions([])
-        setTank(null)
+        setPositions([]); setTank(null)
       }
+      if (account) {
+        const vp = VAULT_POOLS[0]
+        const [eth, t0, t1] = await Promise.all([
+          client.getBalance({ address: account }),
+          client.readContract({ address: vp.token0.addr, abi: ERC20_ABI, functionName: 'balanceOf', args: [account] }) as Promise<bigint>,
+          client.readContract({ address: vp.token1.addr, abi: ERC20_ABI, functionName: 'balanceOf', args: [account] }) as Promise<bigint>,
+        ])
+        setBalances({ eth, t0, t1 })
+      } else setBalances(null)
       setStatus('')
     } catch (e) {
-      setStatus(String(e).slice(0, 160))
+      setStatus(errText(e))
     } finally { setLoading(false) }
-  }, [addr, valid])
+  }, [addr, valid, account])
 
   useEffect(() => {
     refresh()
@@ -115,6 +296,18 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
   }, [refresh])
 
   useEffect(() => { if (valid) localStorage.setItem('ibex.addr', addr) }, [addr, valid])
+  useEffect(() => { if (account) setAddr(account) }, [account])
+
+  /** All writes funnel through here: one action at a time, errors surfaced,
+   *  state refreshed after a confirmed transaction. */
+  const run: Runner = async (label, fn) => {
+    setBusy(label); setStatus('')
+    try { await fn(); await refresh(); return true }
+    catch (e) { setStatus(errText(e)); return false }
+    finally { setBusy('') }
+  }
+
+  const doConnect = () => run('connecting', () => connect())
 
   const byPool = useMemo(() => {
     const m: Record<string, VaultPosition[]> = {}
@@ -138,16 +331,22 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
         </div>
         <input className="addr" placeholder="your address 0x…" value={addr}
           onChange={(e) => setAddr(e.target.value.trim())} spellCheck={false} />
+        {account
+          ? <button className="wallet on" title="click to disconnect" onClick={() => disconnect()}>{short(account)}</button>
+          : <button className="wallet" disabled={!!busy} onClick={doConnect}>Connect</button>}
       </nav>
 
+      {busy && <div className="busy">{busy}…</div>}
       {status && <div className="err">{status}</div>}
 
-      {valid && <TankCard tank={tank} />}
+      {valid && <TankCard tank={tank} owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy} />}
       {!valid && (
         <div className="hint">
-          Enter an address to see its vault positions. Read-only — nothing here
-          moves funds.
+          Connect your wallet — or enter any address to watch it read-only.
         </div>
+      )}
+      {valid && !isOwner && account && (
+        <div className="hint">Viewing {short(addr)} read-only. Actions appear on your own address.</div>
       )}
 
       <div className="poollist">
@@ -168,8 +367,19 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
                 <div className="poolprice">
                   {st ? <>{price.toLocaleString(undefined, { maximumFractionDigits: 2 })} {vp.token1.symbol} / {vp.token0.symbol}</> : '…'}
                   <span className="dim"> · spacing {vp.tickSpacing}</span>
+                  {isOwner && (
+                    <button className="act newpos" disabled={!!busy}
+                      onClick={() => setOpenForm(openForm === vp.poolId ? null : vp.poolId)}>
+                      {openForm === vp.poolId ? 'close' : '+ new position'}
+                    </button>
+                  )}
                 </div>
               </header>
+
+              {isOwner && openForm === vp.poolId && account && (
+                <DepositForm vp={vp} account={account} balances={balances}
+                  run={run} busy={busy} onDone={() => setOpenForm(null)} />
+              )}
 
               {mine.length === 0 && <div className="nopos">{valid ? 'no positions in this pool' : ''}</div>}
 
@@ -202,6 +412,34 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
                         {p.cumulativeRewards > 0n && <> · {fmt(p.cumulativeRewards, 18, 2)} UP</>}
                       </span>
                     </div>
+                    {isOwner && (
+                      <div className="posact">
+                        {vp.gauged && (
+                          <button className="act" disabled={!!busy}
+                            onClick={() => run(`claiming #${p.tokenId}`, () => sendTx({
+                              address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'claimStakingRewards', args: [p.tokenId],
+                            }))}>Claim rewards</button>
+                        )}
+                        <button className="act" disabled={!!busy}
+                          onClick={() => run(`rebalancing #${p.tokenId}`, () => sendTx({
+                            address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'manualSnuggle', args: [p.tokenId],
+                          }))}>Rebalance now</button>
+                        <button className="act" disabled={!!busy}
+                          onClick={() => setEditing(editing === p.tokenId ? null : p.tokenId)}>
+                          {editing === p.tokenId ? 'close' : 'Edit'}
+                        </button>
+                        {confirmW === p.tokenId
+                          ? <button className="act danger" disabled={!!busy}
+                              onClick={() => run(`withdrawing #${p.tokenId}`, () => sendTx({
+                                address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'withdraw', args: [p.tokenId, false],
+                              })).then(() => setConfirmW(null))}>Confirm withdraw — closes position</button>
+                          : <button className="act ghosted" disabled={!!busy}
+                              onClick={() => setConfirmW(p.tokenId)}>Withdraw</button>}
+                      </div>
+                    )}
+                    {isOwner && editing === p.tokenId && (
+                      <ParamsEditor p={p} run={run} busy={busy} onDone={() => setEditing(null)} />
+                    )}
                   </article>
                 )
               })}
@@ -212,7 +450,7 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
 
       <footer className="afoot">
         <a href={`https://robinhoodchain.blockscout.com/address/${VAULT}`} target="_blank" rel="noreferrer">vault</a>
-        <span className="dim">{loading ? 'refreshing…' : 'updates every 20s'} · read-only</span>
+        <span className="dim">{loading ? 'refreshing…' : 'updates every 20s'}{isOwner ? '' : ' · read-only'}</span>
       </footer>
     </div>
   )

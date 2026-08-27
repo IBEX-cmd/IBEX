@@ -123,3 +123,67 @@
 @media (max-width: 640px) {
   .addr { margin-left: 0; min-width: 0; flex: 1 1 100%; }
 }
+
+/* ── write layer ─────────────────────────────────────────────────────────── */
+.wallet {
+  font: inherit; cursor: pointer; border-radius: 7px; padding: 7px 14px;
+  background: var(--ib-green, #3ddc84); color: #07130d; border: 1px solid transparent;
+  font-weight: 600; white-space: nowrap;
+}
+.wallet.on {
+  background: transparent; color: var(--ib-green, #3ddc84);
+  border-color: var(--ib-line, #1e2b25); font-family: ui-monospace, monospace; font-size: 12.5px;
+}
+.wallet:disabled { opacity: 0.55; cursor: default; }
+
+.busy {
+  margin: 10px 0; padding: 9px 13px; border-radius: 8px; font-size: 13.5px;
+  background: #12251a; border: 1px solid #1f4630; color: var(--ib-green, #3ddc84);
+}
+
+button.act {
+  font: inherit; font-size: 13px; cursor: pointer; border-radius: 7px;
+  padding: 6px 12px; background: #14211a; color: var(--ib-text, #dfe7e2);
+  border: 1px solid var(--ib-line, #1e2b25); transition: 100ms ease;
+}
+button.act:hover:not(:disabled) { border-color: var(--ib-green-dim, #1f7a4c); color: var(--ib-green, #3ddc84); }
+button.act:disabled { opacity: 0.45; cursor: default; }
+button.act.primaryact { background: var(--ib-green, #3ddc84); color: #07130d; font-weight: 600; border-color: transparent; }
+button.act.primaryact:hover:not(:disabled) { filter: brightness(1.08); color: #07130d; }
+button.act.ghosted { background: transparent; }
+button.act.danger { background: #2a1512; border-color: #57271f; color: #e0574a; }
+button.act.newpos { margin-left: 12px; }
+
+.linkbtn {
+  font: inherit; font-size: 12px; background: none; border: none; padding: 0 0 0 6px;
+  color: var(--ib-green, #3ddc84); cursor: pointer; text-decoration: underline;
+}
+
+.tankact { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+.tankact input {
+  width: 90px; background: #0d1411; border: 1px solid var(--ib-line, #1e2b25);
+  color: var(--ib-text, #dfe7e2); border-radius: 7px; padding: 6px 9px; font: inherit; font-size: 13px;
+}
+.tankact input:focus { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }
+
+.depform {
+  border: 1px solid var(--ib-line, #1e2b25); border-radius: 9px;
+  padding: 13px 14px; margin: 10px 0 14px; background: #0e1512;
+  display: grid; gap: 12px;
+}
+.deprow { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+.deprow label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.deprow label > span { color: var(--ib-dim, #8b9a92); }
+.deprow input, .deprow select {
+  background: #0d1411; border: 1px solid var(--ib-line, #1e2b25); color: var(--ib-text, #dfe7e2);
+  border-radius: 7px; padding: 7px 10px; font: inherit; font-size: 13.5px; width: 150px;
+}
+.deprow input:focus, .deprow select:focus { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }
+.deprow .check { flex-direction: row; align-items: center; gap: 6px; color: var(--ib-text, #dfe7e2); padding-bottom: 7px; }
+.deprow .check input { width: auto; }
+.deprow.opts input { width: 80px; }
+.balrow { font-size: 12px; }
+.wrapnote { font-size: 13px; color: var(--ib-warn, #e0b341); }
+.depnote { font-size: 12.5px; align-self: center; }
+.editor { border-top: 1px dashed var(--ib-line, #1e2b25); padding-top: 12px; margin-top: 10px; }
+.posact { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 11px; }

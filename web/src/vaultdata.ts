@@ -1,7 +1,7 @@
 // IBEX product layer — vault-side config, ABIs and read helpers.
 // The ops dashboard (App.tsx) reads engine data; this reads the product:
 // user positions inside the vault, their gas tank, and pool metadata.
-import { client } from './chain'
+import { client, WETH, USDG } from './chain'
 
 export const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed' as const
 export const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1' as const
@@ -51,8 +51,8 @@ export interface VaultPool {
   label: string
   venue: Venue
   pool: `0x${string}`
-  token0: { symbol: string; decimals: number }
-  token1: { symbol: string; decimals: number }
+  token0: { symbol: string; decimals: number; addr: `0x${string}` }
+  token1: { symbol: string; decimals: number; addr: `0x${string}` }
   tickSpacing: number
   gauged: boolean
 }
@@ -64,7 +64,7 @@ export const VAULT_POOLS: VaultPool[] = [
     poolId: '0xdce03f94469e94648eed91bce874f1027da27547c68df4522868f00a87405744',
     label: 'WETH / USDG', venue: 'up',
     pool: '0x16679e2ac1A798865eCf1c1639e67693ddB1C220',
-    token0: { symbol: 'WETH', decimals: 18 }, token1: { symbol: 'USDG', decimals: 6 },
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: true,
   },
 ]
@@ -153,3 +153,43 @@ export function positionAmounts(liquidity: bigint, tick: number, lower: number, 
 
 export const tickToPrice = (tick: number, dec0: number, dec1: number) =>
   Math.pow(1.0001, tick) * Math.pow(10, dec0 - dec1)
+
+// ── write-side ABIs ──────────────────────────────────────────────────────────
+
+export const VAULT_WRITE_ABI = [
+  { name: 'deposit', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'bytes32' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint24' },
+             { type: 'uint256' }, { type: 'bool' }, { type: 'bool' }, { type: 'uint256' }, { type: 'address' }],
+    outputs: [{ type: 'uint256' }] },
+  { name: 'depositSingleSided', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'bytes32' }, { type: 'address' }, { type: 'uint256' }, { type: 'uint24' },
+             { type: 'uint256' }, { type: 'bool' }, { type: 'bool' }, { type: 'uint256' }, { type: 'address' }],
+    outputs: [{ type: 'uint256' }] },
+  { name: 'withdraw', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'uint256' }, { type: 'bool' }], outputs: [] },
+  { name: 'claimStakingRewards', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint256' }] },
+  { name: 'updateParameters', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint24' }, { type: 'bool' }, { type: 'bool' }],
+    outputs: [] },
+  { name: 'manualSnuggle', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'uint256' }], outputs: [] },
+] as const
+
+export const GAS_BANK_WRITE_ABI = [
+  { name: 'depositGas', type: 'function', stateMutability: 'payable',
+    inputs: [{ type: 'address' }], outputs: [] },
+  { name: 'withdrawGas', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'uint256' }], outputs: [] },
+] as const
+
+export const ERC20_ABI = [
+  { name: 'balanceOf', type: 'function', stateMutability: 'view',
+    inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] },
+  { name: 'allowance', type: 'function', stateMutability: 'view',
+    inputs: [{ type: 'address' }, { type: 'address' }], outputs: [{ type: 'uint256' }] },
+  { name: 'approve', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [{ type: 'bool' }] },
+  // WETH-only: wrap native ETH
+  { name: 'deposit', type: 'function', stateMutability: 'payable', inputs: [], outputs: [] },
+] as const
