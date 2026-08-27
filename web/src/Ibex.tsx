@@ -503,6 +503,16 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
                   run={run} busy={busy} onDone={() => setOpenForm(null)} />
               )}
 
+              {(!isOwner || mine.length === 0) && openForm !== vp.poolId && recs?.pools[vp.pool] && (
+                <div className="teaser">
+                  <span className="dim">deposit into a recommended band:</span>
+                  <ProfileCards recs={recs.pools[vp.pool]} sel={null} onSel={() => {}} />
+                  <span className="dim recnote">
+                    estimates from recorded pool data · updated {recAge}{!isOwner && ' · connect to deposit'}
+                  </span>
+                </div>
+              )}
+
               {mine.length === 0 && <div className="nopos">{valid ? 'no positions in this pool' : ''}</div>}
 
               {mine.map((p) => {
