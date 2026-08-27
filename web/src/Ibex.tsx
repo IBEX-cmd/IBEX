@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { formatUnits, parseUnits, zeroAddress } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
-  ERC20_ABI, fetchTank, fetchVaultPositions, GAS_BANK, GAS_BANK_WRITE_ABI,
-  positionAmounts, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
+  ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchTank, fetchUpPrice,
+  fetchVaultPositions, GAS_BANK, GAS_BANK_WRITE_ABI, positionAmounts,
+  tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
+  type BandProfile, type BandRecs, type PnlBase, type PoolRecs,
   type Venue, type VaultPool, type VaultPosition,
 } from './vaultdata'
 import { connect, disconnect, errText, sendTx, useAccount } from './wallet'
@@ -15,8 +17,8 @@ const VENUES: { id: Venue; label: string }[] = [
 ]
 
 const DELAYS = [
-  { s: 0, label: 'no delay' }, { s: 900, label: '15 min' }, { s: 3600, label: '1 hour' },
-  { s: 14400, label: '4 hours' }, { s: 86400, label: '24 hours' },
+  { s: 0, label: 'no delay' }, { s: 300, label: '5 min' }, { s: 900, label: '15 min' },
+  { s: 3600, label: '1 hour' }, { s: 14400, label: '4 hours' }, { s: 86400, label: '24 hours' },
 ]
 
 const fmt = (v: bigint, dec: number, places = 4) =>
@@ -94,12 +96,43 @@ function TankCard({ tank, owner, isOwner, run, busy }: {
   )
 }
 
+const PROFILE_ORDER = ['conservative', 'balanced', 'aggressive'] as const
+
+/** Normal-mode band picker: three profiles computed from recorded pool
+ *  behaviour, honest numbers included (negatives show as negatives). */
+function ProfileCards({ recs, sel, onSel }: {
+  recs: PoolRecs; sel: string | null; onSel: (k: string, p: BandProfile) => void
+}) {
+  return (
+    <div className="profiles">
+      {PROFILE_ORDER.map((k) => {
+        const pr = recs.profiles[k]
+        if (!pr) return null
+        const d = DELAYS.find((x) => x.s === pr.delay_s)
+        return (
+          <button key={k} type="button" className={`profile ${sel === k ? 'sel' : ''}`} onClick={() => onSel(k, pr)}>
+            <span className="pname">{k}</span>
+            <span className={`pnet ${pr.est_net_pct_day >= 0 ? 'ok' : 'warn'}`}>
+              {pr.est_net_pct_day >= 0 ? '+' : ''}{pr.est_net_pct_day.toFixed(2)}%/day est.
+            </span>
+            <span className="dim pmeta">
+              {(pr.width_bps / 100).toFixed(1)}% wide · {d ? d.label : `${pr.delay_s}s`} delay ·{' '}
+              {pr.rebal_per_day.toFixed(1)} rebal/day · {pr.in_range_pct.toFixed(0)}% in range
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 interface Balances { eth: bigint; t0: bigint; t1: bigint }
 
 /** New-position form. Fill one side for a single-sided deposit, both for a
  *  classic centered deposit. Approvals run first, in the same click. */
-function DepositForm({ vp, account, balances, run, busy, onDone }: {
+function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, onDone }: {
   vp: VaultPool; account: `0x${string}`; balances: Balances | null
+  recs: PoolRecs | null; recAge: string; expert: boolean; onExpert: (b: boolean) => void
   run: Runner; busy: string; onDone: () => void
 }) {
   const [v0, setV0] = useState('')
@@ -108,6 +141,16 @@ function DepositForm({ vp, account, balances, run, busy, onDone }: {
   const [delay, setDelay] = useState(900)
   const [auto, setAuto] = useState(true)
   const [comp, setComp] = useState(true)
+  const [profile, setProfile] = useState<string | null>(null)
+
+  // normal mode starts on the balanced recommendation
+  useEffect(() => {
+    if (!expert && recs?.profiles.balanced && profile === null) {
+      setProfile('balanced')
+      setWidthPct((recs.profiles.balanced.width_bps / 100).toString())
+      setDelay(recs.profiles.balanced.delay_s)
+    }
+  }, [expert, recs, profile])
 
   const a0 = useMemo(() => { try { return parseUnits(v0 || '0', vp.token0.decimals) } catch { return -1n } }, [v0, vp])
   const a1 = useMemo(() => { try { return parseUnits(v1 || '0', vp.token1.decimals) } catch { return -1n } }, [v1, vp])
@@ -156,6 +199,12 @@ function DepositForm({ vp, account, balances, run, busy, onDone }: {
 
   return (
     <div className="depform">
+      <div className="formhead">
+        <span className="dim">{expert ? 'set your own band' : 'recommended bands'}</span>
+        <button className="linkbtn" onClick={() => onExpert(!expert)}>
+          {expert ? 'simple mode' : 'expert mode'}
+        </button>
+      </div>
       <div className="deprow">
         <label>
           <span>{vp.token0.symbol}</span>
@@ -179,13 +228,27 @@ function DepositForm({ vp, account, balances, run, busy, onDone }: {
             : <span className="dim">not enough ETH to wrap.</span>}
         </div>
       )}
+      {!expert && recs && (
+        <>
+          <ProfileCards recs={recs} sel={profile}
+            onSel={(k, pr) => { setProfile(k); setWidthPct((pr.width_bps / 100).toString()); setDelay(pr.delay_s) }} />
+          <span className="dim recnote">estimates from recorded pool data · updated {recAge}</span>
+        </>
+      )}
+      {!expert && !recs && (
+        <span className="dim recnote">no recommendation data for this pool yet — using 2% / 15 min defaults.</span>
+      )}
+      {expert && (
+        <div className="deprow opts">
+          <label><span>width %</span>
+            <input value={widthPct} onChange={(e) => { setWidthPct(e.target.value.trim()); setProfile(null) }} inputMode="decimal" /></label>
+          <label><span>rebalance delay</span>
+            <select value={delay} onChange={(e) => { setDelay(Number(e.target.value)); setProfile(null) }}>
+              {DELAYS.map((d) => <option key={d.s} value={d.s}>{d.label}</option>)}
+            </select></label>
+        </div>
+      )}
       <div className="deprow opts">
-        <label><span>width %</span>
-          <input value={widthPct} onChange={(e) => setWidthPct(e.target.value.trim())} inputMode="decimal" /></label>
-        <label><span>rebalance delay</span>
-          <select value={delay} onChange={(e) => setDelay(Number(e.target.value))}>
-            {DELAYS.map((d) => <option key={d.s} value={d.s}>{d.label}</option>)}
-          </select></label>
         <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-rebalance</label>
         <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
       </div>
@@ -194,8 +257,7 @@ function DepositForm({ vp, account, balances, run, busy, onDone }: {
           {a0 > 0n && a1 > 0n ? 'Deposit both tokens' : 'Deposit single-sided'}
         </button>
         <span className="dim depnote">
-          {a0 > 0n && a1 === 0n && 'one token only — the vault places it as a single-sided band'}
-          {a1 > 0n && a0 === 0n && 'one token only — the vault places it as a single-sided band'}
+          {((a0 > 0n && a1 === 0n) || (a1 > 0n && a0 === 0n)) && 'one token only — the vault places it as a single-sided band'}
         </span>
       </div>
     </div>
@@ -231,6 +293,54 @@ function ParamsEditor({ p, run, busy, onDone }: {
   )
 }
 
+/** Lifetime PnL vs simply holding the deposited tokens, at today's prices.
+ *  The baseline comes from the deposit transaction's own transfers, traced
+ *  back through the rebalance lineage — no server, pure event reads. */
+function PnlPanel({ p, vp, tick, upPrice }: {
+  p: VaultPosition; vp: VaultPool; tick: number; upPrice: number | null
+}) {
+  const [state, setState] = useState<'loading' | 'error' | 'done'>('loading')
+  const [base, setBase] = useState<PnlBase | null>(null)
+  useEffect(() => {
+    let dead = false
+    fetchDepositBase(p.tokenId, p.owner)
+      .then((b) => { if (!dead) { setBase(b); setState(b ? 'done' : 'error') } })
+      .catch(() => { if (!dead) setState('error') })
+    return () => { dead = true }
+  }, [p.tokenId, p.owner])
+
+  if (state === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
+  if (state === 'error' || !base) return <div className="pnl dim">couldn't trace this position's deposit.</div>
+
+  const price = tickToPrice(tick, vp.token0.decimals, vp.token1.decimals)
+  const d0 = 10 ** vp.token0.decimals, d1 = 10 ** vp.token1.decimals
+  const amt = positionAmounts(p.liquidity ?? 0n, tick, p.tickLower, p.tickUpper)
+  const held = (Number(base.amount0) / d0) * price + Number(base.amount1) / d1
+  const now = (amt.amount0 / d0) * price + amt.amount1 / d1
+  const rewards = upPrice ? Number(formatUnits(p.cumulativeRewards, 18)) * upPrice : 0
+  const fees = p.autoCompound ? 0 : (Number(p.cumulativeFees0) / d0) * price + Number(p.cumulativeFees1) / d1
+  const total = now + rewards + fees
+  const diff = total - held
+  const pct = held > 0 ? (diff / held) * 100 : 0
+  const s1 = vp.token1.symbol
+  return (
+    <div className="pnl">
+      <div>
+        <span className="dim">deposited</span> {(Number(base.amount0) / d0).toFixed(4)} {vp.token0.symbol} + {(Number(base.amount1) / d1).toFixed(2)} {s1}
+        <span className="dim"> · worth {held.toFixed(2)} {s1} if simply held</span>
+      </div>
+      <div>
+        <span className="dim">position now</span> {now.toFixed(2)} {s1}
+        {rewards > 0 && <><span className="dim"> · UP earned ≈</span> {rewards.toFixed(2)} {s1}</>}
+        {fees > 0 && <><span className="dim"> · fees paid out ≈</span> {fees.toFixed(2)} {s1}</>}
+      </div>
+      <div className={diff >= 0 ? 'ok' : 'warn'}>
+        {diff >= 0 ? '+' : ''}{diff.toFixed(2)} {s1} ({pct >= 0 ? '+' : ''}{pct.toFixed(2)}%) vs holding, at today's prices
+      </div>
+    </div>
+  )
+}
+
 interface PoolState { tick: number }
 
 export default function Ibex({ onHome }: { onHome: () => void }) {
@@ -242,16 +352,23 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
   const [tank, setTank] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
   const [balances, setBalances] = useState<Balances | null>(null)
   const [poolState, setPoolState] = useState<Record<string, PoolState>>({})
+  const [recs, setRecs] = useState<BandRecs | null>(null)
+  const [upPrice, setUpPrice] = useState<number | null>(null)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState('')
   const [loading, setLoading] = useState(false)
   const [openForm, setOpenForm] = useState<string | null>(null)
   const [editing, setEditing] = useState<bigint | null>(null)
   const [confirmW, setConfirmW] = useState<bigint | null>(null)
+  const [pnlOpen, setPnlOpen] = useState<bigint | null>(null)
+  const [expert, setExpertState] = useState(localStorage.getItem('ibex.mode') === 'expert')
+  const setExpert = (b: boolean) => { setExpertState(b); localStorage.setItem('ibex.mode', b ? 'expert' : 'normal') }
 
   const valid = /^0x[a-fA-F0-9]{40}$/.test(addr)
   const isOwner = !!account && valid && addr.toLowerCase() === account.toLowerCase()
   const pools = useMemo(() => VAULT_POOLS.filter((p) => p.venue === venue), [venue])
+
+  useEffect(() => { fetchBandRecs().then(setRecs) }, [])
 
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -264,6 +381,7 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
         ps[vp.pool] = { tick: Number((slot0 as unknown as [bigint, number])[1]) }
       }))
       setPoolState(ps)
+      fetchUpPrice().then(setUpPrice).catch(() => {})
       if (valid) {
         const [pos, tk] = await Promise.all([
           fetchVaultPositions(addr as `0x${string}`),
@@ -317,6 +435,8 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
     })
     return m
   }, [positions])
+
+  const recAge = recs ? ago(recs.generated) : ''
 
   return (
     <div className="ibex">
@@ -378,6 +498,8 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
 
               {isOwner && openForm === vp.poolId && account && (
                 <DepositForm vp={vp} account={account} balances={balances}
+                  recs={recs?.pools[vp.pool] ?? null} recAge={recAge}
+                  expert={expert} onExpert={setExpert}
                   run={run} busy={busy} onDone={() => setOpenForm(null)} />
               )}
 
@@ -387,6 +509,9 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
                 const amt = st && p.liquidity
                   ? positionAmounts(p.liquidity, st.tick, p.tickLower, p.tickUpper)
                   : null
+                const v0 = amt ? (amt.amount0 / 10 ** vp.token0.decimals) * price : 0
+                const v1 = amt ? amt.amount1 / 10 ** vp.token1.decimals : 0
+                const ratio0 = v0 + v1 > 0 ? (v0 / (v0 + v1)) * 100 : 0
                 return (
                   <article className="poscard" key={String(p.tokenId)}>
                     <div className="posrow">
@@ -400,18 +525,28 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
                     {st && <Range tick={st.tick} p={p} />}
                     <div className="holdings">
                       {amt && (
-                        <span>
+                        <span className="hold">
                           {(amt.amount0 / 10 ** vp.token0.decimals).toFixed(4)} {vp.token0.symbol}
                           <span className="dim"> + </span>
                           {(amt.amount1 / 10 ** vp.token1.decimals).toFixed(2)} {vp.token1.symbol}
+                          <span className="ratio" title={`${ratio0.toFixed(0)}% ${vp.token0.symbol} / ${(100 - ratio0).toFixed(0)}% ${vp.token1.symbol} by value`}>
+                            <span className="r0" style={{ width: `${ratio0}%` }} />
+                          </span>
+                          <span className="dim">{ratio0.toFixed(0)}/{(100 - ratio0).toFixed(0)}</span>
                         </span>
                       )}
                       <span className="dim">
                         earned {fmt(p.cumulativeFees0, vp.token0.decimals, 5)} {vp.token0.symbol} ·{' '}
                         {fmt(p.cumulativeFees1, vp.token1.decimals, 2)} {vp.token1.symbol}
                         {p.cumulativeRewards > 0n && <> · {fmt(p.cumulativeRewards, 18, 2)} UP</>}
+                        <button className="linkbtn" onClick={() => setPnlOpen(pnlOpen === p.tokenId ? null : p.tokenId)}>
+                          {pnlOpen === p.tokenId ? 'hide PnL' : 'PnL'}
+                        </button>
                       </span>
                     </div>
+                    {pnlOpen === p.tokenId && st && (
+                      <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} />
+                    )}
                     {isOwner && (
                       <div className="posact">
                         {vp.gauged && (

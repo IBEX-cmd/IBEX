@@ -1,0 +1,1418 @@
+{
+ "generated": 1787791152,
+ "samples": 1790,
+ "window_h": 29.8,
+ "size_usd": 1000,
+ "pools": {
+  "0x4E8649Be40aE67EBbcff99C291B92eE03015917b": {
+   "name": "CASHCAT/WETH ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 300,
+     "est_net_pct_day": 3.458,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 900,
+     "est_net_pct_day": 3.458,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 3600,
+     "est_net_pct_day": 3.458,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x16679e2ac1A798865eCf1c1639e67693ddB1C220": {
+   "name": "WETH/USDG ts10",
+   "tick_spacing": 10,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 10,
+     "width_bps": 100,
+     "delay_s": 300,
+     "est_net_pct_day": 1.599,
+     "rebal_per_day": 19.3,
+     "in_range_pct": 98.7
+    },
+    "balanced": {
+     "width_spacings": 20,
+     "width_bps": 200,
+     "delay_s": 900,
+     "est_net_pct_day": 1.573,
+     "rebal_per_day": 4.8,
+     "in_range_pct": 99.7
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 500,
+     "delay_s": 3600,
+     "est_net_pct_day": 1.253,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x038c8887edDD3D107bAD196C10f9A7395Ae269DD": {
+   "name": "WETH/JUGGERNAUT ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 300,
+     "est_net_pct_day": -7.287,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 900,
+     "est_net_pct_day": -7.287,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 3600,
+     "est_net_pct_day": -7.287,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    }
+   }
+  },
+  "0x1B619a121D6c5bFd10D149e7246Da3c838A66B48": {
+   "name": "CASHCAT/WETH ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 300,
+     "est_net_pct_day": -5.809,
+     "rebal_per_day": 2.4,
+     "in_range_pct": 99.8
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 900,
+     "est_net_pct_day": -5.809,
+     "rebal_per_day": 2.4,
+     "in_range_pct": 99.8
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 3600,
+     "est_net_pct_day": -5.809,
+     "rebal_per_day": 2.4,
+     "in_range_pct": 99.8
+    }
+   }
+  },
+  "0xD53a623c17A5853838FA140cE5706eA008565dA8": {
+   "name": "WETH/TENDIES ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 300,
+     "est_net_pct_day": 5.166,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 900,
+     "est_net_pct_day": 5.166,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 3600,
+     "est_net_pct_day": 5.166,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x23D641FeCcD207E8794c593e8240444A0674C4Ba": {
+   "name": "WETH/UP ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 300,
+     "est_net_pct_day": -25.858,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 900,
+     "est_net_pct_day": -25.858,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 3600,
+     "est_net_pct_day": -25.858,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    }
+   }
+  },
+  "0x851d1B0342d2257a4172826b68221D2366C1c6B5": {
+   "name": "WETH/VIRTUAL ts10",
+   "tick_spacing": 10,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 500,
+     "delay_s": 300,
+     "est_net_pct_day": -0.376,
+     "rebal_per_day": 4.0,
+     "in_range_pct": 99.7
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 500,
+     "delay_s": 900,
+     "est_net_pct_day": -0.376,
+     "rebal_per_day": 4.0,
+     "in_range_pct": 99.7
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 500,
+     "delay_s": 3600,
+     "est_net_pct_day": -0.376,
+     "rebal_per_day": 4.0,
+     "in_range_pct": 99.7
+    }
+   }
+  },
+  "0xEDCE75333950Df3CE5d0Ec6a267e7f1ff3DE93eD": {
+   "name": "WETH/WISHBONE ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 300,
+     "est_net_pct_day": 1.179,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 900,
+     "est_net_pct_day": 1.179,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 3600,
+     "est_net_pct_day": 1.179,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0xA5c8068Fb5a05905b151D21F7bBAf06B618a5bF7": {
+   "name": "VEX/VIRTUAL ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 300,
+     "est_net_pct_day": -15.303,
+     "rebal_per_day": 4.0,
+     "in_range_pct": 99.7
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 900,
+     "est_net_pct_day": -15.303,
+     "rebal_per_day": 4.0,
+     "in_range_pct": 99.7
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 3600,
+     "est_net_pct_day": -15.303,
+     "rebal_per_day": 4.0,
+     "in_range_pct": 99.7
+    }
+   }
+  },
+  "0xD798982bBBDFC64906016D96C6980F78d1d97DdB": {
+   "name": "USDG/VEX ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 300,
+     "est_net_pct_day": -16.896,
+     "rebal_per_day": 3.2,
+     "in_range_pct": 99.8
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 900,
+     "est_net_pct_day": -16.896,
+     "rebal_per_day": 3.2,
+     "in_range_pct": 99.8
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 3600,
+     "est_net_pct_day": -16.896,
+     "rebal_per_day": 3.2,
+     "in_range_pct": 99.8
+    }
+   }
+  },
+  "0x25C93DaC3A72E48E67314709f058CCf56C0Cf43a": {
+   "name": "WETH/PONS ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 300,
+     "est_net_pct_day": 6.739,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 900,
+     "est_net_pct_day": 6.739,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 3600,
+     "est_net_pct_day": 6.739,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    }
+   }
+  },
+  "0x18A5aF4E442F8be68968Cc1f00D537F8af2D12Cd": {
+   "name": "USDG/NVDA ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 300,
+     "est_net_pct_day": -0.004,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 900,
+     "est_net_pct_day": -0.004,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 3600,
+     "est_net_pct_day": -0.004,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x77BF6D7D6F18C2c0cA0673f95af96a8812a3cb86": {
+   "name": "TSLA/USDG ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 10,
+     "width_bps": 600,
+     "delay_s": 300,
+     "est_net_pct_day": 0.5,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 10,
+     "width_bps": 600,
+     "delay_s": 900,
+     "est_net_pct_day": 0.5,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 1200,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.296,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x19D55ABa3E5d2C389B7011c634725136dFDcaE33": {
+   "name": "USDG/AAPL ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 3,
+     "width_bps": 180,
+     "delay_s": 300,
+     "est_net_pct_day": 0.933,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 3,
+     "width_bps": 180,
+     "delay_s": 900,
+     "est_net_pct_day": 0.933,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 1200,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.263,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x4230750b3C69AE6054A3F778d75Adc2e9A27D70f": {
+   "name": "USDG/MSFT ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 6,
+     "width_bps": 360,
+     "delay_s": 300,
+     "est_net_pct_day": 0.646,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 6,
+     "width_bps": 360,
+     "delay_s": 900,
+     "est_net_pct_day": 0.646,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 1200,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.465,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x5480d9f41570017257dFe216ab35b46ACdb802A3": {
+   "name": "Index/USDG ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 300,
+     "est_net_pct_day": -1.211,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 900,
+     "est_net_pct_day": -1.211,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 3600,
+     "est_net_pct_day": -1.211,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0xB11ba9a4d345434c25d625C076f23Ad14abC6B3c": {
+   "name": "WETH/STONKBROKER ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 300,
+     "est_net_pct_day": 1.057,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 900,
+     "est_net_pct_day": 1.057,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 3600,
+     "est_net_pct_day": 1.057,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    }
+   }
+  },
+  "0x9d590437ABaAe12cf9fE0627cAF4CFd633152599": {
+   "name": "SPCX/USDG ts10",
+   "tick_spacing": 10,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 20,
+     "width_bps": 200,
+     "delay_s": 300,
+     "est_net_pct_day": 1.377,
+     "rebal_per_day": 4.0,
+     "in_range_pct": 99.7
+    },
+    "balanced": {
+     "width_spacings": 20,
+     "width_bps": 200,
+     "delay_s": 900,
+     "est_net_pct_day": 1.377,
+     "rebal_per_day": 4.0,
+     "in_range_pct": 99.7
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 500,
+     "delay_s": 3600,
+     "est_net_pct_day": 1.307,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0xdA0EE6B8EF5D3A2338a15621faBf6619070F1b64": {
+   "name": "GME/USDG ts10",
+   "tick_spacing": 10,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 10,
+     "width_bps": 100,
+     "delay_s": 300,
+     "est_net_pct_day": 2.316,
+     "rebal_per_day": 4.0,
+     "in_range_pct": 99.7
+    },
+    "balanced": {
+     "width_spacings": 10,
+     "width_bps": 100,
+     "delay_s": 900,
+     "est_net_pct_day": 2.316,
+     "rebal_per_day": 4.0,
+     "in_range_pct": 99.7
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 200,
+     "delay_s": 3600,
+     "est_net_pct_day": 1.616,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    }
+   }
+  },
+  "0xE279774B0Bf7e23E4f4aaf3c7bbC552BC5A92A28": {
+   "name": "GOOGL/USDG ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 6,
+     "width_bps": 360,
+     "delay_s": 300,
+     "est_net_pct_day": 0.125,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 6,
+     "width_bps": 360,
+     "delay_s": 900,
+     "est_net_pct_day": 0.125,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 1200,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.062,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x6290Be6e6913708866E6f17eaf3F4FCC7d3fdF67": {
+   "name": "USDG/INTC ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 3,
+     "width_bps": 180,
+     "delay_s": 300,
+     "est_net_pct_day": 2.146,
+     "rebal_per_day": 3.2,
+     "in_range_pct": 99.8
+    },
+    "balanced": {
+     "width_spacings": 3,
+     "width_bps": 180,
+     "delay_s": 900,
+     "est_net_pct_day": 2.146,
+     "rebal_per_day": 3.2,
+     "in_range_pct": 99.8
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 1200,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.928,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0xb717159fb22eDD02eF832D3fD79F1b1BD958eAEA": {
+   "name": "USDG/MU ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 300,
+     "est_net_pct_day": -0.085,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 900,
+     "est_net_pct_day": -0.085,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 3600,
+     "est_net_pct_day": -0.085,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0xF13a2d87E13904E0B38270686D5953A7D8207b91": {
+   "name": "USDG/COIN ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 6,
+     "width_bps": 360,
+     "delay_s": 300,
+     "est_net_pct_day": 0.725,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 6,
+     "width_bps": 360,
+     "delay_s": 900,
+     "est_net_pct_day": 0.725,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 1200,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.422,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0xde9531C5f7200c7f2aA6BE87999a7cA43c7F5CF2": {
+   "name": "WETH/GME ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 300,
+     "est_net_pct_day": -2.314,
+     "rebal_per_day": 3.2,
+     "in_range_pct": 99.8
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 900,
+     "est_net_pct_day": -2.314,
+     "rebal_per_day": 3.2,
+     "in_range_pct": 99.8
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 3600,
+     "est_net_pct_day": -2.314,
+     "rebal_per_day": 3.2,
+     "in_range_pct": 99.8
+    }
+   }
+  },
+  "0x1e49a549e9FbbC09e95f7126dCe2071511868aDe": {
+   "name": "WETH/AI ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 300,
+     "est_net_pct_day": -1.062,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 900,
+     "est_net_pct_day": -1.062,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 3600,
+     "est_net_pct_day": -1.062,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    }
+   }
+  },
+  "0x8F025eA06dfd42B95f1357BC3df80929ec2B8Ea0": {
+   "name": "WETH/PIPEDOG ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 10,
+     "width_bps": 2000,
+     "delay_s": 300,
+     "est_net_pct_day": 1.775,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 10,
+     "width_bps": 2000,
+     "delay_s": 900,
+     "est_net_pct_day": 1.775,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 3600,
+     "est_net_pct_day": 1.634,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x5aD1A528CD9DE3962CB6C75fF250e434887479C1": {
+   "name": "SPY/USDG ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 3,
+     "width_bps": 180,
+     "delay_s": 300,
+     "est_net_pct_day": 0.202,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 3,
+     "width_bps": 180,
+     "delay_s": 900,
+     "est_net_pct_day": 0.202,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 1200,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.035,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0xcF3d9b31E31FF319aDBF6150b793A5485c748fF8": {
+   "name": "UP/RVH ts2000",
+   "tick_spacing": 2000,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 1,
+     "width_bps": 2000,
+     "delay_s": 300,
+     "est_net_pct_day": 0.0,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 1,
+     "width_bps": 2000,
+     "delay_s": 900,
+     "est_net_pct_day": 0.0,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 40000,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.0,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x5C4cA790d5944e0D5Eb46456FD1B700bf6040849": {
+   "name": "USDG/GME ts2000",
+   "tick_spacing": 2000,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 300,
+     "est_net_pct_day": 10.678,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 900,
+     "est_net_pct_day": 10.678,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 40000,
+     "delay_s": 3600,
+     "est_net_pct_day": 2.979,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x98A27Fc90c643562f9793089acf2697aB4c0a880": {
+   "name": "USDG/USO ts10",
+   "tick_spacing": 10,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 500,
+     "delay_s": 300,
+     "est_net_pct_day": -0.508,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 500,
+     "delay_s": 900,
+     "est_net_pct_day": -0.508,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 500,
+     "delay_s": 3600,
+     "est_net_pct_day": -0.508,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    }
+   }
+  },
+  "0x5cA3FE49388b244D66F60B03edd940Cc52b77B2E": {
+   "name": "USDG/SNDK ts10",
+   "tick_spacing": 10,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 500,
+     "delay_s": 300,
+     "est_net_pct_day": -1.247,
+     "rebal_per_day": 2.4,
+     "in_range_pct": 99.8
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 500,
+     "delay_s": 900,
+     "est_net_pct_day": -1.247,
+     "rebal_per_day": 2.4,
+     "in_range_pct": 99.8
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 500,
+     "delay_s": 3600,
+     "est_net_pct_day": -1.247,
+     "rebal_per_day": 2.4,
+     "in_range_pct": 99.8
+    }
+   }
+  },
+  "0x9334BbCBE77C0883d704f71Db35CCF636639334c": {
+   "name": "WETH/FRONG ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 300,
+     "est_net_pct_day": 0.487,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 900,
+     "est_net_pct_day": 0.487,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.487,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    }
+   }
+  },
+  "0x73eF7245B40392ae8710dFB5398f270b07E20d1D": {
+   "name": "UP/STONKBROKER ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 300,
+     "est_net_pct_day": -15.693,
+     "rebal_per_day": 2.4,
+     "in_range_pct": 99.8
+    },
+    "balanced": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 900,
+     "est_net_pct_day": -15.693,
+     "rebal_per_day": 2.4,
+     "in_range_pct": 99.8
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 3600,
+     "est_net_pct_day": -19.349,
+     "rebal_per_day": 0.8,
+     "in_range_pct": 99.9
+    }
+   }
+  },
+  "0xEbc250ae14467403029D4943CA4ad4B53B511f34": {
+   "name": "WETH/YARD ts2000",
+   "tick_spacing": 2000,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 300,
+     "est_net_pct_day": 1.889,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 900,
+     "est_net_pct_day": 1.889,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 40000,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.63,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x1BD5b5315e5350836bd033eF8C0679E5840E5740": {
+   "name": "YARD/STONKBROKER ts2000",
+   "tick_spacing": 2000,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 300,
+     "est_net_pct_day": 2.136,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 900,
+     "est_net_pct_day": 2.136,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 40000,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.532,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x3248587F75a906EfB24744dD335a4d93C7e908D8": {
+   "name": "WETH/BULL ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 300,
+     "est_net_pct_day": 6.514,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 900,
+     "est_net_pct_day": 6.514,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 3600,
+     "est_net_pct_day": 6.514,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x5494181766865219baf76C0B379149B1e55A5CaA": {
+   "name": "WETH/WALL ts2000",
+   "tick_spacing": 2000,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 300,
+     "est_net_pct_day": 1.547,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 900,
+     "est_net_pct_day": 1.547,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 40000,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.501,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x8C404B877e2A02c953f681880d2B250Db6306415": {
+   "name": "RESERVE/STONKBROKER ts2000",
+   "tick_spacing": 2000,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 300,
+     "est_net_pct_day": 6.489,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 900,
+     "est_net_pct_day": 6.489,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 40000,
+     "delay_s": 3600,
+     "est_net_pct_day": 2.17,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x97Cf6A6271FF5CabdF3A6698E218a47Fb65a15d7": {
+   "name": "STRIKE/USDG ts2000",
+   "tick_spacing": 2000,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 20,
+     "width_bps": 40000,
+     "delay_s": 300,
+     "est_net_pct_day": 0.283,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 20,
+     "width_bps": 40000,
+     "delay_s": 900,
+     "est_net_pct_day": 0.283,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 40000,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.283,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x2630b0C17574aeA9336e52FA537DE57694a583cF": {
+   "name": "WALL/STONKBROKER ts2000",
+   "tick_spacing": 2000,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 300,
+     "est_net_pct_day": 4.966,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 3,
+     "width_bps": 6000,
+     "delay_s": 900,
+     "est_net_pct_day": 4.966,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 40000,
+     "delay_s": 3600,
+     "est_net_pct_day": 2.242,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x3986840e83E64C113B4EbEEEd6B3223528e06Ed9": {
+   "name": "CASHCAT/USDG ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 300,
+     "est_net_pct_day": -5.188,
+     "rebal_per_day": 2.4,
+     "in_range_pct": 99.8
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 900,
+     "est_net_pct_day": -5.188,
+     "rebal_per_day": 2.4,
+     "in_range_pct": 99.8
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 3600,
+     "est_net_pct_day": -5.188,
+     "rebal_per_day": 2.4,
+     "in_range_pct": 99.8
+    }
+   }
+  },
+  "0x2F393B60eF0CFAf669af63284e5592DC3a657B73": {
+   "name": "PONS/USDG ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 300,
+     "est_net_pct_day": -6.992,
+     "rebal_per_day": 3.2,
+     "in_range_pct": 99.8
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 900,
+     "est_net_pct_day": -6.992,
+     "rebal_per_day": 3.2,
+     "in_range_pct": 99.8
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 3600,
+     "est_net_pct_day": -6.992,
+     "rebal_per_day": 3.2,
+     "in_range_pct": 99.8
+    }
+   }
+  },
+  "0x3319CaF98A5C6C947Cb7e6eC6D45d0a8CA090668": {
+   "name": "USDG/STONKBROKER ts60",
+   "tick_spacing": 60,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 300,
+     "est_net_pct_day": 0.304,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 900,
+     "est_net_pct_day": 0.304,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 3000,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.304,
+     "rebal_per_day": 1.6,
+     "in_range_pct": 99.9
+    }
+   }
+  },
+  "0xCd2937592F73968EBAa916f37e5f6C1B27713469": {
+   "name": "WETH/CLOCKIN ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 300,
+     "est_net_pct_day": 0.062,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 900,
+     "est_net_pct_day": 0.062,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.062,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x7D5cdF37410334fD8662b7b2C53A7c64c6295E42": {
+   "name": "CLOCKIN/STONKBROKER ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 300,
+     "est_net_pct_day": -2.677,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 900,
+     "est_net_pct_day": -2.677,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 50,
+     "width_bps": 10000,
+     "delay_s": 3600,
+     "est_net_pct_day": -2.677,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x176A43Aa3B295383b3fd4bc758c6Ca97ED205b1b": {
+   "name": "WETH/yBTC ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 10,
+     "width_bps": 2000,
+     "delay_s": 300,
+     "est_net_pct_day": -0.0,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 10,
+     "width_bps": 2000,
+     "delay_s": 900,
+     "est_net_pct_day": -0.0,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 3600,
+     "est_net_pct_day": 0.0,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  },
+  "0x99e70A5b06215e5D2F3BeC773b4f59c008fc1673": {
+   "name": "USDG/NET ts200",
+   "tick_spacing": 200,
+   "profiles": {
+    "aggressive": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 300,
+     "est_net_pct_day": 2.93,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "balanced": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 900,
+     "est_net_pct_day": 2.93,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    },
+    "conservative": {
+     "width_spacings": 20,
+     "width_bps": 4000,
+     "delay_s": 3600,
+     "est_net_pct_day": 2.93,
+     "rebal_per_day": 0.0,
+     "in_range_pct": 100.0
+    }
+   }
+  }
+ }
+}

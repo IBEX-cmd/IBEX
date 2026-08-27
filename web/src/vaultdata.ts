@@ -193,3 +193,109 @@ export const ERC20_ABI = [
   // WETH-only: wrap native ETH
   { name: 'deposit', type: 'function', stateMutability: 'payable', inputs: [], outputs: [] },
 ] as const
+
+// ── PnL + recommendations ────────────────────────────────────────────────────
+
+export const VAULT_DEPLOY_BLOCK = 44108035n
+export const UP_USDG_V2 = '0x87086329B677c94dF4dA5DFE9a8DA90C73c535bf' as const
+
+const V2_PAIR_ABI = [
+  { name: 'getReserves', type: 'function', stateMutability: 'view', inputs: [],
+    outputs: [{ type: 'uint112' }, { type: 'uint112' }, { type: 'uint32' }] },
+] as const
+
+/** USDG per UP, from the live UP/USDG V2 pair (UP = token0). */
+export async function fetchUpPrice(): Promise<number> {
+  const [r0, r1] = await client.readContract({
+    address: UP_USDG_V2, abi: V2_PAIR_ABI, functionName: 'getReserves',
+  }) as unknown as [bigint, bigint, number]
+  return (Number(r1) / 1e6) / (Number(r0) / 1e18)
+}
+
+const REBALANCED_EVT = {
+  name: 'SnuggleRebalanced', type: 'event',
+  inputs: [
+    { name: 'oldTokenId', type: 'uint256', indexed: true },
+    { name: 'newTokenId', type: 'uint256', indexed: true },
+    { name: 'owner', type: 'address', indexed: true },
+    { name: 'newTickLower', type: 'int24' }, { name: 'newTickUpper', type: 'int24' },
+    { name: 'protocolFee0', type: 'uint256' }, { name: 'protocolFee1', type: 'uint256' },
+    { name: 'wasManual', type: 'bool' }, { name: 'totalRebalances', type: 'uint32' },
+  ],
+} as const
+
+const CREATED_EVT = {
+  name: 'PositionCreated', type: 'event',
+  inputs: [
+    { name: 'tokenId', type: 'uint256', indexed: true },
+    { name: 'owner', type: 'address', indexed: true },
+    { name: 'poolId', type: 'bytes32', indexed: true },
+    { name: 'tickLower', type: 'int24' }, { name: 'tickUpper', type: 'int24' },
+    { name: 'liquidity', type: 'uint128' }, { name: 'autoSnuggleEnabled', type: 'bool' },
+  ],
+} as const
+
+const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
+
+export interface PnlBase {
+  amount0: bigint; amount1: bigint
+  rootId: bigint; txHash: `0x${string}`; poolId: `0x${string}`
+}
+
+/** Trace a live tokenId back through its rebalance lineage to the original
+ *  deposit, then read the exact deposited amounts from that transaction's
+ *  owner→vault ERC20 transfers. Pure event reads — works for any viewer. */
+export async function fetchDepositBase(tokenId: bigint, owner: `0x${string}`): Promise<PnlBase | null> {
+  const rebals = await client.getLogs({
+    address: VAULT, event: REBALANCED_EVT, args: { owner },
+    fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest',
+  })
+  const oldByNew = new Map<bigint, bigint>()
+  for (const l of rebals) {
+    if (l.args.newTokenId !== undefined && l.args.oldTokenId !== undefined)
+      oldByNew.set(l.args.newTokenId, l.args.oldTokenId)
+  }
+  let root = tokenId
+  for (let i = 0; i < 100000 && oldByNew.has(root); i++) root = oldByNew.get(root)!
+
+  const created = await client.getLogs({
+    address: VAULT, event: CREATED_EVT, args: { tokenId: root },
+    fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest',
+  })
+  if (!created.length) return null
+  const poolId = created[0].args.poolId as `0x${string}`
+  const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === poolId.toLowerCase())
+  if (!vp) return null
+
+  const rcpt = await client.getTransactionReceipt({ hash: created[0].transactionHash })
+  let amount0 = 0n, amount1 = 0n
+  for (const l of rcpt.logs) {
+    if (l.topics[0] !== TRANSFER_TOPIC || l.topics.length !== 3) continue
+    const from = `0x${l.topics[1]!.slice(26)}`.toLowerCase()
+    const to = `0x${l.topics[2]!.slice(26)}`.toLowerCase()
+    if (from !== owner.toLowerCase() || to !== VAULT.toLowerCase()) continue
+    const amt = BigInt(l.data)
+    if (l.address.toLowerCase() === vp.token0.addr.toLowerCase()) amount0 += amt
+    else if (l.address.toLowerCase() === vp.token1.addr.toLowerCase()) amount1 += amt
+  }
+  return { amount0, amount1, rootId: root, txHash: created[0].transactionHash, poolId }
+}
+
+export interface BandProfile {
+  width_bps: number; delay_s: number
+  est_net_pct_day: number; rebal_per_day: number; in_range_pct: number
+}
+export interface PoolRecs { name: string; tick_spacing: number; profiles: Record<string, BandProfile> }
+export interface BandRecs {
+  generated: number; samples: number; window_h: number; size_usd: number
+  pools: Record<string, PoolRecs>
+}
+
+/** Band recommendations computed from recorded pool behaviour (regenerated
+ *  every 6h on the keeper box; bundled copy refreshed at deploy time). */
+export async function fetchBandRecs(): Promise<BandRecs | null> {
+  try {
+    const r = await fetch('/band_recommendations.json')
+    return r.ok ? await r.json() as BandRecs : null
+  } catch { return null }
+}

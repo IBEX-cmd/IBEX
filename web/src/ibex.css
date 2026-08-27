@@ -187,3 +187,33 @@ button.act.newpos { margin-left: 12px; }
 .depnote { font-size: 12.5px; align-self: center; }
 .editor { border-top: 1px dashed var(--ib-line, #1e2b25); padding-top: 12px; margin-top: 10px; }
 .posact { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 11px; }
+
+/* ── recommendations / modes / PnL / ratio ──────────────────────────────── */
+.formhead { display: flex; justify-content: space-between; align-items: center; }
+.profiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.profile {
+  font: inherit; text-align: left; cursor: pointer;
+  display: flex; flex-direction: column; gap: 4px;
+  background: #0d1411; border: 1px solid var(--ib-line, #1e2b25);
+  border-radius: 9px; padding: 11px 13px; color: var(--ib-text, #dfe7e2);
+  transition: 100ms ease;
+}
+.profile:hover { border-color: var(--ib-green-dim, #1f7a4c); }
+.profile.sel { border-color: var(--ib-green, #3ddc84); background: #10201766; }
+.pname { font-size: 12px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ib-dim, #8b9a92); }
+.pnet { font-size: 17px; font-weight: 600; }
+.pmeta { font-size: 12px; }
+.recnote { font-size: 12px; }
+
+.pnl {
+  border-left: 2px solid var(--ib-line, #1e2b25);
+  padding: 6px 0 6px 12px; margin-top: 10px;
+  display: grid; gap: 3px; font-size: 13px;
+}
+
+.hold { display: inline-flex; align-items: center; gap: 8px; }
+.ratio {
+  display: inline-block; width: 54px; height: 6px; border-radius: 3px;
+  background: #24313a; overflow: hidden; vertical-align: middle;
+}
+.ratio .r0 { display: block; height: 100%; background: var(--ib-green, #3ddc84); }
