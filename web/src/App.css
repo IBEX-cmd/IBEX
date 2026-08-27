@@ -12,13 +12,12 @@
   --red: #ff4d4d;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, 'Segoe UI', sans-serif; }
 .app { max-width: 860px; margin: 0 auto; padding: 24px 16px; }
-header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
-h1 { font-size: 22px; margin: 0; color: var(--green); letter-spacing: -0.5px; }
+.app header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.app h1 { font-size: 22px; margin: 0; color: var(--green); letter-spacing: -0.5px; }
 .sub { color: var(--muted); font-size: 13px; flex: 1; }
-header input { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px 10px; width: 340px; font-family: ui-monospace, monospace; font-size: 12px; }
-header input:focus { outline: none; border-color: var(--green); }
+.app header input { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px 10px; width: 340px; font-family: ui-monospace, monospace; font-size: 12px; }
+.app header input:focus { outline: none; border-color: var(--green); }
 .error { background: #2a1414; border: 1px solid var(--red); border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; font-size: 12px; }
 .walletcard { display: flex; gap: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; margin-bottom: 16px; font-family: ui-monospace, monospace; font-size: 13px; }
 .pools { display: flex; flex-direction: column; gap: 14px; }
@@ -37,4 +36,4 @@ header input:focus { outline: none; border-color: var(--green); }
 .marker { position: absolute; top: 0; bottom: 0; width: 3px; border-radius: 2px; }
 .marker.in { background: var(--green-bright); box-shadow: 0 0 6px var(--green-bright); }
 .marker.out { background: var(--red); }
-footer { margin-top: 18px; color: var(--muted); font-size: 12px; }
+.app footer { margin-top: 18px; color: var(--muted); font-size: 12px; }
