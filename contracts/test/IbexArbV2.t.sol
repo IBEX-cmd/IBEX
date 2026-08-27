@@ -59,6 +59,13 @@ contract IbexArbV2Test is Test {
         r[2] = IbexArbV2.Hop(1, SLIP_ROUTER, WETH, USDG, int24(10));
     }
 
+    /// v1 invariant carried forward: no token other than the start token
+    /// may ever be left in (or drained from) the contract by a route.
+    function _assertNoResidue() internal view {
+        assertEq(IERC20Min(WETH).balanceOf(address(arb)), 0, "WETH residue");
+        assertEq(IERC20Min(UP).balanceOf(address(arb)), 0, "UP residue");
+    }
+
     function test_bot_gate() public {
         vm.prank(rando);
         vm.expectRevert(IbexArbV2.NotBot.selector);
@@ -107,6 +114,7 @@ contract IbexArbV2Test is Test {
             // acceptable only if the live books really are dislocated right now
         } catch {}
         assertEq(IERC20Min(USDG).balanceOf(address(arb)), before, "float changed on revert path");
+        _assertNoResidue();
     }
 
     /// Manufacture a real dislocation (whale-buy WETH on the uni pool so WETH
@@ -129,6 +137,7 @@ contract IbexArbV2Test is Test {
         uint256 after_ = IERC20Min(USDG).balanceOf(address(arb));
         assertGt(after_, before, "no profit booked");
         assertGt(back, 100e6, "loop did not grow the input");
+        _assertNoResidue();
     }
 
     /// The v1 triangle expressed as calldata — proves one deployment covers
@@ -138,6 +147,7 @@ contract IbexArbV2Test is Test {
         vm.prank(bot);
         try arb.arb(_triangleRoute(), 50e6, 0) {} catch {}
         assertGe(IERC20Min(USDG).balanceOf(address(arb)), before, "float shrank");
+        _assertNoResidue();
     }
 
     /// No-loss invariant, fuzzed: whatever the amount, the float can never
@@ -148,6 +158,7 @@ contract IbexArbV2Test is Test {
         vm.prank(bot);
         try arb.arb(_crossVenueRoute(), amountIn, 0) {} catch {}
         assertGe(IERC20Min(USDG).balanceOf(address(arb)), before);
+        _assertNoResidue();
     }
 
     function test_withdraw_owner_only() public {
@@ -156,6 +167,23 @@ contract IbexArbV2Test is Test {
         arb.withdraw(USDG, rando, 1);
         arb.withdraw(USDG, address(this), 100e6); // owner path
         assertEq(IERC20Min(USDG).balanceOf(address(this)), 100e6);
+    }
+
+    /// setVenue(false) alone must not be mistaken for revocation — revoke()
+    /// is the piece that actually zeroes the allowance.
+    function test_revoke_zeroes_allowance() public {
+        // put the contract in the post-trade state directly: a reverting arb
+        // rolls its own _ensureAllowance back, so grant as the contract
+        vm.prank(address(arb));
+        IERC20(USDG).approve(SLIP_ROUTER, type(uint256).max);
+        assertGt(IERC20(USDG).allowance(address(arb), SLIP_ROUTER), 0);
+        arb.setVenue(SLIP_ROUTER, false);
+        assertGt(IERC20(USDG).allowance(address(arb), SLIP_ROUTER), 0, "de-list alone should NOT revoke");
+        arb.revoke(USDG, SLIP_ROUTER);
+        assertEq(IERC20(USDG).allowance(address(arb), SLIP_ROUTER), 0);
+        vm.prank(rando);
+        vm.expectRevert(IbexArbV2.NotOwner.selector);
+        arb.revoke(USDG, SLIP_ROUTER);
     }
 
     function test_venue_owner_only() public {

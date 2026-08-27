@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, parseUnits, zeroAddress } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
@@ -87,9 +87,13 @@ function TankCard({ tank, owner, isOwner, run, busy }: {
           <input value={amt} onChange={(e) => setAmt(e.target.value.trim())} inputMode="decimal" />
           <button className="act" disabled={!!busy} onClick={topUp}>Top up</button>
           <button className="act ghosted" disabled={!!busy || tank.balance === 0n}
-            onClick={() => run('withdrawing tank', () => sendTx({
-              address: GAS_BANK, abi: GAS_BANK_WRITE_ABI, functionName: 'withdrawGas', args: [tank.balance],
-            }))}>Withdraw all</button>
+            onClick={() => run('withdrawing tank', async () => {
+              const live = await fetchTank(owner)  // displayed balance can be 20s stale
+              if (live.balance === 0n) throw new Error('tank already empty')
+              return sendTx({
+                address: GAS_BANK, abi: GAS_BANK_WRITE_ABI, functionName: 'withdrawGas', args: [live.balance],
+              })
+            })}>Withdraw all</button>
         </div>
       )}
     </div>
@@ -303,7 +307,7 @@ function PnlPanel({ p, vp, tick, upPrice }: {
   const [base, setBase] = useState<PnlBase | null>(null)
   useEffect(() => {
     let dead = false
-    fetchDepositBase(p.tokenId, p.owner)
+    fetchDepositBase(p.tokenId, p.owner, p.poolId)
       .then((b) => { if (!dead) { setBase(b); setState(b ? 'done' : 'error') } })
       .catch(() => { if (!dead) setState('error') })
     return () => { dead = true }
@@ -311,15 +315,20 @@ function PnlPanel({ p, vp, tick, upPrice }: {
 
   if (state === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
   if (state === 'error' || !base) return <div className="pnl dim">couldn't trace this position's deposit.</div>
+  if (p.liquidity === undefined) return <div className="pnl dim">holdings read failed — retrying…</div>
 
+  const NET = 0.96 // 4% performance fee: the cumulative counters accrue gross
   const price = tickToPrice(tick, vp.token0.decimals, vp.token1.decimals)
   const d0 = 10 ** vp.token0.decimals, d1 = 10 ** vp.token1.decimals
-  const amt = positionAmounts(p.liquidity ?? 0n, tick, p.tickLower, p.tickUpper)
+  const amt = positionAmounts(p.liquidity, tick, p.tickLower, p.tickUpper)
   const held = (Number(base.amount0) / d0) * price + Number(base.amount1) / d1
   const now = (amt.amount0 / d0) * price + amt.amount1 / d1
-  const rewards = upPrice ? Number(formatUnits(p.cumulativeRewards, 18)) * upPrice : 0
-  const fees = p.autoCompound ? 0 : (Number(p.cumulativeFees0) / d0) * price + Number(p.cumulativeFees1) / d1
-  const total = now + rewards + fees
+  const rewards = upPrice ? Number(formatUnits(p.cumulativeRewards, 18)) * upPrice * NET : 0
+  // fees are NOT added to the total: compounded fees already live inside the
+  // position's liquidity, and the compounded-vs-paid-out split is unknowable
+  // once auto-compound has been toggled — shown as an info line instead
+  const feesInfo = (Number(p.cumulativeFees0) / d0) * price + Number(p.cumulativeFees1) / d1
+  const total = now + rewards
   const diff = total - held
   const pct = held > 0 ? (diff / held) * 100 : 0
   const s1 = vp.token1.symbol
@@ -331,12 +340,19 @@ function PnlPanel({ p, vp, tick, upPrice }: {
       </div>
       <div>
         <span className="dim">position now</span> {now.toFixed(2)} {s1}
-        {rewards > 0 && <><span className="dim"> · UP earned ≈</span> {rewards.toFixed(2)} {s1}</>}
-        {fees > 0 && <><span className="dim"> · fees paid out ≈</span> {fees.toFixed(2)} {s1}</>}
+        {rewards > 0 && <><span className="dim"> · UP earned ≈</span> {rewards.toFixed(2)} {s1} <span className="dim">net of fee</span></>}
       </div>
       <div className={diff >= 0 ? 'ok' : 'warn'}>
         {diff >= 0 ? '+' : ''}{diff.toFixed(2)} {s1} ({pct >= 0 ? '+' : ''}{pct.toFixed(2)}%) vs holding, at today's prices
       </div>
+      {feesInfo > 0 && (
+        <div className="dim">
+          lifetime trading fees ≈ {feesInfo.toFixed(2)} {s1} — compounded into the position or paid out at claim, so not re-added above
+        </div>
+      )}
+      {!p.autoCompound && (
+        <div className="dim">auto-compound is off: fees paid straight to your wallet aren't counted here.</div>
+      )}
     </div>
   )
 }
@@ -370,7 +386,10 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
 
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
 
+  const refreshSeq = useRef(0)
   const refresh = useCallback(async () => {
+    const seq = ++refreshSeq.current
+    const fresh = () => seq === refreshSeq.current  // a newer refresh (e.g. post-tx) wins
     setLoading(true)
     try {
       const ps: Record<string, PoolState> = {}
@@ -380,16 +399,15 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
         })
         ps[vp.pool] = { tick: Number((slot0 as unknown as [bigint, number])[1]) }
       }))
-      setPoolState(ps)
-      fetchUpPrice().then(setUpPrice).catch(() => {})
+      if (fresh()) setPoolState(ps)
+      fetchUpPrice().then((v) => { if (fresh()) setUpPrice(v) }).catch(() => {})
       if (valid) {
         const [pos, tk] = await Promise.all([
           fetchVaultPositions(addr as `0x${string}`),
           fetchTank(addr as `0x${string}`),
         ])
-        setPositions(pos)
-        setTank(tk)
-      } else {
+        if (fresh()) { setPositions(pos); setTank(tk) }
+      } else if (fresh()) {
         setPositions([]); setTank(null)
       }
       if (account) {
@@ -399,12 +417,12 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
           client.readContract({ address: vp.token0.addr, abi: ERC20_ABI, functionName: 'balanceOf', args: [account] }) as Promise<bigint>,
           client.readContract({ address: vp.token1.addr, abi: ERC20_ABI, functionName: 'balanceOf', args: [account] }) as Promise<bigint>,
         ])
-        setBalances({ eth, t0, t1 })
-      } else setBalances(null)
-      setStatus('')
+        if (fresh()) setBalances({ eth, t0, t1 })
+      } else if (fresh()) setBalances(null)
+      if (fresh()) setStatus('')
     } catch (e) {
-      setStatus(errText(e))
-    } finally { setLoading(false) }
+      if (fresh()) setStatus(errText(e))
+    } finally { if (fresh()) setLoading(false) }
   }, [addr, valid, account])
 
   useEffect(() => {

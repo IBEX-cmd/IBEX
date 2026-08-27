@@ -1,7 +1,7 @@
 // IBEX product layer — vault-side config, ABIs and read helpers.
 // The ops dashboard (App.tsx) reads engine data; this reads the product:
 // user positions inside the vault, their gas tank, and pool metadata.
-import { client, WETH, USDG } from './chain'
+import { client, UNI_NFPM, UP_NFPM, WETH, USDG } from './chain'
 
 export const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed' as const
 export const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1' as const
@@ -95,28 +95,44 @@ export interface VaultPosition {
   liquidity?: bigint
 }
 
-const NFPM = '0x07F44c47743A2f36414A82b9F558ECFCf0EEdCEf' as const
-
 /** All vault positions owned by `who`, newest first. Enumerates the vault's
  *  own per-user index, so it never depends on NFT custody (positions live in
- *  the gauge while staked). */
+ *  the gauge while staked). Enumeration runs in multicall chunks: a failed
+ *  slot is the index's out-of-bounds revert (the end), while a transport
+ *  failure throws to the caller — a flaky RPC must never masquerade as an
+ *  empty account. Cap matches the vault's own 500-per-user limit. */
 export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosition[]> {
   const ids: bigint[] = []
-  for (let i = 0; i < 50; i++) {
-    try {
-      const id = await client.readContract({
-        address: VAULT, abi: VAULT_ABI, functionName: 'userPositions', args: [who, BigInt(i)],
-      })
-      ids.push(id as bigint)
-    } catch { break }        // index exhausted
+  const CHUNK = 50
+  for (let base = 0; base < 500; base += CHUNK) {
+    const chunk = await client.multicall({
+      contracts: Array.from({ length: CHUNK }, (_, j) => ({
+        address: VAULT, abi: VAULT_ABI, functionName: 'userPositions', args: [who, BigInt(base + j)],
+      } as const)),
+      allowFailure: true,
+    })
+    let ended = false
+    for (const c of chunk) {
+      if (c.status !== 'success') { ended = true; break }
+      ids.push(c.result as bigint)
+    }
+    if (ended) break
   }
   if (!ids.length) return []
   const rows = await client.multicall({
     contracts: ids.map((id) => ({ address: VAULT, abi: VAULT_ABI, functionName: 'positions', args: [id] } as const)),
     allowFailure: false,
   })
+  // tokenIds are per-NFPM: a uni-venue position's id must be resolved on the
+  // Uni NFPM (ids collide across managers — reading the wrong one returns a
+  // STRANGER's liquidity, not an error)
   const liq = await client.multicall({
-    contracts: ids.map((id) => ({ address: NFPM, abi: NFPM_MIN_ABI, functionName: 'positions', args: [id] } as const)),
+    contracts: rows.map((r, i) => {
+      const poolId = ((r as readonly unknown[])[1] as string).toLowerCase()
+      const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === poolId)
+      return { address: vp?.venue === 'uni' ? UNI_NFPM : UP_NFPM,
+               abi: NFPM_MIN_ABI, functionName: 'positions', args: [ids[i]] } as const
+    }),
     allowFailure: true,
   })
   return rows.map((r, i) => {
@@ -212,10 +228,11 @@ const V2_PAIR_ABI = [
 ] as const
 
 /** USDG per UP, from the live UP/USDG V2 pair (UP = token0). */
-export async function fetchUpPrice(): Promise<number> {
+export async function fetchUpPrice(): Promise<number | null> {
   const [r0, r1] = await client.readContract({
     address: UP_USDG_V2, abi: V2_PAIR_ABI, functionName: 'getReserves',
   }) as unknown as [bigint, bigint, number]
+  if (r0 === 0n || r1 === 0n) return null
   return (Number(r1) / 1e6) / (Number(r0) / 1e18)
 }
 
@@ -252,7 +269,11 @@ export interface PnlBase {
 /** Trace a live tokenId back through its rebalance lineage to the original
  *  deposit, then read the exact deposited amounts from that transaction's
  *  owner→vault ERC20 transfers. Pure event reads — works for any viewer. */
-export async function fetchDepositBase(tokenId: bigint, owner: `0x${string}`): Promise<PnlBase | null> {
+const CREATED_TOPIC = '0x122df793e932991c659ba0d9c044844fa40f9e9d8ef31c49a72f20eaf0731064'
+
+export async function fetchDepositBase(
+  tokenId: bigint, owner: `0x${string}`, expectPoolId?: `0x${string}`,
+): Promise<PnlBase | null> {
   const rebals = await client.getLogs({
     address: VAULT, event: REBALANCED_EVT, args: { owner },
     fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest',
@@ -271,20 +292,38 @@ export async function fetchDepositBase(tokenId: bigint, owner: `0x${string}`): P
   })
   if (!created.length) return null
   const poolId = created[0].args.poolId as `0x${string}`
+  // lineage-poisoning guard: tokenIds are per-NFPM and can collide across
+  // venues, so a walk can jump chains — a root in a different pool than the
+  // queried position means the trace is wrong, not the deposit
+  if (expectPoolId && poolId.toLowerCase() !== expectPoolId.toLowerCase()) return null
   const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === poolId.toLowerCase())
   if (!vp) return null
 
   const rcpt = await client.getTransactionReceipt({ hash: created[0].transactionHash })
+  // a batched tx minting several positions makes per-position attribution of
+  // the transfers impossible — better no baseline than a shared one
+  let creates = 0
+  for (const l of rcpt.logs) {
+    if (l.address.toLowerCase() === VAULT.toLowerCase() && l.topics[0] === CREATED_TOPIC) creates++
+  }
+  if (creates !== 1) return null
+
+  // deposit baseline = owner->vault transfers NET of same-tx vault->owner
+  // refunds (the vault returns whatever the band's ratio didn't consume)
   let amount0 = 0n, amount1 = 0n
   for (const l of rcpt.logs) {
     if (l.topics[0] !== TRANSFER_TOPIC || l.topics.length !== 3) continue
     const from = `0x${l.topics[1]!.slice(26)}`.toLowerCase()
     const to = `0x${l.topics[2]!.slice(26)}`.toLowerCase()
-    if (from !== owner.toLowerCase() || to !== VAULT.toLowerCase()) continue
     const amt = BigInt(l.data)
-    if (l.address.toLowerCase() === vp.token0.addr.toLowerCase()) amount0 += amt
-    else if (l.address.toLowerCase() === vp.token1.addr.toLowerCase()) amount1 += amt
+    let sign = 0n
+    if (from === owner.toLowerCase() && to === VAULT.toLowerCase()) sign = 1n
+    else if (from === VAULT.toLowerCase() && to === owner.toLowerCase()) sign = -1n
+    else continue
+    if (l.address.toLowerCase() === vp.token0.addr.toLowerCase()) amount0 += sign * amt
+    else if (l.address.toLowerCase() === vp.token1.addr.toLowerCase()) amount1 += sign * amt
   }
+  if (amount0 < 0n || amount1 < 0n) return null
   return { amount0, amount1, rootId: root, txHash: created[0].transactionHash, poolId }
 }
 

@@ -80,6 +80,7 @@ contract IbexArbV2 {
     event Arb(address indexed startToken, uint256 hops, uint256 amountIn,
               uint256 amountOut, int256 profit);
     event VenueSet(address target, bool allowed);
+    event Revoked(address token, address target);
     event Withdrawn(address token, address to, uint256 amount);
 
     error NotOwner();
@@ -171,11 +172,23 @@ contract IbexArbV2 {
 
     // ---------- ops ----------
 
+    /// @dev De-listing a venue does NOT touch ERC20 allowances previously
+    ///      granted by _ensureAllowance — a real kill switch is
+    ///      setVenue(target, false) PLUS revoke(token, target) for every
+    ///      token that ever routed through it.
     function setVenue(address target, bool allowed) external {
         if (msg.sender != owner) revert NotOwner();
         if (target == address(0)) revert ZeroAddress();
         allowedTarget[target] = allowed;
         emit VenueSet(target, allowed);
+    }
+
+    /// @notice Zero out a venue's allowance for one token. Pairs with
+    ///         setVenue(false) to fully sever a compromised venue.
+    function revoke(address token, address target) external {
+        if (msg.sender != owner) revert NotOwner();
+        IERC20(token).forceApprove(target, 0);
+        emit Revoked(token, target);
     }
 
     function withdraw(address token, address to, uint256 amount) external {
