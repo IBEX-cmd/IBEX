@@ -30,14 +30,21 @@ contract DeployArbV3 is Script {
         arb.setVenue(V2_PAIR, true);
         arb.setVenue(V2C_PAIR, true);
         arb.setVenue(POOL_MANAGER, true);
+        // Shakedown sizing: v4 execution has never run outside a fork, so
+        // seed only a probe and leave the rest of the float in v2, which
+        // stays deployed and armed. Migrate the remainder by hand once a v4
+        // lane has fired for real and the numbers check out.
+        uint256 seed = 50e6;
         uint256 bal = IERC20(USDG).balanceOf(ARB_V2);
-        if (bal > 0) {
+        if (bal < seed) seed = bal;
+        if (seed > 0) {
             (bool ok, ) = ARB_V2.call(abi.encodeWithSignature(
-                "withdraw(address,address,uint256)", USDG, address(arb), bal));
-            require(ok, "float migration failed");
+                "withdraw(address,address,uint256)", USDG, address(arb), seed));
+            require(ok, "float seed failed");
         }
         vm.stopBroadcast();
         console.log("ibexArbV3:", address(arb));
-        console.log("migrated USDG:", bal);
+        console.log("seeded USDG:", seed);
+        console.log("left in v2:", bal - seed);
     }
 }
