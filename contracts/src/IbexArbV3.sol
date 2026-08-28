@@ -136,6 +136,7 @@ contract IbexArbV3 {
     error TargetNotAllowed(address target);
     error NoProfit(uint256 amountBack, uint256 required);
     error UnexpectedCallback();
+    error EthTransferFailed();
 
     constructor(address _bot, address _weth) {
         if (_bot == address(0) || _weth == address(0)) revert ZeroAddress();
@@ -205,13 +206,23 @@ contract IbexArbV3 {
 
     // ---------- venue implementations ----------
 
+    /// @dev Both pair kinds are quoted from the amount the pair ACTUALLY
+    ///      receives, not the amount sent. Tokens that skim a percentage on
+    ///      transfer (NET on this chain takes 5%) otherwise make every quote
+    ///      an over-ask that the pair's own product check rejects. The
+    ///      returned amount is likewise measured from our own balance, so a
+    ///      skimming output token cannot overstate what the next hop has.
     function _v2Swap(Hop calldata h, uint256 amountIn) internal returns (uint256 out) {
         IV2PairAero pair = IV2PairAero(h.target);
-        out = pair.getAmountOut(amountIn, h.tokenIn);
+        uint256 pairBefore = IERC20(h.tokenIn).balanceOf(h.target);
         IERC20(h.tokenIn).safeTransfer(h.target, amountIn);
+        uint256 received = IERC20(h.tokenIn).balanceOf(h.target) - pairBefore;
+        uint256 quoted = pair.getAmountOut(received, h.tokenIn);
+        uint256 selfBefore = IERC20(h.tokenOut).balanceOf(address(this));
         (uint256 out0, uint256 out1) = h.tokenIn == pair.token0()
-            ? (uint256(0), out) : (out, uint256(0));
+            ? (uint256(0), quoted) : (quoted, uint256(0));
         pair.swap(out0, out1, address(this), "");
+        out = IERC20(h.tokenOut).balanceOf(address(this)) - selfBefore;
     }
 
     /// @dev canonical UniswapV2 x*y=k with the fixed 0.3% fee (997/1000)
@@ -221,11 +232,15 @@ contract IbexArbV3 {
         bool inIsToken0 = h.tokenIn == pair.token0();
         (uint256 rIn, uint256 rOut) = inIsToken0 ? (uint256(r0), uint256(r1))
                                                  : (uint256(r1), uint256(r0));
-        uint256 aInFee = amountIn * 997;
-        out = (aInFee * rOut) / (rIn * 1000 + aInFee);
+        uint256 pairBefore = IERC20(h.tokenIn).balanceOf(h.target);
         IERC20(h.tokenIn).safeTransfer(h.target, amountIn);
-        (uint256 out0, uint256 out1) = inIsToken0 ? (uint256(0), out) : (out, uint256(0));
+        uint256 received = IERC20(h.tokenIn).balanceOf(h.target) - pairBefore;
+        uint256 aInFee = received * 997;
+        uint256 quoted = (aInFee * rOut) / (rIn * 1000 + aInFee);
+        uint256 selfBefore = IERC20(h.tokenOut).balanceOf(address(this));
+        (uint256 out0, uint256 out1) = inIsToken0 ? (uint256(0), quoted) : (quoted, uint256(0));
         pair.swap(out0, out1, address(this), "");
+        out = IERC20(h.tokenOut).balanceOf(address(this)) - selfBefore;
     }
 
     /// @dev Uniswap v4 single-pool exact-in swap through the PoolManager's
@@ -245,6 +260,12 @@ contract IbexArbV3 {
         else if (cIn == key.currency1 && cOut == key.currency0) zeroForOne = false;
         else revert BadPoolKey();
 
+        // Native sides are held as WETH between hops. Baseline the balance so
+        // everything the pool hands back — the output leg AND any input the
+        // pool did not consume on a partial fill — is rewrapped afterwards,
+        // rather than accumulating as native ETH the route cannot see.
+        bool nativeLeg = cIn == address(0) || cOut == address(0);
+        uint256 ethBaseline = address(this).balance;
         if (cIn == address(0)) weth.withdraw(amountIn);   // pay leg in native
 
         _unlockingPm = h.target;
@@ -253,7 +274,10 @@ contract IbexArbV3 {
         _unlockingPm = address(0);
         out = abi.decode(res, (uint256));
 
-        if (cOut == address(0)) weth.deposit{value: out}();   // rewrap output
+        if (nativeLeg) {
+            uint256 bal = address(this).balance;
+            if (bal > ethBaseline) weth.deposit{value: bal - ethBaseline}();
+        }
     }
 
     /// @dev only reachable while OUR _v4Swap holds the unlock on that manager
@@ -331,6 +355,17 @@ contract IbexArbV3 {
         if (msg.sender != owner) revert NotOwner();
         IERC20(token).safeTransfer(to, amount);
         emit Withdrawn(token, to, amount);
+    }
+
+    /// @notice Move native ETH out. receive() is open (WETH unwrap and the
+    ///         pool manager both pay in native), so the balance needs an exit
+    ///         that IERC20.safeTransfer cannot provide.
+    function withdrawETH(address to, uint256 amount) external {
+        if (msg.sender != owner) revert NotOwner();
+        if (to == address(0)) revert ZeroAddress();
+        (bool ok, ) = to.call{value: amount}("");
+        if (!ok) revert EthTransferFailed();
+        emit Withdrawn(address(0), to, amount);
     }
 
     function setBot(address _bot) external {
