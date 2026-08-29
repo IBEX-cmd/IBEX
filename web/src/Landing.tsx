@@ -3,6 +3,7 @@ import hero from './assets/ibex-hero.webp'
 import wordmark from './assets/ibex-wordmark.png'
 import tagline from './assets/ibex-tagline.png'
 import feather from './assets/feather.png'
+import head from './assets/ibex-head.png'
 
 /** Deliberately spare. The lockup and the photograph carry it; anything that
  *  needs explaining — mechanics, fees, risks — lives in the docs. */
@@ -16,6 +17,8 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
             <img className="wordmark" src={wordmark} alt="IBEX" />
             <img className="tagline" src={tagline} alt="Built to climb" />
           </div>
+          {/* the chain's feather on one side, our own mark on the other */}
+          <img className="headmark" src={head} alt="" aria-hidden="true" />
         </div>
         <p className="lede">Optimizing your yield on Robinhood Chain.</p>
         <button className="primary" onClick={onLaunch}>Launch App</button>
