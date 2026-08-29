@@ -1,0 +1,107 @@
+/* The inverse of the landing: a document, meant to be read rather than
+   admired. White ground, black text, one column, generous measure. */
+
+.docs {
+  min-height: 100vh;
+  background: #ffffff;
+  color: #14181a;
+  font: 16px/1.68 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.dnav {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 20px;
+  max-width: 780px; margin: 0 auto;
+  padding: 26px clamp(20px, 5vw, 32px) 0;
+}
+.dbrand {
+  display: inline-flex; align-items: center; gap: 10px;
+  background: none; border: none; padding: 0; cursor: pointer;
+}
+.dbrand img { height: 30px; width: auto; }
+.dbrand .dword { height: 22px; }
+.dlaunch {
+  color: #14181a; text-decoration: none; font-size: 14px; font-weight: 560;
+  border: 1px solid #d9dedb; border-radius: 8px; padding: 8px 15px;
+  white-space: nowrap; transition: 120ms ease;
+}
+.dlaunch:hover { border-color: #14181a; }
+
+.dbody {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: clamp(38px, 7vh, 68px) clamp(20px, 5vw, 32px) 0;
+}
+
+.dbody h1 {
+  font-size: clamp(30px, 4.4vw, 42px);
+  line-height: 1.12; letter-spacing: -0.022em; font-weight: 620;
+  margin: 0 0 20px;
+}
+.dlede {
+  font-size: clamp(17px, 2vw, 19px);
+  line-height: 1.6;
+  color: #3d4744;
+  margin: 0 0 8px;
+}
+.dtoc {
+  display: grid; gap: 7px;
+  margin: 30px 0 4px;
+  padding: 18px 20px;
+  background: #f6f8f7; border-radius: 10px;
+}
+.dtoc button {
+  font: inherit; font-size: 14.5px; text-align: left;
+  background: none; border: none; padding: 0; cursor: pointer;
+  color: #3d4744; border-bottom: 1px solid transparent; justify-self: start;
+}
+.dtoc button:hover { color: #14181a; border-color: #c9d0cc; }
+
+.dbody h2 {
+  font-size: 20px; font-weight: 620; letter-spacing: -0.012em;
+  margin: 48px 0 12px;
+  scroll-margin-top: 20px;
+  padding-top: 26px;
+  border-top: 1px solid #e9ecea;
+}
+.dbody p { margin: 0 0 16px; }
+.dbody strong { font-weight: 640; }
+
+/* the measured-loss box: the point of the page, so it gets weight */
+.callout {
+  background: #f6f8f7;
+  border-left: 3px solid #14181a;
+  border-radius: 0 8px 8px 0;
+  padding: 18px 22px;
+  margin: 22px 0;
+}
+.callout p { margin: 0; color: #23292b; }
+
+.dlinks { list-style: none; padding: 0; margin: 0 0 18px; }
+.dlinks li {
+  display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  padding: 11px 0; border-bottom: 1px solid #eef1ef;
+}
+.dlinks a { color: #14181a; font-weight: 560; text-decoration: none; border-bottom: 1px solid #c9d0cc; }
+.dlinks a:hover { border-color: #14181a; }
+.dlinks code {
+  font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #6b7570; word-break: break-all;
+}
+.dsmall { font-size: 14px; color: #6b7570; }
+
+.dfoot {
+  max-width: 720px; margin: 0 auto;
+  padding: 54px clamp(20px, 5vw, 32px) 46px;
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 16px; flex-wrap: wrap;
+  font-size: 13.5px; color: #6b7570;
+  border-top: 1px solid #e9ecea;
+  margin-top: 54px;
+}
+.dback {
+  font: inherit; background: none; border: none; padding: 0; cursor: pointer;
+  color: #14181a; font-weight: 560;
+}
+.dback:hover { text-decoration: underline; }
