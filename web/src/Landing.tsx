@@ -32,14 +32,16 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
             target="_blank" rel="noreferrer">Contracts</a>
           <a href="https://x.com/IBEX_Robinhood" target="_blank" rel="noreferrer">X</a>
         </nav>
+        {/* Accurate as of now: Claude proposes bands, the deterministic keeper
+            executes. Revisit once the manager clears its validation gate. */}
         <span className="managed">
-          <svg className="claudemark" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4.7 16.3 9.1 6.2c.3-.7.9-1.1 1.6-1.1h.7c.7 0 1.3.4 1.6 1.1l4.4 10.1"
-              fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
-            <path d="M7.2 12.9h7.9" fill="none" stroke="currentColor" strokeWidth="2"
-              strokeLinecap="round"/>
+          <svg className="sparkmark" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3.2 13.7 9 19.5 10.7 13.7 12.4 12 18.2 10.3 12.4 4.5 10.7 10.3 9 Z"
+              fill="currentColor"/>
+            <path d="M18.4 15.4 19.2 17.9 21.7 18.7 19.2 19.5 18.4 22 17.6 19.5 15.1 18.7 17.6 17.9 Z"
+              fill="currentColor" opacity="0.7"/>
           </svg>
-          Managed by Claude
+          AI-assisted band recommendations
         </span>
         <span className="muted">Non-custodial · Chain 4663</span>
       </footer>

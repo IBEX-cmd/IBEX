@@ -99,7 +99,7 @@ button.primary:hover { filter: brightness(1.08); }
   display: inline-flex; align-items: center; gap: 8px;
   color: var(--ib-dim); letter-spacing: 0.02em;
 }
-.claudemark { width: 17px; height: 17px; color: var(--ib-green); }
+.sparkmark { width: 16px; height: 16px; color: var(--ib-green); flex: none; }
 .muted { color: #4d5a54; }
 
 @media (max-width: 700px) {
