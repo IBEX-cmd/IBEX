@@ -185,6 +185,9 @@ button.act.newpos { margin-left: 12px; }
 .balrow { font-size: 12px; }
 .wrapnote { font-size: 13px; color: var(--ib-warn, #e0b341); }
 .depnote { font-size: 12.5px; align-self: center; }
+.zapnote { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; font-size: 13px; }
+.zapnote .check { flex: none; }
+.zapnote .dim { font-size: 12.5px; }
 .editor { border-top: 1px dashed var(--ib-line, #1e2b25); padding-top: 12px; margin-top: 10px; }
 .posact { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 11px; }
 

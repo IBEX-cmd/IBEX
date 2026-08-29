@@ -1,7 +1,7 @@
 // IBEX product layer — vault-side config, ABIs and read helpers.
 // The ops dashboard (App.tsx) reads engine data; this reads the product:
 // user positions inside the vault, their gas tank, and pool metadata.
-import { client, UNI_NFPM, UP_NFPM, WETH, USDG } from './chain'
+import { client, POOL_ABI, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, WETH, USDG } from './chain'
 
 export const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed' as const
 export const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1' as const
@@ -343,5 +343,44 @@ export async function fetchBandRecs(): Promise<BandRecs | null> {
   try {
     const r = await fetch('/band_recommendations.json')
     return r.ok ? await r.json() as BandRecs : null
+  } catch { return null }
+}
+
+// ── zap ──────────────────────────────────────────────────────────────────────
+
+/** IbexZap, deployed 2026-08-30. Set to null to hide the zap from the deposit
+ *  form without touching anything else. */
+export const ZAP: `0x${string}` | null = '0xA92484ba725EE6C149C99ef7d109521774219011'
+
+/** Swap venue the zap routes through, per pool venue. */
+export const ZAP_ROUTER: Record<Venue, { addr: `0x${string}`; kind: number }> = {
+  up: { addr: '0xC062b870E813fcA720f1e002c234369Ab3aB9415', kind: 1 },
+  uni: { addr: '0xCaf681a66D020601342297493863E78C959E5cb2', kind: 2 },
+}
+
+export const ZAP_ABI = [
+  { name: 'zap', type: 'function', stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'tokenIn', type: 'address' }, { name: 'tokenOut', type: 'address' },
+      { name: 'amountIn', type: 'uint256' }, { name: 'swapAmount', type: 'uint256' },
+      { name: 'kind', type: 'uint8' }, { name: 'router', type: 'address' },
+      { name: 'spacingOrFee', type: 'int24' }, { name: 'minOut', type: 'uint256' },
+      { name: 'deadline', type: 'uint256' }],
+    outputs: [{ type: 'uint256' }, { type: 'uint256' }] },
+] as const
+
+/** Live tick and pool fee — what the zap needs to size the swap. The fee comes
+ *  from the vault's own pool record rather than the pool, so the number we
+ *  quote with is the one the vault considers authoritative. */
+export async function fetchZapPoolState(vp: VaultPool): Promise<{ tick: number; feePips: number } | null> {
+  try {
+    const [slot0, cfg] = await client.multicall({
+      contracts: [
+        { address: vp.pool, abi: vp.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI, functionName: 'slot0' },
+        { address: VAULT, abi: VAULT_ABI, functionName: 'approvedPools', args: [vp.poolId] },
+      ],
+      allowFailure: false,
+    })
+    return { tick: Number((slot0 as readonly unknown[])[1]), feePips: Number((cfg as readonly unknown[])[3]) }
   } catch { return null }
 }

@@ -1,15 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { formatUnits, parseUnits, zeroAddress } from 'viem'
+import { formatUnits, parseUnits, toEventSelector, zeroAddress } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchTank, fetchUpPrice,
-  fetchVaultPositions, GAS_BANK, GAS_BANK_WRITE_ABI, positionAmounts,
-  tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
+  fetchVaultPositions, fetchZapPoolState, GAS_BANK, GAS_BANK_WRITE_ABI,
+  positionAmounts, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
+  ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs,
   type Venue, type VaultPool, type VaultPosition,
 } from './vaultdata'
+import { planZap } from './zap'
 import { connect, disconnect, errText, sendTx, useAccount } from './wallet'
 import './ibex.css'
+
+/** Slippage floor on the zap's swap leg. 1% is loose enough to survive a
+ *  block of drift on these books and tight enough to stop a sandwich. */
+const ZAP_SLIPPAGE_BPS = 100
+
+/** topic0 of ERC-20 Transfer, derived rather than pasted as a hex literal. */
+const TRANSFER_TOPIC = toEventSelector('Transfer(address,address,uint256)')
 
 const VENUES: { id: Venue; label: string }[] = [
   { id: 'up', label: 'up.' },
@@ -146,6 +155,16 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const [auto, setAuto] = useState(true)
   const [comp, setComp] = useState(true)
   const [profile, setProfile] = useState<string | null>(null)
+  const [zapOn, setZapOn] = useState(true)
+  const [pool, setPool] = useState<{ tick: number; feePips: number } | null>(null)
+
+  // the zap needs the live tick to size its swap; refresh it per pool
+  useEffect(() => {
+    let live = true
+    setPool(null)
+    if (ZAP) fetchZapPoolState(vp).then((s) => { if (live) setPool(s) })
+    return () => { live = false }
+  }, [vp])
 
   // normal mode starts on the balanced recommendation
   useEffect(() => {
@@ -166,9 +185,81 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const wethGap = balances && isWeth(vp.token0.symbol) && a0 > balances.t0 ? a0 - balances.t0 : 0n
   const canWrap = balances && wethGap > 0n && balances.eth > wethGap + parseUnits('0.0002', 18)
 
-  const submit = () => run('depositing', async () => {
+  // What the band actually needs versus what was typed. Null when the amounts
+  // already fit closely enough that swapping would only burn fees.
+  const plan = useMemo(() => {
+    if (!ZAP || !pool || bad) return null
+    try {
+      return planZap({
+        bal0: a0, bal1: a1, tick: pool.tick, spacing: vp.tickSpacing,
+        widthBps, feePips: pool.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
+      })
+    } catch { return null }
+  }, [pool, a0, a1, widthBps, vp, bad])
+
+  const zapping = zapOn && plan !== null
+  const zapTok = plan?.sellToken0 ? vp.token0 : vp.token1
+  const zapGet = plan?.sellToken0 ? vp.token1 : vp.token0
+
+  /** A zap that already went through, and the deposit legs it produced. A
+   *  deposit can fail after the swap has settled — a rejected signature, a
+   *  paused vault — and clicking again must not sell a second time. Keyed to
+   *  the inputs, so changing them starts over honestly. */
+  const zapped = useRef<{ key: string; d0: bigint; d1: bigint } | null>(null)
+  const planKey = `${vp.poolId}:${a0}:${a1}:${widthBps}`
+
+  /** Sell the slice the band doesn't need, and report what came back. The zap
+   *  is handed only that slice — never the whole deposit — so the approval it
+   *  holds is the smallest one that does the job. */
+  const runZap = async (p: NonNullable<typeof plan>, feePips: number, deadline: bigint): Promise<[bigint, bigint]> => {
+    const sell = p.sellToken0 ? vp.token0 : vp.token1
+    const buy = p.sellToken0 ? vp.token1 : vp.token0
+    const venue = ZAP_ROUTER[vp.venue]
+    const allowance = await client.readContract({
+      address: sell.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, ZAP!],
+    }) as bigint
+    if (allowance < p.amountIn) {
+      await sendTx({ address: sell.addr, abi: ERC20_ABI, functionName: 'approve', args: [ZAP!, p.amountIn] })
+    }
+    const hash = await sendTx({
+      address: ZAP!, abi: ZAP_ABI, functionName: 'zap',
+      args: [sell.addr, buy.addr, p.amountIn, p.amountIn, venue.kind, venue.addr,
+             vp.venue === 'uni' ? feePips : vp.tickSpacing, p.minOut, deadline],
+    })
+    // Read what the swap paid out of its own receipt. A balance delta would
+    // also count anything else that landed in the same window — a keeper
+    // payout, another wallet of theirs — and deposit funds they never offered.
+    const rcpt = await client.getTransactionReceipt({ hash })
+    const got = rcpt.logs.reduce((sum, l) => (
+      l.address.toLowerCase() === buy.addr.toLowerCase() &&
+      l.topics[0] === TRANSFER_TOPIC &&
+      l.topics[2]?.toLowerCase().endsWith(account.slice(2).toLowerCase())
+        ? sum + BigInt(l.data) : sum), 0n)
+    return p.sellToken0 ? [a0 - p.amountIn, a1 + got] : [a0 + got, a1 - p.amountIn]
+  }
+
+  const submit = () => run(zapping ? 'zapping' : 'depositing', async () => {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
-    for (const [amt, tok] of [[a0, vp.token0], [a1, vp.token1]] as const) {
+    let [d0, d1] = [a0, a1]
+    if (zapped.current?.key === planKey) {
+      // the swap already happened; this click is only retrying the deposit
+      ;({ d0, d1 } = zapped.current)
+    } else if (zapping && plan) {
+      // Re-price against the live tick. The displayed quote can be minutes or
+      // hours old, and a stale tick sets a slippage floor that is loose in
+      // exactly the direction an attacker wants.
+      const now = await fetchZapPoolState(vp)
+      if (!now) throw new Error('could not read the pool price — try again')
+      const fresh = planZap({
+        bal0: a0, bal1: a1, tick: now.tick, spacing: vp.tickSpacing,
+        widthBps, feePips: now.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
+      })
+      if (fresh) {
+        ;[d0, d1] = await runZap(fresh, now.feePips, deadline)
+        zapped.current = { key: planKey, d0, d1 }
+      }
+    }
+    for (const [amt, tok] of [[d0, vp.token0], [d1, vp.token1]] as const) {
       if (amt <= 0n) continue
       const allowance = await client.readContract({
         address: tok.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, VAULT],
@@ -177,18 +268,19 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [VAULT, amt] })
       }
     }
-    if (a0 > 0n && a1 > 0n) {
+    if (d0 > 0n && d1 > 0n) {
       await sendTx({
         address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'deposit',
-        args: [vp.poolId, a0, a1, widthBps, BigInt(delay), auto, comp, deadline, zeroAddress],
+        args: [vp.poolId, d0, d1, widthBps, BigInt(delay), auto, comp, deadline, zeroAddress],
       })
     } else {
-      const tok = a0 > 0n ? vp.token0 : vp.token1
+      const tok = d0 > 0n ? vp.token0 : vp.token1
       await sendTx({
         address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'depositSingleSided',
-        args: [vp.poolId, tok.addr, a0 > 0n ? a0 : a1, widthBps, BigInt(delay), auto, comp, deadline, zeroAddress],
+        args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, widthBps, BigInt(delay), auto, comp, deadline, zeroAddress],
       })
     }
+    zapped.current = null
     setV0(''); setV1(''); onDone()
   })
 
@@ -230,6 +322,20 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                   address: vp.token0.addr, abi: ERC20_ABI, functionName: 'deposit', value: wethGap,
                 }))}>wrap from ETH</button>
             : <span className="dim">not enough ETH to wrap.</span>}
+        </div>
+      )}
+      {plan && zapTok && zapGet && (
+        <div className="zapnote">
+          <label className="check">
+            <input type="checkbox" checked={zapOn} onChange={(e) => setZapOn(e.target.checked)} />
+            balance for this band
+          </label>
+          <span className="dim">
+            {zapOn
+              ? <>swaps {fmt(plan.amountIn, zapTok.decimals, zapTok.decimals === 6 ? 2 : 5)} {zapTok.symbol}
+                  {' '}→ {zapGet.symbol} first, so both sides fit. one extra signature.</>
+              : <>your amounts don't match this band — the vault will refund what it can't use.</>}
+          </span>
         </div>
       )}
       {!expert && recs && (

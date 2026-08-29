@@ -5,6 +5,7 @@ import feather from './assets/feather-dark.png'
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
+const ZAP = '0xA92484ba725EE6C149C99ef7d109521774219011'
 const scan = (a: string) => `https://robinhoodchain.blockscout.com/address/${a}`
 
 const SECTIONS = [
@@ -139,11 +140,20 @@ export default function Docs({ onHome }: { onHome: () => void }) {
           depositing, so it is one flow rather than a detour.
         </p>
         <p>
-          <strong>Zap — planned, not built.</strong> A zap takes whatever you
-          have, swaps part of it to the exact ratio the band needs, and deposits
-          in a single transaction. Today you either bring both tokens or go
-          single-sided. The ratio maths is written and tested; the swap step is
-          not wired up yet, and this page will change when it is.
+          <strong>Zap.</strong> If what you hold does not match what the band
+          needs, the app offers to sell the difference for you first. It works
+          out the exact split the band requires, sells that slice on the pool's
+          own router, and hands both sides straight back to your wallet — then
+          the deposit runs as normal. It costs one extra signature.
+        </p>
+        <p>
+          Two things about it are worth knowing. It is a separate contract that
+          never touches the vault, and it is handed <em>only</em> the slice
+          being sold, never your whole deposit — so the approval you grant is
+          the smallest one that does the job. And it must end every call
+          holding nothing: it sweeps both tokens back to you and reverts if so
+          much as a wei stays behind. It also refuses to sell for less than a
+          floor you set, so a bad price makes the swap fail rather than fill.
         </p>
 
         <h2 id="keeping">Keeping</h2>
@@ -268,6 +278,8 @@ export default function Docs({ onHome }: { onHome: () => void }) {
             <code>{VAULT}</code></li>
           <li><a href={scan(GAS_BANK)} target="_blank" rel="noreferrer">Gas meter</a>
             <code>{GAS_BANK}</code></li>
+          <li><a href={scan(ZAP)} target="_blank" rel="noreferrer">Zap</a>
+            <code>{ZAP}</code></li>
         </ul>
         <p className="dsmall">
           Chain 4663. Read the source on the explorer before you deposit.
