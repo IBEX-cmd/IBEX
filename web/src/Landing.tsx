@@ -12,13 +12,13 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
     <div className="landing">
       <header className="top">
         <div className="lockup">
-          <img className="feather" src={feather} alt="" aria-hidden="true" />
+          {/* our own mark leads; the chain's feather sits second */}
+          <img className="headmark" src={head} alt="" aria-hidden="true" />
           <div className="marks">
             <img className="wordmark" src={wordmark} alt="IBEX" />
             <img className="tagline" src={tagline} alt="Built to climb" />
           </div>
-          {/* the chain's feather on one side, our own mark on the other */}
-          <img className="headmark" src={head} alt="" aria-hidden="true" />
+          <img className="feather" src={feather} alt="" aria-hidden="true" />
         </div>
         <p className="lede">Optimizing your yield on Robinhood Chain.</p>
         <button className="primary" onClick={onLaunch}>Launch App</button>
