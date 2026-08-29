@@ -22,11 +22,12 @@
 .dbrand img { height: 30px; width: auto; }
 .dbrand .dword { height: 22px; }
 .dlaunch {
-  color: #14181a; text-decoration: none; font-size: 14px; font-weight: 560;
-  border: 1px solid #d9dedb; border-radius: 8px; padding: 8px 15px;
+  color: #fff; background: #1f7a4c; text-decoration: none;
+  font-size: 14px; font-weight: 560;
+  border: 1px solid #1f7a4c; border-radius: 8px; padding: 8px 15px;
   white-space: nowrap; transition: 120ms ease;
 }
-.dlaunch:hover { border-color: #14181a; }
+.dlaunch:hover { background: #186340; border-color: #186340; }
 
 .dbody {
   max-width: 720px;
