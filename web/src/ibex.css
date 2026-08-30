@@ -204,7 +204,6 @@ button.act.newpos { margin-left: 12px; }
 .profile:hover { border-color: var(--ib-green-dim, #1f7a4c); }
 .profile.sel { border-color: var(--ib-green, #3ddc84); background: #10201766; }
 .pname { font-size: 12px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ib-dim, #8b9a92); }
-.pnet { font-size: 17px; font-weight: 600; }
 .pmeta { font-size: 12px; }
 .recnote { font-size: 12px; }
 

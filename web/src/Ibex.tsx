@@ -125,9 +125,12 @@ function ProfileCards({ recs, sel, onSel }: {
         return (
           <button key={k} type="button" className={`profile ${sel === k ? 'sel' : ''}`} onClick={() => onSel(k, pr)}>
             <span className="pname">{k}</span>
-            <span className={`pnet ${pr.est_net_pct_day >= 0 ? 'ok' : 'warn'}`}>
-              {pr.est_net_pct_day >= 0 ? '+' : ''}{pr.est_net_pct_day.toFixed(2)}%/day est.
-            </span>
+            {/* No yield figure. The model behind est_net_pct_day measures fees
+                from global fee growth — a proxy that cannot tell which ticks
+                earned them — and a short sample barely contains any impermanent
+                loss, which made it read several times too high. The band shape
+                below is measured behaviour and stands on its own; a number that
+                looks like a promised return does not, until the model earns it. */}
             <span className="dim pmeta">
               {(pr.width_bps / 100).toFixed(1)}% wide · {d ? d.label : `${pr.delay_s}s`} delay ·{' '}
               {pr.rebal_per_day.toFixed(1)} rebal/day · {pr.in_range_pct.toFixed(0)}% in range
@@ -344,7 +347,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <>
           <ProfileCards recs={recs} sel={profile}
             onSel={(k, pr) => { setProfile(k); setWidthPct((pr.width_bps / 100).toString()); setDelay(pr.delay_s) }} />
-          <span className="dim recnote">estimates from recorded pool data · updated {recAge}</span>
+          <span className="dim recnote">band shapes from recorded pool behaviour · updated {recAge}</span>
         </>
       )}
       {!expert && !recs && (
@@ -844,7 +847,7 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
                   <span className="dim">deposit into a recommended band:</span>
                   <ProfileCards recs={recs.pools[vp.pool]} sel={null} onSel={() => {}} />
                   <span className="dim recnote">
-                    estimates from recorded pool data · updated {recAge}{!isOwner && ' · connect to deposit'}
+                    band shapes from recorded pool behaviour · updated {recAge}{!isOwner && ' · connect to deposit'}
                   </span>
                 </div>
               )}
