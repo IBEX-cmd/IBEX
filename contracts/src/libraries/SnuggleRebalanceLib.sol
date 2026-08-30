@@ -43,6 +43,7 @@ library SnuggleRebalanceLib {
     error NotOwner();
     error Expired();
     error NoGauge();
+    error PoolInactive();
     error TWAPDivergence();
     error NoSuchPosition();
     error AlreadyInGauge();
@@ -769,6 +770,10 @@ library SnuggleRebalanceLib {
         // bytecode to spare and the library has 9KB of it
         if (owner != funder) revert NotOwner();
         if (block.timestamp > p.deadline) revert Expired();
+        // L-1: removePool sets active=false as a kill switch. deposit honours
+        // it; adding to an existing position must too, or a pool delisted for a
+        // compromised adapter still accepts fresh money.
+        if (!pc.active) revert PoolInactive();
 
         // M-2: the real protection for an off-ratio add. Same guard, same
         // bounds as the two-sided deposit path — refuse to add into a pool
@@ -883,9 +888,25 @@ library SnuggleRebalanceLib {
         UserPosition storage pos,
         PoolConfig storage pc,
         StakingManager sm,
-        uint256 tokenId
+        uint256 tokenId,
+        address admin
     ) public {
         if (pos.owner == address(0)) revert NoSuchPosition();
+        // The owner, or the operator on their behalf. Not anyone.
+        //
+        // Open access looked harmless — staking only adds emissions — but
+        // harvest() reverts UseClaimStakingRewards on a staked position, so a
+        // stranger could flip an owner's pending harvest into a different
+        // failure at will. StakingManager.stakePosition had already reached
+        // that conclusion and gated on the owner (V17-L-01, "to prevent
+        // unwanted re-staking").
+        //
+        // Owner-ONLY is wrong too, though: this function exists to repair
+        // positions a deposit left unstaked, and a user who never notices
+        // cannot repair what they do not know about. The operator has to be
+        // able to fix it for them.
+        if (pos.owner != msg.sender && msg.sender != admin) revert NotOwner();
+        if (!pc.active) revert PoolInactive();
         if (address(pc.rewardAdapter) == address(0)) revert NoGauge();
         if (pc.rewardAdapter.isStaked(tokenId)) revert AlreadyInGauge();
         sm.tryStake(tokenId, pc.rewardAdapter, pc.positionAdapter, pc.pool);

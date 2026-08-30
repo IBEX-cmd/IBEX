@@ -688,9 +688,10 @@ contract SnuggleVaultUpgradeable is
     ///      deposit — leaving a position earning fees but no emissions, and
     ///      unrepairable, since manualSnuggle reverts while in range. This is
     ///      that repair. Open to anyone: staking only ever benefits the owner.
-    function stakePosition(uint256 tokenId) external nonReentrant {
+    function stakePosition(uint256 tokenId) external nonReentrant whenNotPaused {
         UserPosition storage pos = positions[tokenId];
-        SnuggleRebalanceLib.executeStake(pos, approvedPools[pos.poolId], stakingManager, tokenId);
+        SnuggleRebalanceLib.executeStake(
+            pos, approvedPools[pos.poolId], stakingManager, tokenId, adminSatellite);
     }
 
 
