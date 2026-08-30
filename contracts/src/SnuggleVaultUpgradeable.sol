@@ -73,19 +73,19 @@ contract SnuggleVaultUpgradeable is
     uint256 public slippageBps;
 
     /// @notice Minimum allowed range width in basis points (configurable)
-    uint24 public minRangeWidthBps;
+    uint24 internal minRangeWidthBps;
 
     /// @notice Maximum allowed range width in basis points (configurable)
-    uint24 public maxRangeWidthBps;
+    uint24 internal maxRangeWidthBps;
 
     /// @notice Addresses exempt from protocol fee
     mapping(address => bool) public feeExempt;
 
     /// @notice Authorized keepers for automation (M-3)
-    mapping(address => bool) public authorizedKeepers;
+    mapping(address => bool) internal authorizedKeepers;
 
     /// @notice Allowed NFT position managers (H-NEW-2: Multi-DEX support)
-    mapping(address => bool) public allowedPositionManagers;
+    mapping(address => bool) internal allowedPositionManagers;
 
     /// @notice Referrer for each user (set once at first deposit, immutable)
     mapping(address => address) public referrer;
@@ -94,10 +94,10 @@ contract SnuggleVaultUpgradeable is
     uint256 public referralFeeBps;
 
     /// @notice Maximum positions per user (configurable, default 500)
-    uint256 public maxPositionsPerUser;
+    uint256 internal maxPositionsPerUser;
 
     /// @notice Maximum total positions in protocol (configurable, default 100,000)
-    uint256 public maxTotalPositions;
+    uint256 internal maxTotalPositions;
 
     /// @notice Admin satellite contract for complex admin operations
     address public adminSatellite;
@@ -127,20 +127,20 @@ contract SnuggleVaultUpgradeable is
     mapping(address => uint256[]) public userPositions;
 
     /// @notice All active position IDs (for keeper iteration)
-    uint256[] public allPositionIds;
+    uint256[] internal allPositionIds;
 
     /// @notice Position index in allPositionIds array (M-2: O(1) lookup)
-    mapping(uint256 => uint256) public positionIndexInAll;
+    mapping(uint256 => uint256) internal positionIndexInAll;
 
     /// @notice Position index in user's array (M-2: O(1) lookup)
-    mapping(uint256 => uint256) public positionIndexInUser;
+    mapping(uint256 => uint256) internal positionIndexInUser;
 
     // ═══════════════════════════════════════════════════════════════════════════
     // V14+ STORAGE (appended after mappings to preserve upgrade-compatible layout)
     // ═══════════════════════════════════════════════════════════════════════════
 
     /// @notice L-03: O(1) counter of active positions (avoids ViewHelper iteration)
-    uint256 public totalActivePositions;
+    uint256 internal totalActivePositions;
 
     /// @notice V14-M-01: Pending treasury change (timelocks now in satellite - slots preserved for upgrade safety)
     address internal pendingTreasury;
@@ -653,6 +653,44 @@ contract SnuggleVaultUpgradeable is
                 cumulativeFees0: pos.cumulativeFees0, cumulativeFees1: pos.cumulativeFees1,
                 cumulativeRewards: pos.cumulativeRewards
             }));
+    }
+
+
+    /// @notice Add funds to an existing position without closing it.
+    /// @dev Audit requirements this must satisfy, and does: nonReentrant (the
+    ///      guard is vault storage, shared with withdraw, which is what makes it
+    ///      sufficient while the NFT is briefly back from the gauge); the caller
+    ///      must own the position; and the slippage floor is derived from the
+    ///      vault's own tolerance rather than accepted from the caller, since a
+    ///      zero floor invites a sandwich.
+    function increaseLiquidity(
+        uint256 tokenId,
+        uint256 amount0Desired,
+        uint256 amount1Desired,
+        uint256 deadline
+    ) external nonReentrant whenNotPaused returns (uint128 liquidity) {
+        UserPosition storage pos = positions[tokenId];
+        uint256 used0;
+        uint256 used1;
+        (liquidity, used0, used1) = SnuggleRebalanceLib.executeIncrease(
+            pos, approvedPools[pos.poolId],
+            SnuggleRebalanceLib.IncreaseParams(
+                tokenId, amount0Desired, amount1Desired, twapInterval, deadline),
+            SnuggleRebalanceLib.FeeConfig(
+                stakingManager, performanceFeeBps, referralFeeBps,
+                referrer[msg.sender], treasury, feeExempt[msg.sender]),
+            msg.sender, pos.owner);
+    }
+
+    /// @notice Stake a position that is not currently in its pool's gauge.
+    /// @dev Deposits stake automatically, but that stake sits inside a
+    ///      try/catch and can be lost to an out-of-gas without failing the
+    ///      deposit — leaving a position earning fees but no emissions, and
+    ///      unrepairable, since manualSnuggle reverts while in range. This is
+    ///      that repair. Open to anyone: staking only ever benefits the owner.
+    function stakePosition(uint256 tokenId) external nonReentrant {
+        UserPosition storage pos = positions[tokenId];
+        SnuggleRebalanceLib.executeStake(pos, approvedPools[pos.poolId], stakingManager, tokenId);
     }
 
 

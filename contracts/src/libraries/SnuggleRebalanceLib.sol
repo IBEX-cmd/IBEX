@@ -31,7 +31,21 @@ interface INFPMIncrease {
 /// @notice Library for rebalance and fee distribution logic, deployed separately to reduce vault bytecode
 /// @dev Public functions are called via delegatecall, preserving vault's storage context
 library SnuggleRebalanceLib {
+    /// Emitted from the vault's address: a delegatecalled library logs as its
+    /// caller, so indexers see these on the vault exactly like its own events.
+    event LiquidityIncreased(
+        uint256 indexed tokenId, address indexed owner,
+        uint128 liquidityAdded, uint256 amount0Used, uint256 amount1Used
+    );
+    event PositionStakedManually(uint256 indexed tokenId, address indexed caller);
+
     error RestakeFailed();
+    error NotOwner();
+    error Expired();
+    error NoGauge();
+    error TWAPDivergence();
+    error NoSuchPosition();
+    error AlreadyInGauge();
     using SafeERC20 for IERC20;
 
     uint256 internal constant BPS_DENOMINATOR = 10000;
@@ -717,8 +731,7 @@ library SnuggleRebalanceLib {
         uint256 tokenId;
         uint256 amount0Desired;
         uint256 amount1Desired;
-        uint256 amount0Min;
-        uint256 amount1Min;
+        uint32 twapInterval;
         uint256 deadline;
     }
 
@@ -752,6 +765,22 @@ library SnuggleRebalanceLib {
         address funder,
         address owner
     ) public returns (uint128 liquidity, uint256 used0, uint256 used1) {
+        // checks live here rather than in the wrapper: the vault has no
+        // bytecode to spare and the library has 9KB of it
+        if (owner != funder) revert NotOwner();
+        if (block.timestamp > p.deadline) revert Expired();
+
+        // M-2: the real protection for an off-ratio add. Same guard, same
+        // bounds as the two-sided deposit path — refuse to add into a pool
+        // whose spot has been pushed away from its TWAP.
+        {
+            int24 twapTick = pc.positionAdapter.getTWAPTick(pc.pool, p.twapInterval);
+            int24 spotTick = pc.positionAdapter.getCurrentTick(pc.pool);
+            int24 div = twapTick > spotTick ? twapTick - spotTick : spotTick - twapTick;
+            int24 maxDiv = pc.tickSpacing * 10;
+            if (maxDiv > MAX_TWAP_SPOT_DIVERGENCE_TICKS) maxDiv = MAX_TWAP_SPOT_DIVERGENCE_TICKS;
+            if (div > maxDiv) revert TWAPDivergence();
+        }
         // H-1: `funder` pays and is refunded; `owner` receives the earnings the
         // unstake releases. One parameter doing both jobs meant a wrapper that
         // let anyone top up someone else's position would hand the topper-up
@@ -800,8 +829,12 @@ library SnuggleRebalanceLib {
                 tokenId: p.tokenId,
                 amount0Desired: have0,
                 amount1Desired: have1,
-                amount0Min: p.amount0Min,
-                amount1Min: p.amount1Min,
+                // INT-07: zero, deliberately, and for the same reason two-sided
+                // mints pass zero — the band takes the ratio it needs and
+                // refunds the rest, so a minimum on both sides is unsatisfiable.
+                // Manipulation is guarded above by TWAP/spot divergence instead.
+                amount0Min: 0,
+                amount1Min: 0,
                 deadline: p.deadline
             }));
 
@@ -823,6 +856,7 @@ library SnuggleRebalanceLib {
             // make the whole operation atomic instead of tolerating it.
             if (!pc.rewardAdapter.isStaked(p.tokenId)) revert RestakeFailed();
         }
+        emit LiquidityIncreased(p.tokenId, owner, liquidity, used0, used1);
     }
 
     /// @dev transferFrom, then report what actually arrived.
@@ -836,5 +870,27 @@ library SnuggleRebalanceLib {
     }
 
 
+
+
+    /// @notice Put a position back in its pool's gauge.
+    /// @dev Deposits stake automatically, but inside a try/catch that can lose
+    ///      the stake to an out-of-gas without failing the deposit — leaving a
+    ///      position earning fees but no emissions, and unrepairable, since
+    ///      manualSnuggle reverts while in range. This is the repair. It refuses
+    ///      to report success on a stake that did not take, because a silent
+    ///      no-op is how the original bug stayed hidden.
+    function executeStake(
+        UserPosition storage pos,
+        PoolConfig storage pc,
+        StakingManager sm,
+        uint256 tokenId
+    ) public {
+        if (pos.owner == address(0)) revert NoSuchPosition();
+        if (address(pc.rewardAdapter) == address(0)) revert NoGauge();
+        if (pc.rewardAdapter.isStaked(tokenId)) revert AlreadyInGauge();
+        sm.tryStake(tokenId, pc.rewardAdapter, pc.positionAdapter, pc.pool);
+        if (!pc.rewardAdapter.isStaked(tokenId)) revert RestakeFailed();
+        emit PositionStakedManually(tokenId, msg.sender);
+    }
 
 }

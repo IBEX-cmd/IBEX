@@ -33,7 +33,7 @@ contract SnuggleVaultIncreaseTest is SnuggleVaultUpgradeable {
         PoolConfig storage pc = approvedPools[pos.poolId];
         return SnuggleRebalanceLib.executeIncrease(
             pos, pc,
-            SnuggleRebalanceLib.IncreaseParams(tokenId, a0, a1, min0, min1, deadline),
+            SnuggleRebalanceLib.IncreaseParams(tokenId, a0, a1, twapInterval, deadline),
             SnuggleRebalanceLib.FeeConfig(
                 stakingManager, performanceFeeBps, referralFeeBps,
                 referrer[msg.sender], treasury, feeExempt[msg.sender]),
@@ -49,7 +49,7 @@ contract SnuggleVaultIncreaseTest is SnuggleVaultUpgradeable {
         PoolConfig storage pc = approvedPools[pos.poolId];
         return SnuggleRebalanceLib.executeIncrease(
             pos, pc,
-            SnuggleRebalanceLib.IncreaseParams(tokenId, a0, a1, min0, min1, deadline),
+            SnuggleRebalanceLib.IncreaseParams(tokenId, a0, a1, twapInterval, deadline),
             SnuggleRebalanceLib.FeeConfig(
                 stakingManager, performanceFeeBps, referralFeeBps,
                 referrer[depositor], treasury, feeExempt[depositor]),
@@ -176,7 +176,7 @@ contract IncreaseAttackTest is DeployGraphTest {
     //    pos.owner. A wrapper that lets depositor != owner (e.g. a "top up a friend's
     //    position" feature) lets the caller STEAL the owner's pending staking rewards.
     // ─────────────────────────────────────────────────────────────────────────
-    function test_rewards_follow_the_owner_not_the_funder() public {
+    function test_third_party_cannot_fund_and_take_owner_rewards() public {
         uint256 tokenId = _deposit(alice);       // alice owns it
         vm.warp(block.timestamp + 3600);
         uint256 pending = IGauge2(GAUGE).earned(address(rewAdapter), tokenId);
@@ -190,15 +190,17 @@ contract IncreaseAttackTest is DeployGraphTest {
         vm.startPrank(bob);
         IERC20I(WETH).approve(address(vault), type(uint256).max);
         IERC20I(USDG).approve(address(vault), type(uint256).max);
+        vm.expectRevert(SnuggleRebalanceLib.NotOwner.selector);
         vinc.increaseLiquidityAs(tokenId, bob, 0.02 ether, 40e6, 0, 0, block.timestamp + 600);
         vm.stopPrank();
 
-        uint256 bobGot = IERC20I(UP_TOKEN).balanceOf(bob) - bobUp0;
-        uint256 aliceGot = IERC20I(UP_TOKEN).balanceOf(alice) - aliceUp0;
-        // FIXED (H-1): funder and owner are separate parameters now, so the
-        // rewards the unstake released follow the position's owner even when
-        // somebody else pays for the top-up. Bob funds it and gets nothing.
-        assertEq(bobGot, 0, "funder received the owner's rewards - H-1 has regressed");
-        assertGt(aliceGot, 0, "owner did not receive their own rewards");
+        // FIXED (H-1), two ways. Policy: only the owner may fund their own
+        // position, so bob's attempt is refused outright. Structure: funder and
+        // owner are separate parameters, so if that policy is ever relaxed to
+        // allow topping up a friend's position, the earnings still follow the
+        // owner rather than whoever paid. The policy check is what this asserts;
+        // the separation is what makes relaxing it safe.
+        assertEq(IERC20I(UP_TOKEN).balanceOf(bob) - bobUp0, 0, "funder must gain nothing");
+        assertEq(IERC20I(UP_TOKEN).balanceOf(alice) - aliceUp0, 0, "nothing should have moved at all");
     }
 }
