@@ -10,10 +10,28 @@ import "./TickMath.sol";
 import "./SnuggleLogic.sol";
 import "./SnuggleTypes.sol";
 
+/// @dev Both venues' position managers are Uniswap V3 periphery forks and expose
+///      this identically (selector 0x219f5d17, verified present on-chain for the
+///      up. and Uniswap managers alike), so adding liquidity needs no adapter
+///      change and no pool migration.
+interface INFPMIncrease {
+    struct IncreaseLiquidityParams {
+        uint256 tokenId;
+        uint256 amount0Desired;
+        uint256 amount1Desired;
+        uint256 amount0Min;
+        uint256 amount1Min;
+        uint256 deadline;
+    }
+    function increaseLiquidity(IncreaseLiquidityParams calldata params)
+        external payable returns (uint128 liquidity, uint256 amount0, uint256 amount1);
+}
+
 /// @title SnuggleRebalanceLib
 /// @notice Library for rebalance and fee distribution logic, deployed separately to reduce vault bytecode
 /// @dev Public functions are called via delegatecall, preserving vault's storage context
 library SnuggleRebalanceLib {
+    error NothingToClaim();
     using SafeERC20 for IERC20;
 
     uint256 internal constant BPS_DENOMINATOR = 10000;
@@ -690,4 +708,161 @@ library SnuggleRebalanceLib {
             revert InvalidActionType();
         }
     }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // INCREASE LIQUIDITY (add to an existing position)
+    // ═══════════════════════════════════════════════════════════════════════
+
+    struct IncreaseParams {
+        uint256 tokenId;
+        uint256 amount0Desired;
+        uint256 amount1Desired;
+        uint256 amount0Min;
+        uint256 amount1Min;
+        uint256 deadline;
+    }
+
+    /// @dev The vault-side settings the earnings split needs, as one struct.
+    ///      The vault has no bytecode to spare for unpacking these field by
+    ///      field at the call site.
+    struct FeeConfig {
+        StakingManager stakingManager;
+        uint256 performanceFeeBps;
+        uint256 referralFeeBps;
+        address referrerAddr;
+        address treasury;
+        bool isExempt;
+    }
+
+    /// @notice Add funds to an existing position, gauge round-trip included.
+    /// @dev Runs as a delegatecall from the vault, so `address(this)` is the
+    ///      vault throughout: tokens land there, approvals are the vault's, and
+    ///      the gauge sees its usual counterparty.
+    ///
+    ///      A staked position's NFT is held by the gauge, so it has to come back
+    ///      before liquidity can be added. Unstaking also sweeps pending rewards
+    ///      and fees into the vault, so they are split and paid out on the way
+    ///      through — otherwise adding funds would be a performance-fee-free
+    ///      harvest, and repeated dust calls would be a way to avoid the fee.
+    function executeIncrease(
+        PoolConfig memory pc,
+        IncreaseParams memory p,
+        FeeConfig memory fc,
+        address depositor,
+        uint128 cf0,
+        uint128 cf1,
+        uint128 cr
+    ) public returns (
+        uint128 liquidity, uint256 used0, uint256 used1,
+        uint128 cumFees0, uint128 cumFees1, uint128 cumRewards
+    ) {
+        bool wasStaked = address(pc.rewardAdapter) != address(0)
+            && pc.rewardAdapter.isStaked(p.tokenId);
+
+        uint256 earned;
+        uint256 f0;
+        uint256 f1;
+        if (wasStaked) {
+            // pulls the NFT back from the gauge and sweeps rewards + fees here
+            (earned, f0, f1) = fc.stakingManager.tryUnstake(
+                p.tokenId, pc.rewardAdapter, pc.pool, address(this));
+        }
+        // Split and pay out whatever that released, even when it is zero: the
+        // cumulative trackers have to stay truthful either way.
+        (cumFees0, cumFees1, cumRewards, ,) = processAllEarnings(EarningsContext({
+            tokenId: p.tokenId, posOwner: depositor,
+            token0: pc.token0, token1: pc.token1,
+            rewardsEarned: earned, fees0: f0, fees1: f1,
+            rewardAdapter: pc.rewardAdapter, stakingManager: fc.stakingManager,
+            performanceFeeBps: fc.performanceFeeBps, referralFeeBps: fc.referralFeeBps,
+            referrerAddr: fc.referrerAddr, treasury: fc.treasury,
+            isExempt: fc.isExempt,
+            cumulativeFees0: cf0, cumulativeFees1: cf1, cumulativeRewards: cr
+        }));
+
+        address nfpm = pc.positionAdapter.positionManager();
+
+        // Trust balance deltas over requested amounts: this chain has
+        // fee-on-transfer tokens, and the manager must be approved for what
+        // actually arrived rather than what was asked for.
+        uint256 have0 = _pullExact(pc.token0, depositor, p.amount0Desired);
+        uint256 have1 = _pullExact(pc.token1, depositor, p.amount1Desired);
+
+        if (have0 > 0) IERC20(pc.token0).forceApprove(nfpm, have0);
+        if (have1 > 0) IERC20(pc.token1).forceApprove(nfpm, have1);
+
+        (liquidity, used0, used1) = INFPMIncrease(nfpm).increaseLiquidity(
+            INFPMIncrease.IncreaseLiquidityParams({
+                tokenId: p.tokenId,
+                amount0Desired: have0,
+                amount1Desired: have1,
+                amount0Min: p.amount0Min,
+                amount1Min: p.amount1Min,
+                deadline: p.deadline
+            }));
+
+        // never leave an allowance standing to the position manager
+        if (have0 > 0) IERC20(pc.token0).forceApprove(nfpm, 0);
+        if (have1 > 0) IERC20(pc.token1).forceApprove(nfpm, 0);
+
+        // the band rarely consumes both sides exactly; return the remainder
+        if (have0 > used0) IERC20(pc.token0).safeTransfer(depositor, have0 - used0);
+        if (have1 > used1) IERC20(pc.token1).safeTransfer(depositor, have1 - used1);
+
+        if (wasStaked) {
+            fc.stakingManager.tryStake(
+                p.tokenId, pc.rewardAdapter, pc.positionAdapter, pc.pool);
+        }
+    }
+
+    /// @dev transferFrom, then report what actually arrived.
+    function _pullExact(address token, address from, uint256 amount)
+        private returns (uint256 got)
+    {
+        if (amount == 0) return 0;
+        uint256 before = IERC20(token).balanceOf(address(this));
+        IERC20(token).safeTransferFrom(from, address(this), amount);
+        got = IERC20(token).balanceOf(address(this)) - before;
+    }
+
+
+    /// @notice Collect what a position has earned and split it, without moving
+    ///         the position. Shared by harvest (unstaked: pull fees through the
+    ///         adapter) and claimStakingRewards (staked: pull rewards + fees
+    ///         through the gauge). Both were identical apart from the source, and
+    ///         each carried its own copy of the fee-split plumbing in vault
+    ///         bytecode the contract cannot spare.
+    function executeClaim(
+        PoolConfig memory pc,
+        FeeConfig memory fc,
+        uint256 tokenId,
+        address owner,
+        bool fromGauge,
+        uint128 cf0,
+        uint128 cf1,
+        uint128 cr
+    ) public returns (
+        uint256 earned, uint128 cumFees0, uint128 cumFees1, uint128 cumRewards
+    ) {
+        uint256 f0;
+        uint256 f1;
+        if (fromGauge) {
+            (earned, f0, f1) = pc.rewardAdapter.claimRewards(tokenId, address(this));
+        } else {
+            (f0, f1) = pc.positionAdapter.collect(tokenId, address(this));
+            if (f0 == 0 && f1 == 0) revert NothingToClaim();
+        }
+        (cumFees0, cumFees1, cumRewards, ,) = processAllEarnings(EarningsContext({
+            tokenId: tokenId, posOwner: owner,
+            token0: pc.token0, token1: pc.token1,
+            rewardsEarned: earned, fees0: f0, fees1: f1,
+            rewardAdapter: fromGauge ? pc.rewardAdapter : IRewardAdapter(address(0)),
+            stakingManager: fc.stakingManager,
+            performanceFeeBps: fc.performanceFeeBps, referralFeeBps: fc.referralFeeBps,
+            referrerAddr: fc.referrerAddr, treasury: fc.treasury,
+            isExempt: fc.isExempt,
+            cumulativeFees0: cf0, cumulativeFees1: cf1, cumulativeRewards: cr
+        }));
+    }
+
 }
