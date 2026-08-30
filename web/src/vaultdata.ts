@@ -203,6 +203,15 @@ export const VAULT_WRITE_ABI = [
     outputs: [] },
   { name: 'manualSnuggle', type: 'function', stateMutability: 'nonpayable',
     inputs: [{ type: 'uint256' }], outputs: [] },
+  // The library's custom errors, so a revert reaches the user by name instead
+  // of as a bare 4-byte signature. Without these viem cannot decode them, and
+  // "PoolInactive" — a delisted pool — is not something to leave looking like a
+  // transient failure.
+  ...(['RestakeFailed', 'NotOwner', 'Expired', 'NoGauge', 'PoolInactive',
+       'TWAPDivergence', 'NoSuchPosition', 'AlreadyInGauge'] as const)
+    // `as const` must sit INSIDE the callback: the outer one cannot reach
+    // through .map(), so `type` widens to string and fails abitype's Abi union.
+    .map((name) => ({ name, type: 'error', inputs: [] } as const)),
 ] as const
 
 export const GAS_BANK_WRITE_ABI = [

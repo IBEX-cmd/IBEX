@@ -411,17 +411,127 @@ function ParamsEditor({ p, run, busy, onDone }: {
  *  The vault unstakes from the gauge, splits whatever rewards that releases,
  *  adds the liquidity, hands back what the band could not use, and restakes —
  *  all in one transaction. Approvals run first, in the same click. */
-function AddFunds({ p, vp, account, balances, run, busy, onDone }: {
-  p: VaultPosition; vp: VaultPool; account: `0x${string}`
+/** Ticks of drift the pool snapshot can hide between render and signature.
+ *  Near a band edge the minority side's requirement moves ~8% per tick, so a
+ *  rounding-sized overshoot silently under-adds: the pair mints less than was
+ *  asked for and the majority side comes straight back. Surplus is refunded in
+ *  the same transaction, so asking for too much costs nothing while asking for
+ *  too little costs part of the deposit. */
+const DRIFT_TICKS = 20
+
+/** Raw amount of each token one unit of liquidity costs at price `sqrtP`.
+ *  Same maths as positionAmounts, but branching on the pool's own sqrt price
+ *  rather than its integer tick — see PoolState for why that distinction is
+ *  load-bearing here. */
+function needPerLiquidity(sqrtP: number, lower: number, upper: number) {
+  const sq = (t: number) => Math.pow(1.0001, t / 2)
+  const [sa, sb] = [sq(lower), sq(upper)]
+  if (sqrtP <= sa) return { amount0: 1 / sa - 1 / sb, amount1: 0 }
+  if (sqrtP >= sb) return { amount0: 0, amount1: sb - sa }
+  return { amount0: 1 / sqrtP - 1 / sb, amount1: sqrtP - sa }
+}
+
+/** Which side cannot cover a single unit of liquidity, or null if the pair
+ *  mints. Uniswap takes min(what each side buys) and floors each to an
+ *  integer, so "> 0" is not the test — a few wei of dust buys a fraction of a
+ *  unit, floors to zero, and reverts with no reason string. */
+function shortSide(need: { amount0: number; amount1: number },
+                   a0: bigint, a1: bigint, vp: VaultPool): string | null {
+  const l0 = need.amount0 > 0 ? Number(a0) / need.amount0 : Infinity
+  const l1 = need.amount1 > 0 ? Number(a1) / need.amount1 : Infinity
+  if (Math.min(l0, l1) >= 1) return null
+  return l0 <= l1 ? vp.token0.symbol : vp.token1.symbol
+}
+
+function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
+  p: VaultPosition; vp: VaultPool; sqrtP?: number; account: `0x${string}`
   balances: Balances | null; run: Runner; busy: string; onDone: () => void
 }) {
   const [v0, setV0] = useState('')
   const [v1, setV1] = useState('')
+  const [clamped, setClamped] = useState('')
   const a0 = useMemo(() => { try { return parseUnits(v0 || '0', vp.token0.decimals) } catch { return -1n } }, [v0, vp])
   const a1 = useMemo(() => { try { return parseUnits(v1 || '0', vp.token1.decimals) } catch { return -1n } }, [v1, vp])
-  const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n)
+
+  // The band, not the depositor, sets the ratio. A side left empty while the
+  // band still wants it mints zero liquidity, and Uniswap reverts with no
+  // reason string at all — which is exactly how the first live add failed.
+  // Decide it here rather than finding out on-chain.
+  const need = useMemo(
+    () => (sqrtP === undefined ? null : needPerLiquidity(sqrtP, p.tickLower, p.tickUpper)),
+    [sqrtP, p.tickLower, p.tickUpper],
+  )
+  const short = useMemo(
+    () => (!need || a0 < 0n || a1 < 0n ? null : shortSide(need, a0, a1, vp)),
+    [need, a0, a1, vp],
+  )
+  // No price means no verdict, and the chain's verdict is the unreadable one:
+  // hold the button rather than let that window through.
+  const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || !need || !!short
+
+  /** Typing one side fills the other at the band's ratio, with a touch over so
+   *  rounding cannot leave it a hair short — the surplus comes straight back.
+   *  Clamped to what the wallet actually holds: a short counterpart still adds,
+   *  it just adds less, and says so. */
+  const enter = (side: 0 | 1) => (raw: string) => {
+    ;(side === 0 ? setV0 : setV1)(raw)
+    setClamped('')
+    if (sqrtP === undefined || !need || !(need.amount0 > 0) || !(need.amount1 > 0)) return
+    const [mineTok, otherTok] = side === 0 ? [vp.token0, vp.token1] : [vp.token1, vp.token0]
+    const bal = side === 0 ? balances?.t1 : balances?.t0
+    // No autofill until balances are known. Near a band edge the honest ask for
+    // the vanishing side is genuinely enormous, and the clamp below is what
+    // keeps it sane — without it that number reaches the field and the
+    // approvals loop would put a matching allowance on-chain.
+    if (bal === undefined) return
+    let mine: bigint
+    try { mine = parseUnits(raw || '0', mineTok.decimals) } catch { return }
+    if (mine <= 0n) return
+
+    const ratio = (n: { amount0: number; amount1: number }) =>
+      side === 0 ? (Number(mine) * n.amount1) / n.amount0 : (Number(mine) * n.amount0) / n.amount1
+    const fair = ratio(need)
+    let exact = fair * 1.02
+
+    // Raising the price raises what token1 costs and lowers token0's, so one
+    // nudge — away from the boundary that would zero the side being solved for
+    // — makes both halves of the ratio pessimistic at once.
+    const sk = Math.pow(1.0001, (side === 0 ? DRIFT_TICKS : -DRIFT_TICKS) / 2)
+    const [lo, hi] = [Math.pow(1.0001, p.tickLower / 2), Math.pow(1.0001, p.tickUpper / 2)]
+    const drifted = ratio(needPerLiquidity(
+      Math.min(Math.max(sqrtP * sk, lo * (1 + 1e-9)), hi * (1 - 1e-9)), p.tickLower, p.tickUpper))
+
+    // Bound the headroom by what it is WORTH, not by a ratio. Near a band edge
+    // the drift-sensitive side needs several times the fair amount, but that is
+    // pennies; in the middle of the band the same multiple would be most of the
+    // deposit again, and "max" would clamp itself short against the balance for
+    // nothing. Capping the extra at a quarter of what is being deposited is
+    // generous exactly where the protection is cheap. It also bounds the
+    // pathological case: on a band narrower than 2 * DRIFT_TICKS the nudge hits
+    // the clamp above and the raw ratio explodes, which unbounded would fill in
+    // the wallet's entire balance — or, before balances load, approve it.
+    const px = sqrtP * sqrtP                                   // token1 per token0
+    const mineVal = side === 0 ? Number(mine) * px : Number(mine)
+    const perOther = side === 0 ? 1 : px                       // token1 per raw counterpart unit
+    if (Number.isFinite(drifted)) exact = Math.max(exact, Math.min(drifted, fair + (0.25 * mineVal) / perOther))
+    if (!Number.isFinite(exact) || exact <= 0) return
+    let want = BigInt(Math.ceil(exact))
+    if (bal !== undefined && want > bal) { want = bal; setClamped(otherTok.symbol) }
+    ;(side === 0 ? setV1 : setV0)(formatUnits(want, otherTok.decimals))
+  }
 
   const submit = () => run(`adding to #${p.tokenId}`, async () => {
+    // Re-price against the live pool. The verdict above rests on a snapshot up
+    // to 20s old, and a band boundary crossed in that window puts the original
+    // unreadable revert straight back.
+    const slot0 = await client.readContract({
+      address: vp.pool, abi: vp.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI, functionName: 'slot0',
+    }) as unknown as [bigint, number]
+    const now = needPerLiquidity(Number(slot0[0]) / 2 ** 96, p.tickLower, p.tickUpper)
+    const lacks = shortSide(now, a0, a1, vp)
+    if (lacks) throw new Error(
+      `The price moved — this band now needs more ${lacks} than you entered. Close and reopen Add funds to re-price.`)
+
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
     for (const [amt, tok] of [[a0, vp.token0], [a1, vp.token1]] as const) {
       if (amt <= 0n) continue
@@ -432,23 +542,53 @@ function AddFunds({ p, vp, account, balances, run, busy, onDone }: {
         await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [VAULT, amt] })
       }
     }
-    await sendTx({
-      address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'increaseLiquidity',
-      args: [p.tokenId, a0, a1, deadline],
-    })
-    setV0(''); setV1(''); onDone()
+    try {
+      await sendTx({
+        address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'increaseLiquidity',
+        args: [p.tokenId, a0, a1, deadline],
+      })
+    } catch (e) {
+      // Backstop for anything the checks above still let through: a bare revert
+      // on this path carries no reason string, and "the contract reverted" is
+      // not something a depositor can act on.
+      // Only an EMPTY revert gets rewritten. viem ends that one message with
+      // "reverted." and nothing else; a named or undecodable custom error reads
+      // "reverted with the following reason/signature:". Matching loosely would
+      // rewrite PoolInactive and TWAPDivergence — a delisted pool and a pool
+      // being manipulated — into "try again in a moment", which is the opposite
+      // of what either deserves.
+      const m = (e as { shortMessage?: string })?.shortMessage ?? ''
+      // The two the vault raises that a depositor can actually act on. Now that
+      // the ABI names them, a bare "PoolInactive()" would read as jargon for a
+      // transient when it means the opposite.
+      if (m.includes('PoolInactive')) throw new Error(
+        'This pool has been delisted, so adds are switched off. Your position and '
+        + 'withdrawals are unaffected.')
+      if (m.includes('TWAPDivergence')) throw new Error(
+        'The pool price has moved sharply away from its recent average. Adds are held '
+        + 'until it settles — try again in a few minutes.')
+      if (m.endsWith('reverted.')) {
+        throw new Error('The pool moved and this band cannot mint from these amounts. '
+          + 'Close and reopen Add funds to re-price, then try again.')
+      }
+      throw e
+    }
+    setV0(''); setV1(''); setClamped(''); onDone()
   })
 
   const row = (tok: { symbol: string; decimals: number }, val: string,
                set: (s: string) => void, bal: bigint | undefined) => (
     <label>
       <span>{tok.symbol}</span>
-      <input placeholder="0.0" value={val} inputMode="decimal"
+      {/* frozen while a submit is in flight: the amounts being signed are the
+          ones from click time, so the fields must not drift away from them */}
+      <input placeholder="0.0" value={val} inputMode="decimal" disabled={!!busy}
         onChange={(e) => set(e.target.value.trim())} />
       <span className="balrow dim">
         balance {bal !== undefined ? fmt(bal, tok.decimals, tok.decimals === 6 ? 2 : 5) : '…'}
         {bal !== undefined && bal > 0n && (
-          <button className="linkbtn" onClick={() => set(formatUnits(bal, tok.decimals))}>max</button>
+          <button className="linkbtn" disabled={!!busy}
+            onClick={() => set(formatUnits(bal, tok.decimals))}>max</button>
         )}
       </span>
     </label>
@@ -456,11 +596,14 @@ function AddFunds({ p, vp, account, balances, run, busy, onDone }: {
 
   return (
     <div className="deprow opts editor">
-      {row(vp.token0, v0, setV0, balances?.t0)}
-      {row(vp.token1, v1, setV1, balances?.t1)}
+      {row(vp.token0, v0, enter(0), balances?.t0)}
+      {row(vp.token1, v1, enter(1), balances?.t1)}
       <button className="act" disabled={bad || !!busy} onClick={submit}>Add</button>
       <span className="dim depnote">
-        keeps the same band — whatever it cannot use comes straight back
+        {!need ? 'reading the pool price…'
+          : short ? `add some ${short} too — at this price the band cannot mint without it`
+          : clamped ? `your ${clamped} balance caps this — the rest of the other side comes back`
+          : 'keeps the same band — whatever it cannot use comes straight back'}
       </span>
     </div>
   )
@@ -526,7 +669,11 @@ function PnlPanel({ p, vp, tick, upPrice }: {
   )
 }
 
-interface PoolState { tick: number }
+// sqrtP alongside the tick: the tick is a floor, so at tick === tickLower the
+// price is almost always strictly INSIDE the band while a tick-based branch
+// calls the band one-sided. AddFunds decides whether a mint is possible, and
+// that decision has to be made on the price the pool actually holds.
+interface PoolState { tick: number; sqrtP: number }
 
 export default function Ibex({ onHome }: { onHome: () => void }) {
   const params = new URLSearchParams(location.search)
@@ -567,7 +714,8 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
         const slot0 = await client.readContract({
           address: vp.pool, abi: vp.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI, functionName: 'slot0',
         })
-        ps[vp.pool] = { tick: Number((slot0 as unknown as [bigint, number])[1]) }
+        const s = slot0 as unknown as [bigint, number]
+        ps[vp.pool] = { tick: Number(s[1]), sqrtP: Number(s[0]) / 2 ** 96 }
       }))
       if (fresh()) setPoolState(ps)
       fetchUpPrice().then((v) => { if (fresh()) setUpPrice(v) }).catch(() => {})
@@ -778,7 +926,7 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
                       <ParamsEditor p={p} run={run} busy={busy} onDone={() => setEditing(null)} />
                     )}
                     {isOwner && adding === p.tokenId && account && (
-                      <AddFunds p={p} vp={vp} account={account} balances={balances}
+                      <AddFunds p={p} vp={vp} sqrtP={st?.sqrtP} account={account} balances={balances}
                         run={run} busy={busy} onDone={() => setAdding(null)} />
                     )}
                   </article>
