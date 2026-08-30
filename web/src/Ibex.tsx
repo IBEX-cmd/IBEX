@@ -407,6 +407,65 @@ function ParamsEditor({ p, run, busy, onDone }: {
   )
 }
 
+/** Add funds to a position that already exists, without closing it.
+ *  The vault unstakes from the gauge, splits whatever rewards that releases,
+ *  adds the liquidity, hands back what the band could not use, and restakes —
+ *  all in one transaction. Approvals run first, in the same click. */
+function AddFunds({ p, vp, account, balances, run, busy, onDone }: {
+  p: VaultPosition; vp: VaultPool; account: `0x${string}`
+  balances: Balances | null; run: Runner; busy: string; onDone: () => void
+}) {
+  const [v0, setV0] = useState('')
+  const [v1, setV1] = useState('')
+  const a0 = useMemo(() => { try { return parseUnits(v0 || '0', vp.token0.decimals) } catch { return -1n } }, [v0, vp])
+  const a1 = useMemo(() => { try { return parseUnits(v1 || '0', vp.token1.decimals) } catch { return -1n } }, [v1, vp])
+  const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n)
+
+  const submit = () => run(`adding to #${p.tokenId}`, async () => {
+    const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
+    for (const [amt, tok] of [[a0, vp.token0], [a1, vp.token1]] as const) {
+      if (amt <= 0n) continue
+      const allowance = await client.readContract({
+        address: tok.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, VAULT],
+      }) as bigint
+      if (allowance < amt) {
+        await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [VAULT, amt] })
+      }
+    }
+    await sendTx({
+      address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'increaseLiquidity',
+      args: [p.tokenId, a0, a1, deadline],
+    })
+    setV0(''); setV1(''); onDone()
+  })
+
+  const row = (tok: { symbol: string; decimals: number }, val: string,
+               set: (s: string) => void, bal: bigint | undefined) => (
+    <label>
+      <span>{tok.symbol}</span>
+      <input placeholder="0.0" value={val} inputMode="decimal"
+        onChange={(e) => set(e.target.value.trim())} />
+      <span className="balrow dim">
+        balance {bal !== undefined ? fmt(bal, tok.decimals, tok.decimals === 6 ? 2 : 5) : '…'}
+        {bal !== undefined && bal > 0n && (
+          <button className="linkbtn" onClick={() => set(formatUnits(bal, tok.decimals))}>max</button>
+        )}
+      </span>
+    </label>
+  )
+
+  return (
+    <div className="deprow opts editor">
+      {row(vp.token0, v0, setV0, balances?.t0)}
+      {row(vp.token1, v1, setV1, balances?.t1)}
+      <button className="act" disabled={bad || !!busy} onClick={submit}>Add</button>
+      <span className="dim depnote">
+        keeps the same band — whatever it cannot use comes straight back
+      </span>
+    </div>
+  )
+}
+
 /** Lifetime PnL vs simply holding the deposited tokens, at today's prices.
  *  The baseline comes from the deposit transaction's own transfers, traced
  *  back through the rebalance lineage — no server, pure event reads. */
@@ -485,6 +544,7 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
   const [loading, setLoading] = useState(false)
   const [openForm, setOpenForm] = useState<string | null>(null)
   const [editing, setEditing] = useState<bigint | null>(null)
+  const [adding, setAdding] = useState<bigint | null>(null)
   const [confirmW, setConfirmW] = useState<bigint | null>(null)
   const [pnlOpen, setPnlOpen] = useState<bigint | null>(null)
   const [expert, setExpertState] = useState(localStorage.getItem('ibex.mode') === 'expert')
@@ -699,7 +759,11 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
                           }))}>Rebalance now</button>
                         <button className="act" disabled={!!busy}
                           onClick={() => setEditing(editing === p.tokenId ? null : p.tokenId)}>
-                          {editing === p.tokenId ? 'close' : 'Edit'}
+                          {editing === p.tokenId ? 'close' : 'Edit band'}
+                        </button>
+                        <button className="act" disabled={!!busy}
+                          onClick={() => setAdding(adding === p.tokenId ? null : p.tokenId)}>
+                          {adding === p.tokenId ? 'close' : 'Add funds'}
                         </button>
                         {confirmW === p.tokenId
                           ? <button className="act danger" disabled={!!busy}
@@ -707,11 +771,15 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
                                 address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'withdraw', args: [p.tokenId, false],
                               })).then(() => setConfirmW(null))}>Confirm withdraw — closes position</button>
                           : <button className="act ghosted" disabled={!!busy}
-                              onClick={() => setConfirmW(p.tokenId)}>Withdraw</button>}
+                              onClick={() => setConfirmW(p.tokenId)}>Close position</button>}
                       </div>
                     )}
                     {isOwner && editing === p.tokenId && (
                       <ParamsEditor p={p} run={run} busy={busy} onDone={() => setEditing(null)} />
+                    )}
+                    {isOwner && adding === p.tokenId && account && (
+                      <AddFunds p={p} vp={vp} account={account} balances={balances}
+                        run={run} busy={busy} onDone={() => setAdding(null)} />
                     )}
                   </article>
                 )
