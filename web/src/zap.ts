@@ -129,6 +129,13 @@ export function planZap(args: {
     // always measure impact from the REAL starting tick, not the working one
     const next = postSwapTick(args.tick, q.sellToken0, q.amountIn, args.feePips, args.liquidity)
     if (next === workTick) break
+    // The impact model assumes the swap stays inside the current tick's
+    // liquidity. Once it claims a move wider than the band itself, it is
+    // extrapolating well past that — and on a thin pool it will happily
+    // report a price 36% away. A trade that genuinely moves the price that
+    // far cannot be zapped sensibly, so decline rather than quote a number
+    // the model cannot support.
+    if (Math.abs(next - args.tick) > args.widthBps) return null
     workTick = next
     const b = centeredRange(workTick, args.spacing, args.widthBps)
     if (!b) break
