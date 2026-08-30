@@ -74,7 +74,15 @@ export async function sendTx(req: {
   /* eslint-disable @typescript-eslint/no-explicit-any */
   const { request } = await client.simulateContract({ ...req, account } as any)
   const wc = createWalletClient({ chain: robinhoodChain, account, transport: custom(p) })
-  const hash = await wc.writeContract(request as any)
+  // Send with headroom above the estimate. The vault stakes a new position in a
+  // gauge inside `try {gas: 1_000_000}`, and EIP-150 forwards only 63/64 of the
+  // gas remaining at that point — so a limit set exactly to the estimate leaves
+  // fractionally too little, the stake runs out of gas, and the catch swallows
+  // it. The deposit then succeeds while silently earning no emissions, which is
+  // how the first live position ended up unstaked. Unused gas is refunded, so
+  // the headroom costs nothing.
+  const gas = await client.estimateContractGas({ ...req, account } as any)
+  const hash = await wc.writeContract({ ...(request as any), gas: (gas * 130n) / 100n })
   const rcpt = await client.waitForTransactionReceipt({ hash, timeout: 180_000 })
   if (rcpt.status !== 'success') throw new Error(`Transaction reverted on-chain (${hash.slice(0, 10)}…)`)
   return hash
