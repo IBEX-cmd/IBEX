@@ -31,7 +31,6 @@ interface INFPMIncrease {
 /// @notice Library for rebalance and fee distribution logic, deployed separately to reduce vault bytecode
 /// @dev Public functions are called via delegatecall, preserving vault's storage context
 library SnuggleRebalanceLib {
-    error NothingToClaim();
     using SafeERC20 for IERC20;
 
     uint256 internal constant BPS_DENOMINATOR = 10000;
@@ -745,17 +744,12 @@ library SnuggleRebalanceLib {
     ///      through — otherwise adding funds would be a performance-fee-free
     ///      harvest, and repeated dust calls would be a way to avoid the fee.
     function executeIncrease(
-        PoolConfig memory pc,
+        UserPosition storage pos,
+        PoolConfig storage pc,
         IncreaseParams memory p,
         FeeConfig memory fc,
-        address depositor,
-        uint128 cf0,
-        uint128 cf1,
-        uint128 cr
-    ) public returns (
-        uint128 liquidity, uint256 used0, uint256 used1,
-        uint128 cumFees0, uint128 cumFees1, uint128 cumRewards
-    ) {
+        address depositor
+    ) public returns (uint128 liquidity, uint256 used0, uint256 used1) {
         bool wasStaked = address(pc.rewardAdapter) != address(0)
             && pc.rewardAdapter.isStaked(p.tokenId);
 
@@ -769,7 +763,8 @@ library SnuggleRebalanceLib {
         }
         // Split and pay out whatever that released, even when it is zero: the
         // cumulative trackers have to stay truthful either way.
-        (cumFees0, cumFees1, cumRewards, ,) = processAllEarnings(EarningsContext({
+        (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards, ,) =
+            processAllEarnings(EarningsContext({
             tokenId: p.tokenId, posOwner: depositor,
             token0: pc.token0, token1: pc.token1,
             rewardsEarned: earned, fees0: f0, fees1: f1,
@@ -777,7 +772,9 @@ library SnuggleRebalanceLib {
             performanceFeeBps: fc.performanceFeeBps, referralFeeBps: fc.referralFeeBps,
             referrerAddr: fc.referrerAddr, treasury: fc.treasury,
             isExempt: fc.isExempt,
-            cumulativeFees0: cf0, cumulativeFees1: cf1, cumulativeRewards: cr
+            cumulativeFees0: pos.cumulativeFees0,
+            cumulativeFees1: pos.cumulativeFees1,
+            cumulativeRewards: pos.cumulativeRewards
         }));
 
         address nfpm = pc.positionAdapter.positionManager();
@@ -826,43 +823,5 @@ library SnuggleRebalanceLib {
     }
 
 
-    /// @notice Collect what a position has earned and split it, without moving
-    ///         the position. Shared by harvest (unstaked: pull fees through the
-    ///         adapter) and claimStakingRewards (staked: pull rewards + fees
-    ///         through the gauge). Both were identical apart from the source, and
-    ///         each carried its own copy of the fee-split plumbing in vault
-    ///         bytecode the contract cannot spare.
-    function executeClaim(
-        PoolConfig memory pc,
-        FeeConfig memory fc,
-        uint256 tokenId,
-        address owner,
-        bool fromGauge,
-        uint128 cf0,
-        uint128 cf1,
-        uint128 cr
-    ) public returns (
-        uint256 earned, uint128 cumFees0, uint128 cumFees1, uint128 cumRewards
-    ) {
-        uint256 f0;
-        uint256 f1;
-        if (fromGauge) {
-            (earned, f0, f1) = pc.rewardAdapter.claimRewards(tokenId, address(this));
-        } else {
-            (f0, f1) = pc.positionAdapter.collect(tokenId, address(this));
-            if (f0 == 0 && f1 == 0) revert NothingToClaim();
-        }
-        (cumFees0, cumFees1, cumRewards, ,) = processAllEarnings(EarningsContext({
-            tokenId: tokenId, posOwner: owner,
-            token0: pc.token0, token1: pc.token1,
-            rewardsEarned: earned, fees0: f0, fees1: f1,
-            rewardAdapter: fromGauge ? pc.rewardAdapter : IRewardAdapter(address(0)),
-            stakingManager: fc.stakingManager,
-            performanceFeeBps: fc.performanceFeeBps, referralFeeBps: fc.referralFeeBps,
-            referrerAddr: fc.referrerAddr, treasury: fc.treasury,
-            isExempt: fc.isExempt,
-            cumulativeFees0: cf0, cumulativeFees1: cf1, cumulativeRewards: cr
-        }));
-    }
 
 }
