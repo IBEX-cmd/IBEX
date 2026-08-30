@@ -364,10 +364,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       </div>
       <div className="deprow">
         <button className="act primaryact" disabled={bad || !!busy} onClick={submit}>
-          {a0 > 0n && a1 > 0n ? 'Deposit both tokens' : 'Deposit single-sided'}
+          {zapping ? 'Balance & deposit' : a0 > 0n && a1 > 0n ? 'Deposit both tokens' : 'Deposit single-sided'}
         </button>
         <span className="dim depnote">
-          {((a0 > 0n && a1 === 0n) || (a1 > 0n && a0 === 0n)) && 'one token only — the vault places it as a single-sided band'}
+          {zapping
+            ? 'swaps first, then deposits both sides — two signatures plus approvals'
+            : ((a0 > 0n && a1 === 0n) || (a1 > 0n && a0 === 0n)) && 'one token only — the vault places it as a single-sided band'}
         </span>
       </div>
     </div>
