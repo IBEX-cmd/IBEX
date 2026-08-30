@@ -156,7 +156,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const [comp, setComp] = useState(true)
   const [profile, setProfile] = useState<string | null>(null)
   const [zapOn, setZapOn] = useState(true)
-  const [pool, setPool] = useState<{ tick: number; feePips: number } | null>(null)
+  const [pool, setPool] = useState<{ tick: number; feePips: number; liquidity: number } | null>(null)
 
   // the zap needs the live tick to size its swap; refresh it per pool
   useEffect(() => {
@@ -193,6 +193,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       return planZap({
         bal0: a0, bal1: a1, tick: pool.tick, spacing: vp.tickSpacing,
         widthBps, feePips: pool.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
+        liquidity: pool.liquidity,
       })
     } catch { return null }
   }, [pool, a0, a1, widthBps, vp, bad])
@@ -253,6 +254,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       const fresh = planZap({
         bal0: a0, bal1: a1, tick: now.tick, spacing: vp.tickSpacing,
         widthBps, feePips: now.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
+        liquidity: now.liquidity,
       })
       if (fresh) {
         ;[d0, d1] = await runZap(fresh, now.feePips, deadline)

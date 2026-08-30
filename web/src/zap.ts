@@ -88,19 +88,55 @@ export function zapQuote(
   return { sellToken0: false, amountIn: t, post0: bal0 + (t * f) / p, post1: bal1 - t }
 }
 
+/** Where the pool ends up after selling `amountIn` into it, within the current
+ *  tick's liquidity. Selling token1 raises sqrtP by dy/L; selling token0 raises
+ *  1/sqrtP by dx/L. Crossing a tick boundary invalidates this, but at retail
+ *  size it is far closer than assuming no impact at all. */
+function postSwapTick(
+  tick: number, sellToken0: boolean, amountIn: number, feePips: number, L: number,
+): number {
+  if (!(L > 0) || !(amountIn > 0)) return tick
+  const sp = sqrtRatio(tick)
+  const eff = amountIn * (1 - feePips / 1e6)
+  const spNew = sellToken0 ? 1 / (1 / sp + eff / L) : sp + eff / L
+  if (!(spNew > 0) || !isFinite(spNew)) return tick
+  return Math.round((2 * Math.log(spNew)) / Math.log(1.0001))
+}
+
 /** Plan a zap in wei, with a slippage floor on the swap output.
  *  Returns null when the balances already sit close enough to the band's
- *  ratio that a swap would only cost fees. */
+ *  ratio that a swap would only cost fees.
+ *
+ *  The swap moves the price, and the vault mints its band around the price it
+ *  finds AFTER the swap — so solving at the pre-swap tick systematically buys
+ *  too much of the other side. The first live zap bought ~25% more WETH than
+ *  the band could use and had it refunded. So iterate: solve, work out where
+ *  the swap lands the price, re-solve against the band that will actually be
+ *  minted there. Converges in two or three passes; falls back to the naive
+ *  single-pass answer when pool depth is unknown. */
 export function planZap(args: {
   bal0: bigint; bal1: bigint
   tick: number; spacing: number; widthBps: number; feePips: number
-  slippageBps: number
+  slippageBps: number; liquidity?: number
 }): { sellToken0: boolean; amountIn: bigint; minOut: bigint; tickLower: number; tickUpper: number } | null {
-  const band = centeredRange(args.tick, args.spacing, args.widthBps)
+  let workTick = args.tick
+  let band = centeredRange(workTick, args.spacing, args.widthBps)
   if (!band) return null
+  let q = zapQuote(Number(args.bal0), Number(args.bal1), workTick,
+                   band.tickLower, band.tickUpper, args.feePips)
+
+  for (let i = 0; i < 3 && args.liquidity; i++) {
+    // always measure impact from the REAL starting tick, not the working one
+    const next = postSwapTick(args.tick, q.sellToken0, q.amountIn, args.feePips, args.liquidity)
+    if (next === workTick) break
+    workTick = next
+    const b = centeredRange(workTick, args.spacing, args.widthBps)
+    if (!b) break
+    band = b
+    q = zapQuote(Number(args.bal0), Number(args.bal1), workTick,
+                 band.tickLower, band.tickUpper, args.feePips)
+  }
   const { tickLower, tickUpper } = band
-  const q = zapQuote(Number(args.bal0), Number(args.bal1), args.tick,
-                     tickLower, tickUpper, args.feePips)
 
   const held = q.sellToken0 ? args.bal0 : args.bal1
   // Number() rounds to nearest, so an all-in leg can round a wei or two ABOVE

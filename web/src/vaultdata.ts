@@ -372,15 +372,29 @@ export const ZAP_ABI = [
 /** Live tick and pool fee — what the zap needs to size the swap. The fee comes
  *  from the vault's own pool record rather than the pool, so the number we
  *  quote with is the one the vault considers authoritative. */
-export async function fetchZapPoolState(vp: VaultPool): Promise<{ tick: number; feePips: number } | null> {
+export async function fetchZapPoolState(
+  vp: VaultPool,
+): Promise<{ tick: number; feePips: number; liquidity: number } | null> {
   try {
-    const [slot0, cfg] = await client.multicall({
+    // active liquidity comes along so the zap can account for the price its own
+    // swap moves; without it the quote assumes an infinitely deep pool
+    const [slot0, cfg, liq] = await client.multicall({
       contracts: [
         { address: vp.pool, abi: vp.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI, functionName: 'slot0' },
         { address: VAULT, abi: VAULT_ABI, functionName: 'approvedPools', args: [vp.poolId] },
+        { address: vp.pool, abi: POOL_LIQ_ABI, functionName: 'liquidity' },
       ],
       allowFailure: false,
     })
-    return { tick: Number((slot0 as readonly unknown[])[1]), feePips: Number((cfg as readonly unknown[])[3]) }
+    return {
+      tick: Number((slot0 as readonly unknown[])[1]),
+      feePips: Number((cfg as readonly unknown[])[3]),
+      liquidity: Number(liq as bigint),
+    }
   } catch { return null }
 }
+
+const POOL_LIQ_ABI = [
+  { name: 'liquidity', type: 'function', stateMutability: 'view',
+    inputs: [], outputs: [{ type: 'uint128' }] },
+] as const
