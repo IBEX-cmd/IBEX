@@ -31,6 +31,7 @@ interface INFPMIncrease {
 /// @notice Library for rebalance and fee distribution logic, deployed separately to reduce vault bytecode
 /// @dev Public functions are called via delegatecall, preserving vault's storage context
 library SnuggleRebalanceLib {
+    error RestakeFailed();
     using SafeERC20 for IERC20;
 
     uint256 internal constant BPS_DENOMINATOR = 10000;
@@ -748,8 +749,14 @@ library SnuggleRebalanceLib {
         PoolConfig storage pc,
         IncreaseParams memory p,
         FeeConfig memory fc,
-        address depositor
+        address funder,
+        address owner
     ) public returns (uint128 liquidity, uint256 used0, uint256 used1) {
+        // H-1: `funder` pays and is refunded; `owner` receives the earnings the
+        // unstake releases. One parameter doing both jobs meant a wrapper that
+        // let anyone top up someone else's position would hand the topper-up
+        // the owner's accrued emissions. Separate them so that cannot be
+        // mis-wired, whatever the wrapper decides to allow.
         bool wasStaked = address(pc.rewardAdapter) != address(0)
             && pc.rewardAdapter.isStaked(p.tokenId);
 
@@ -765,7 +772,7 @@ library SnuggleRebalanceLib {
         // cumulative trackers have to stay truthful either way.
         (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards, ,) =
             processAllEarnings(EarningsContext({
-            tokenId: p.tokenId, posOwner: depositor,
+            tokenId: p.tokenId, posOwner: owner,
             token0: pc.token0, token1: pc.token1,
             rewardsEarned: earned, fees0: f0, fees1: f1,
             rewardAdapter: pc.rewardAdapter, stakingManager: fc.stakingManager,
@@ -782,8 +789,8 @@ library SnuggleRebalanceLib {
         // Trust balance deltas over requested amounts: this chain has
         // fee-on-transfer tokens, and the manager must be approved for what
         // actually arrived rather than what was asked for.
-        uint256 have0 = _pullExact(pc.token0, depositor, p.amount0Desired);
-        uint256 have1 = _pullExact(pc.token1, depositor, p.amount1Desired);
+        uint256 have0 = _pullExact(pc.token0, funder, p.amount0Desired);
+        uint256 have1 = _pullExact(pc.token1, funder, p.amount1Desired);
 
         if (have0 > 0) IERC20(pc.token0).forceApprove(nfpm, have0);
         if (have1 > 0) IERC20(pc.token1).forceApprove(nfpm, have1);
@@ -803,12 +810,18 @@ library SnuggleRebalanceLib {
         if (have1 > 0) IERC20(pc.token1).forceApprove(nfpm, 0);
 
         // the band rarely consumes both sides exactly; return the remainder
-        if (have0 > used0) IERC20(pc.token0).safeTransfer(depositor, have0 - used0);
-        if (have1 > used1) IERC20(pc.token1).safeTransfer(depositor, have1 - used1);
+        if (have0 > used0) IERC20(pc.token0).safeTransfer(funder, have0 - used0);
+        if (have1 > used1) IERC20(pc.token1).safeTransfer(funder, have1 - used1);
 
         if (wasStaked) {
             fc.stakingManager.tryStake(
                 p.tokenId, pc.rewardAdapter, pc.positionAdapter, pc.pool);
+            // M-1: tryStake swallows failures. A position that went in staked
+            // must come out staked — otherwise adding funds silently stops the
+            // position earning emissions, with nothing to tell the user. That
+            // is the failure that already cost this product a live position;
+            // make the whole operation atomic instead of tolerating it.
+            if (!pc.rewardAdapter.isStaked(p.tokenId)) revert RestakeFailed();
         }
     }
 
