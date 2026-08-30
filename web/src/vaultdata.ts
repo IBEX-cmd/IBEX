@@ -190,6 +190,12 @@ export const VAULT_WRITE_ABI = [
     outputs: [{ type: 'uint256' }] },
   { name: 'withdraw', type: 'function', stateMutability: 'nonpayable',
     inputs: [{ type: 'uint256' }, { type: 'bool' }], outputs: [] },
+  // added by the 2026-08-30 upgrade
+  { name: 'increaseLiquidity', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }],
+    outputs: [{ type: 'uint128' }] },
+  { name: 'stakePosition', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'uint256' }], outputs: [] },
   { name: 'claimStakingRewards', type: 'function', stateMutability: 'nonpayable',
     inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint256' }] },
   { name: 'updateParameters', type: 'function', stateMutability: 'nonpayable',
