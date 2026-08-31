@@ -1,4 +1,5 @@
 import './docs.css'
+import type { ReactNode } from 'react'
 import head from './assets/ibex-head-dark.png'
 import wordmark from './assets/ibex-wordmark-dark.png'
 import feather from './assets/feather-dark.png'
@@ -12,6 +13,19 @@ const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
   + 'liquidity-providers/concentrated-liquidity'
 
 const maskOf = (url: string) => ({ WebkitMaskImage: `url(${url})`, maskImage: `url(${url})` })
+
+/** In-page cross-reference. A bare href="#pools" collides with the hash
+ *  router — it rewrites location.hash, the hashchange listener re-routes to
+ *  Landing, and the docs page unmounts under the reader. Scroll instead,
+ *  the way the old contents list did. */
+function Jump({ to, children }: { to: string, children: ReactNode }) {
+  return (
+    <a href="#/docs" onClick={e => {
+      e.preventDefault()
+      document.getElementById(to)?.scrollIntoView({ behavior: 'smooth' })
+    }}>{children}</a>
+  )
+}
 
 const INK = '#14181a', DIM = '#6b7570', LINE = '#d7ddd9'
 const GREEN = '#1f7a4c', GREENFILL = '#e6f1ea', GREY = '#c9d0cc'
@@ -380,7 +394,7 @@ export default function Docs({ onHome }: { onHome: () => void }) {
           yours; withdraw it whenever you like.
         </p>
         <p>
-          <strong>2. Pick a pool.</strong> Read <a href="#pools">The pools</a>{' '}
+          <strong>2. Pick a pool.</strong> Read <Jump to="pools">The pools</Jump>{' '}
           first. The choice of pool matters more than any setting on it.
         </p>
         <p>
@@ -393,7 +407,7 @@ export default function Docs({ onHome }: { onHome: () => void }) {
         </p>
         <p>
           <strong>4. Deposit.</strong> Enter one token or both — see{' '}
-          <a href="#deposit">Ways to get in</a>. Approvals and the deposit are
+          <Jump to="deposit">Ways to get in</Jump>. Approvals and the deposit are
           separate signatures, so expect two or three wallet prompts rather than
           one. Anything the band cannot use comes back in the same transaction.
         </p>
@@ -488,7 +502,7 @@ export default function Docs({ onHome }: { onHome: () => void }) {
           One habit worth having: there is no lock, no notice period and no exit
           fee. If a pair starts trending hard in one direction, closing is a
           legitimate and often correct response — see{' '}
-          <a href="#risk">what this does not protect you from</a>.
+          <Jump to="risk">what this does not protect you from</Jump>.
         </p>
 
         <h2 id="keeping">Keeping</h2>
