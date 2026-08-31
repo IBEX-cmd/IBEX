@@ -1,5 +1,5 @@
 import './docs.css'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import head from './assets/ibex-head-dark.png'
 import wordmark from './assets/ibex-wordmark-dark.png'
 import feather from './assets/feather-dark.png'
@@ -146,7 +146,14 @@ function FigConcentration() {
   )
 }
 
-export default function Docs({ onHome }: { onHome: () => void }) {
+export default function Docs({ onHome, scrollTo = null }: {
+  onHome: () => void
+  /** From '#/docs/<sectionId>': scroll a section into view on arrival. */
+  scrollTo?: string | null
+}) {
+  useEffect(() => {
+    if (scrollTo) document.getElementById(scrollTo)?.scrollIntoView()
+  }, [scrollTo])
   return (
     <div className="docs">
       <header className="dnav">

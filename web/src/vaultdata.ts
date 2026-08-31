@@ -57,6 +57,16 @@ export interface VaultPool {
   gauged: boolean
 }
 
+// Curated-pool tokens (2026-08-31 listing; all 18 decimals except USDG's 6)
+const CASHCAT = '0x020bfC650A365f8BB26819deAAbF3E21291018b4' as const
+const YARD = '0xE3FA12dA7fa026B21817f16622E8AE48fA785166' as const
+const STONKBROKER = '0xe934e36A439C94017B64a3FecE66AF12099aBF50' as const
+const GME = '0xc2362AfF2A2a4CC1f48cF3Dab2C4e2605eb94BA3' as const
+const UP = '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as const
+const PONS = '0x39dBED3a2bd333467115dE45665cC57F813C4571' as const
+const TENDIES = '0x45242320DBB855EeA8Fd36804C6487E10E97FCF9' as const
+const AI = '0x2E8c31162b855A2ffa90F6F8634643Ad6F111e18' as const
+
 /** Pools the vault has approved. poolId = keccak256 of the label used at
  *  addPoolDirect; the phantom fee-helper entry is deliberately excluded. */
 export const VAULT_POOLS: VaultPool[] = [
@@ -66,6 +76,88 @@ export const VAULT_POOLS: VaultPool[] = [
     pool: '0x16679e2ac1A798865eCf1c1639e67693ddB1C220',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: true,
+  },
+  // Curated 2026-08-31 (scored over 13 days of telemetry; capacity-ranked).
+  // poolId = keccak256("up:<T0>/<T1>:ts<N>") — the ts suffix keeps ids unique
+  // across same-pair pools with different spacings (e.g. CASHCAT/WETH ts60).
+  {
+    poolId: '0x3cbc03f06ce84be2ffca6dc1272dab8afbb03ecc2fa56613374e277319cb1783',
+    label: 'CASHCAT / WETH', venue: 'up',
+    pool: '0x4E8649Be40aE67EBbcff99C291B92eE03015917b',
+    token0: { symbol: 'CASHCAT', decimals: 18, addr: CASHCAT }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
+    tickSpacing: 200, gauged: true,
+  },
+  {
+    poolId: '0x05116b38f0efd3e6287840df9445aa0223645e387606d9a70f20d2c073f579bf',
+    label: 'WETH / YARD', venue: 'up',
+    pool: '0xEbc250ae14467403029D4943CA4ad4B53B511f34',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'YARD', decimals: 18, addr: YARD },
+    tickSpacing: 2000, gauged: true,
+  },
+  {
+    poolId: '0xf68f5b39485eec214ae0fc246a183d9f15eb841ca1a0977fcabf5f3a4fa22071',
+    label: 'YARD / STONKBROKER', venue: 'up',
+    pool: '0x1BD5b5315e5350836bd033eF8C0679E5840E5740',
+    token0: { symbol: 'YARD', decimals: 18, addr: YARD }, token1: { symbol: 'STONKBROKER', decimals: 18, addr: STONKBROKER },
+    tickSpacing: 2000, gauged: true,
+  },
+  {
+    poolId: '0x414e0011544e74768f0c40d6114f5a8953068c20fca10c8ce896aa75406752cd',
+    label: 'USDG / GME', venue: 'up',
+    pool: '0x5C4cA790d5944e0D5Eb46456FD1B700bf6040849',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'GME', decimals: 18, addr: GME },
+    tickSpacing: 2000, gauged: true,
+  },
+  {
+    poolId: '0x9535983d469bbc523fc2514dce36f05c504ff2166f03b1b3093e91a984fb3b3f',
+    label: 'UP / STONKBROKER', venue: 'up',
+    pool: '0x73eF7245B40392ae8710dFB5398f270b07E20d1D',
+    token0: { symbol: 'UP', decimals: 18, addr: UP }, token1: { symbol: 'STONKBROKER', decimals: 18, addr: STONKBROKER },
+    tickSpacing: 200, gauged: true,
+  },
+  {
+    poolId: '0xa1189dcebd227cd2b23512acb49ab5c97f6bf576b53bb315de85ce3313860643',
+    label: 'WETH / UP', venue: 'up',
+    pool: '0x23D641FeCcD207E8794c593e8240444A0674C4Ba',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'UP', decimals: 18, addr: UP },
+    tickSpacing: 200, gauged: true,
+  },
+  // Manual listings 2026-08-31 (user-picked; thin and/or trending — the
+  // capacity headline carries the honesty)
+  {
+    poolId: '0xec28fdf2f654f9fe3111a97a08bdeb8297f451da2009161caca4e1d403f53566',
+    label: 'WETH / STONKBROKER', venue: 'up',
+    pool: '0xB11ba9a4d345434c25d625C076f23Ad14abC6B3c',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'STONKBROKER', decimals: 18, addr: STONKBROKER },
+    tickSpacing: 200, gauged: true,
+  },
+  {
+    poolId: '0xc93c49d8dcf13305616879bb0908af638cf7264ebc92e7c1bb1fe5863376b743',
+    label: 'WETH / PONS', venue: 'up',
+    pool: '0x25C93DaC3A72E48E67314709f058CCf56C0Cf43a',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'PONS', decimals: 18, addr: PONS },
+    tickSpacing: 200, gauged: true,
+  },
+  {
+    poolId: '0xf98e11b9e2f8565840a34fa74f4cab6fa68ea562172135e0a52677f7b8558d1d',
+    label: 'PONS / USDG', venue: 'up',
+    pool: '0x2F393B60eF0CFAf669af63284e5592DC3a657B73',
+    token0: { symbol: 'PONS', decimals: 18, addr: PONS }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 60, gauged: true,
+  },
+  {
+    poolId: '0x54eafae2af35f44f7ab6265043861c22ca9ac341a8e0962c74d02bc6154eb8b4',
+    label: 'WETH / TENDIES', venue: 'up',
+    pool: '0xD53a623c17A5853838FA140cE5706eA008565dA8',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'TENDIES', decimals: 18, addr: TENDIES },
+    tickSpacing: 200, gauged: true,
+  },
+  {
+    poolId: '0xee164f95d8baf9949771afd68ea1b69a3fc32f482661fba6a2d2ea94d440162d',
+    label: 'WETH / AI', venue: 'up',
+    pool: '0x1e49a549e9FbbC09e95f7126dCe2071511868aDe',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'AI', decimals: 18, addr: AI },
+    tickSpacing: 200, gauged: true,
   },
   {
     poolId: '0x49d4d745c7d4cb9bcaf7fa25e543043e1a723ca874f7ce5cf6dd514decc02b1e',
@@ -345,6 +437,8 @@ export async function fetchDepositBase(
 export interface BandProfile {
   width_bps: number; delay_s: number
   est_net_pct_day: number; rebal_per_day: number; in_range_pct: number
+  // present since the capacity model (2026-08-30); optional for older files
+  capacity_usd?: number; book_share_pct?: number
 }
 export interface PoolRecs { name: string; tick_spacing: number; profiles: Record<string, BandProfile> }
 export interface BandRecs {

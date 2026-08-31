@@ -4,9 +4,13 @@ import Landing from './Landing'
 import Ibex from './Ibex'
 import Ops from './App'
 import Docs from './Docs'
+import Pools from './Pools'
 import './index.css'
 
-/** Hash routing, no dependency: #/ landing · #/app product · #/docs · #/ops. */
+/** Hash routing, no dependency: #/ landing · #/pools board · #/app dashboard
+ *  (optionally #/app/<poolId> focused on one pool) · #/docs · #/ops.
+ *  IA decision 2026-08-31: Launch App opens the pool board; picking a pool
+ *  opens the dashboard focused on it. #/app alone stays the full dashboard. */
 function Router() {
   const [hash, setHash] = useState(location.hash || '#/')
   useEffect(() => {
@@ -16,9 +20,19 @@ function Router() {
   }, [])
   const go = (h: string) => { location.hash = h }
   if (hash.startsWith('#/ops')) return <Ops />
-  if (hash.startsWith('#/app')) return <Ibex onHome={() => go('#/')} />
-  if (hash.startsWith('#/docs')) return <Docs onHome={() => go('#/')} />
-  return <Landing onLaunch={() => go('#/app')} />
+  if (hash.startsWith('#/app')) {
+    const focus = hash.match(/^#\/app\/(0x[0-9a-fA-F]{64})/)?.[1] ?? null
+    return <Ibex onHome={() => go('#/')} focusPoolId={focus} onBoard={() => go('#/pools')} />
+  }
+  if (hash.startsWith('#/pools')) {
+    return <Pools onHome={() => go('#/')} onOpen={(id) => go(`#/app/${id}`)} />
+  }
+  if (hash.startsWith('#/docs')) {
+    // '#/docs/<sectionId>' deep-links a docs section (e.g. contracts)
+    const section = hash.match(/^#\/docs\/([a-z]+)/)?.[1] ?? null
+    return <Docs onHome={() => go('#/')} scrollTo={section} />
+  }
+  return <Landing onLaunch={() => go('#/pools')} />
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><Router /></StrictMode>)

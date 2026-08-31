@@ -678,10 +678,18 @@ function PnlPanel({ p, vp, tick, upPrice }: {
 // that decision has to be made on the price the pool actually holds.
 interface PoolState { tick: number; sqrtP: number }
 
-export default function Ibex({ onHome }: { onHome: () => void }) {
+export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
+  onHome: () => void
+  /** From #/app/<poolId> (the pool board): dashboard opens focused on one pool. */
+  focusPoolId?: string | null
+  onBoard?: () => void
+}) {
+  const focusPool = focusPoolId
+    ? VAULT_POOLS.find((p) => p.poolId.toLowerCase() === focusPoolId.toLowerCase()) ?? null
+    : null
   const params = new URLSearchParams(location.search)
   const account = useAccount()
-  const [venue, setVenue] = useState<Venue>('up')
+  const [venue, setVenue] = useState<Venue>(focusPool?.venue ?? 'up')
   const [addr, setAddr] = useState(params.get('a') || localStorage.getItem('ibex.addr') || '')
   const [positions, setPositions] = useState<VaultPosition[]>([])
   const [tank, setTank] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
@@ -705,7 +713,9 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
 
   const valid = /^0x[a-fA-F0-9]{40}$/.test(addr)
   const isOwner = !!account && valid && addr.toLowerCase() === account.toLowerCase()
-  const pools = useMemo(() => VAULT_POOLS.filter((p) => p.venue === venue), [venue])
+  const pools = useMemo(
+    () => focusPool ? [focusPool] : VAULT_POOLS.filter((p) => p.venue === venue),
+    [venue, focusPool])
 
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
 
@@ -796,13 +806,20 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
     <div className="ibex">
       <nav className="anav">
         <button className="homelink" onClick={onHome}>← IBEX</button>
-        <div className="venues">
-          {VENUES.map((v) => (
-            <button key={v.id} className={`vtab ${venue === v.id ? 'on' : ''}`} onClick={() => setVenue(v.id)}>
-              {v.label}
-            </button>
-          ))}
-        </div>
+        {focusPool ? (
+          <div className="venues">
+            <button className="vtab" onClick={onBoard ?? onHome}>← all pools</button>
+            <span className="vtab on">{focusPool.label}</span>
+          </div>
+        ) : (
+          <div className="venues">
+            {VENUES.map((v) => (
+              <button key={v.id} className={`vtab ${venue === v.id ? 'on' : ''}`} onClick={() => setVenue(v.id)}>
+                {v.label}
+              </button>
+            ))}
+          </div>
+        )}
         <input className="addr" placeholder="your address 0x…" value={addr}
           onChange={(e) => setAddr(e.target.value.trim())} spellCheck={false} />
         {account

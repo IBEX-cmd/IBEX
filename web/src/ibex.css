@@ -224,3 +224,25 @@ button.act.newpos { margin-left: 12px; }
 .teaser { display: grid; gap: 9px; margin: 2px 0 14px; }
 .teaser .profile { cursor: default; }
 .teaser .profile:hover { border-color: var(--ib-line, #1e2b25); }
+
+/* pool board (#/pools) — the entry screen behind Launch App */
+.poolboard {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px; margin: 18px 0 10px;
+}
+.poolcard {
+  display: grid; gap: 10px; text-align: left; cursor: pointer;
+  padding: 14px 16px; border-radius: 10px;
+  background: var(--ib-panel, #111714);
+  border: 1px solid var(--ib-line, #1e2b25);
+  color: var(--ib-text, #dfe7e2); font: inherit;
+}
+.poolcard:hover { border-color: var(--ib-green, #3ddc84); }
+.pcname { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.pcstats { display: flex; gap: 14px; flex-wrap: wrap; color: var(--ib-dim, #8b9a92); font-size: 13px; }
+.pcstats em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; }
+.pcfoot { font-size: 12px; }
+.boardnote { max-width: 560px; font-size: 13px; line-height: 1.5; }
+.boardlinks { display: flex; gap: 16px; font-size: 13px; }
+.boardlinks a { color: var(--ib-dim, #8b9a92); text-decoration: none; }
+.boardlinks a:hover { color: var(--ib-green, #3ddc84); }
