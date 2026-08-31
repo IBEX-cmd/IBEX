@@ -226,23 +226,46 @@ button.act.newpos { margin-left: 12px; }
 .teaser .profile:hover { border-color: var(--ib-line, #1e2b25); }
 
 /* pool board (#/pools) — the entry screen behind Launch App */
+.boardnav { gap: 18px; }
+.bbrand { display: flex; align-items: center; gap: 9px; background: none; border: none; cursor: pointer; padding: 0; }
+.bmark { display: inline-block; background: var(--ib-text, #dfe7e2); mask-size: contain; -webkit-mask-size: contain; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; mask-position: center; -webkit-mask-position: center; }
+.bhead { width: 30px; height: 30px; }
+.bword { width: 74px; height: 20px; background: var(--ib-green, #3ddc84); }
+.bbrand:hover .bmark { background: var(--ib-green, #3ddc84); }
+.vmark { display: inline-flex; align-items: center; gap: 7px; }
+.vmark img { border-radius: 4px; display: block; }
+.boardlinks { display: flex; gap: 16px; font-size: 13px; margin-left: auto; }
+.boardlinks a { color: var(--ib-dim, #8b9a92); text-decoration: none; }
+.boardlinks a:hover { color: var(--ib-green, #3ddc84); }
+.boardhead { margin: 26px 0 4px; }
+.boardhead h1 { font-size: 26px; font-weight: 640; margin: 0 0 8px; }
+.boardhead p { max-width: 560px; font-size: 14px; line-height: 1.55; margin: 0; }
 .poolboard {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px; margin: 18px 0 10px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px; margin: 22px 0 40px;
 }
 .poolcard {
-  display: grid; gap: 10px; text-align: left; cursor: pointer;
-  padding: 14px 16px; border-radius: 10px;
+  position: relative;
+  display: grid; gap: 12px; align-content: start; text-align: left; cursor: pointer;
+  padding: 16px 18px 14px; border-radius: 12px;
   background: var(--ib-panel, #111714);
   border: 1px solid var(--ib-line, #1e2b25);
   color: var(--ib-text, #dfe7e2); font: inherit;
+  transition: border-color 120ms ease, transform 120ms ease;
 }
-.poolcard:hover { border-color: var(--ib-green, #3ddc84); }
-.pcname { display: flex; align-items: center; gap: 8px; font-size: 15px; }
-.pcstats { display: flex; gap: 14px; flex-wrap: wrap; color: var(--ib-dim, #8b9a92); font-size: 13px; }
-.pcstats em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; }
-.pcfoot { font-size: 12px; }
-.boardnote { max-width: 560px; font-size: 13px; line-height: 1.5; }
-.boardlinks { display: flex; gap: 16px; font-size: 13px; }
-.boardlinks a { color: var(--ib-dim, #8b9a92); text-decoration: none; }
-.boardlinks a:hover { color: var(--ib-green, #3ddc84); }
+.poolcard:hover { border-color: var(--ib-green, #3ddc84); transform: translateY(-1px); }
+.pcname { font-size: 14px; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 64px; }
+.pcname .chip-ish { position: absolute; top: 14px; right: 14px; }
+.pccap { display: flex; align-items: baseline; gap: 8px; }
+.pcnum { font-size: 26px; font-weight: 650; color: var(--ib-green, #3ddc84); font-variant-numeric: tabular-nums; }
+.pclbl { font-size: 12px; color: var(--ib-dim, #8b9a92); letter-spacing: 0.04em; }
+.pccap.thin .pcnum { color: var(--ib-dim, #8b9a92); }
+.pcstats { display: flex; gap: 16px; color: var(--ib-dim, #8b9a92); font-size: 13px; }
+.pcstats em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pcfoot { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; border-top: 1px solid var(--ib-line, #1e2b25); padding-top: 10px; }
+.pcgo { color: var(--ib-green, #3ddc84); white-space: nowrap; }
+@media (max-width: 640px) {
+  .boardnav { flex-wrap: wrap; }
+  .boardlinks { margin-left: 0; width: 100%; }
+  .poolboard { grid-template-columns: 1fr; }
+}

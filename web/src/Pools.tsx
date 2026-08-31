@@ -1,20 +1,29 @@
 import { useEffect, useState } from 'react'
 import './ibex.css'
+import head from './assets/ibex-head.png'
+import wordmark from './assets/ibex-wordmark.png'
+import upMark from './assets/up-mark.svg'
+import uniMark from './assets/uniswap-mark.png'
 import { VAULT_POOLS, fetchBandRecs, type BandRecs, type Venue } from './vaultdata'
 
-/** Pool board v0 — the entry screen behind Launch App (IA decision
- *  2026-08-31: landing → pools → per-pool dashboard). Structural version:
- *  the visual design pass will restyle it; the content decision is already
- *  settled — capacity is the headline ("a pool is good up to a size"),
- *  band shape and in-range time support it, and no %/day is shown. */
-const VENUES: { id: Venue; label: string }[] = [
-  { id: 'up', label: 'up.' },
-  { id: 'uni', label: 'Uniswap V3' },
+/** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
+ *  landing → pools → per-pool dashboard). The content decision is settled:
+ *  capacity is the headline ("a pool is good up to a size"), band shape and
+ *  in-range time support it, and no %/day is shown. A thin book is said
+ *  plainly rather than styled away. */
+const VENUES: { id: Venue; label: string; mark: string }[] = [
+  { id: 'up', label: 'up.', mark: upMark },
+  { id: 'uni', label: 'Uniswap V3', mark: uniMark },
 ]
 
 /** Set when the accounts go live; each link hides until its URL is real. */
 const X_URL: string | null = 'https://x.com/IBEX_Robinhood'
 const TG_URL: string | null = null
+
+/** Below this, a deposit of ordinary size IS the book. Said out loud. */
+const THIN_USD = 1000
+
+const maskOf = (url: string) => ({ WebkitMaskImage: `url(${url})`, maskImage: `url(${url})` })
 
 const fmtUsd = (v: number | undefined) =>
   v == null ? '—'
@@ -32,11 +41,15 @@ export default function Pools({ onOpen, onHome }: {
 
   return (
     <div className="ibex">
-      <nav className="anav">
-        <button className="homelink" onClick={onHome}>← IBEX</button>
+      <nav className="anav boardnav">
+        <button className="bbrand" onClick={onHome} aria-label="IBEX — home">
+          <span className="bmark bhead" style={maskOf(head)} />
+          <span className="bmark bword" style={maskOf(wordmark)} />
+        </button>
         <div className="venues">
           {VENUES.map((v) => (
-            <button key={v.id} className={`vtab ${venue === v.id ? 'on' : ''}`} onClick={() => setVenue(v.id)}>
+            <button key={v.id} className={`vtab vmark ${venue === v.id ? 'on' : ''}`} onClick={() => setVenue(v.id)}>
+              <img src={v.mark} alt="" width={18} height={18} />
               {v.label}
             </button>
           ))}
@@ -50,33 +63,43 @@ export default function Pools({ onOpen, onHome }: {
         </div>
       </nav>
 
+      <header className="boardhead">
+        <h1>Pick a pool</h1>
+        <p className="dim">
+          Capacity is how much a pool can absorb before your deposit becomes
+          the book — it matters more than any yield figure. Band shapes come
+          from recorded pool behaviour, not promises.
+        </p>
+      </header>
+
       <div className="poolboard">
         {pools.map((vp) => {
           const pr = recs?.pools[vp.pool]?.profiles
           const bal = pr?.balanced ?? pr?.conservative ?? pr?.aggressive
+          const thin = bal?.capacity_usd != null && bal.capacity_usd < THIN_USD
           return (
             <button key={vp.poolId} className="poolcard" onClick={() => onOpen(vp.poolId)}>
               <div className="pcname">
                 <strong>{vp.label}</strong>
                 {vp.gauged && <span className="chip-ish">GAUGED</span>}
               </div>
+              <div className={`pccap ${thin ? 'thin' : ''}`}>
+                <span className="pcnum">{fmtUsd(bal?.capacity_usd)}</span>
+                <span className="pclbl">capacity</span>
+              </div>
               <div className="pcstats">
-                <span><em>{fmtUsd(bal?.capacity_usd)}</em> capacity</span>
                 <span><em>{bal ? `${Math.round(bal.in_range_pct)}%` : '—'}</em> in range</span>
                 <span><em>{bal ? `${(bal.width_bps / 100).toFixed(bal.width_bps >= 1000 ? 0 : 1)}%` : '—'}</em> band</span>
               </div>
               <div className="pcfoot dim">
-                {vp.gauged ? 'swap fees + UP emissions' : 'swap fees only'} · open →
+                {thin ? 'thin book — a small deposit is most of it' :
+                  vp.gauged ? 'swap fees + UP emissions' : 'swap fees only'}
+                <span className="pcgo">open →</span>
               </div>
             </button>
           )
         })}
       </div>
-      <p className="dim boardnote">
-        Capacity is how much a pool can absorb before your deposit becomes the
-        book — the number that matters more than any yield figure. Band shapes
-        from recorded pool behaviour.
-      </p>
     </div>
   )
 }
