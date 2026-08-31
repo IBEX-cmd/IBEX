@@ -10,3 +10,14 @@ libs = ["lib"]
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
 bytecode_hash = "none"
 cbor_metadata = false
+
+# Pin the fork. Without this every run forks at `latest`, so Foundry's RPC
+# cache is never reused and each run refetches the world one archive call at a
+# time — which is how a day of audit runs hit the provider's rate limit. Pinned,
+# the second run onward is served from ~/.foundry/cache/rpc/4663.
+#
+# The fork suites read live state (UpgradeRehearsal takes the tokenId from
+# userPositions, StakeGasTrap from poolIds/approvedPools), so this block has to
+# be at or after the state under test — #110679 exists here, verified. Bump it
+# deliberately when testing something newer; that is a decision, not a default.
+fork_block_number = 50433334
