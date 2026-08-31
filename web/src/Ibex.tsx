@@ -866,8 +866,13 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
                     <div className="posrow">
                       <span className="pid">#{String(p.tokenId)}</span>
                       <span className="flags">
-                        {p.autoSnuggle ? <span className="chip on">auto</span> : <span className="chip">manual</span>}
-                        {p.autoCompound && <span className="chip on">compound</span>}
+                        {/* Spell both out. Side by side, "auto" and "compound"
+                            read as the single phrase "auto compound" — they are
+                            two independent settings, and the owner of the first
+                            live position misread them exactly that way. These
+                            match the checkbox labels that set them. */}
+                        {p.autoSnuggle ? <span className="chip on">auto-rebalance</span> : <span className="chip">manual</span>}
+                        {p.autoCompound && <span className="chip on">auto-compound</span>}
                       </span>
                       <span className="dim">{p.rebalances} rebalance{p.rebalances === 1 ? '' : 's'} · opened {ago(p.depositedAt)}</span>
                     </div>
