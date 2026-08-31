@@ -36,11 +36,19 @@ contract SnuggleVaultUpgradeable is
     // CONSTANTS
     // ═══════════════════════════════════════════════════════════════════════════
 
-    uint256 public constant MAX_PROTOCOL_FEE_BPS = 5000;  // 50% max (performance fee on earnings)
+    uint256 internal constant MAX_PROTOCOL_FEE_BPS = 5000;  // 50% max (performance fee on earnings)
     uint256 internal constant BPS_DENOMINATOR = 10000;
     uint32 internal constant DEFAULT_TWAP_INTERVAL = 5 minutes; // production value across live Base/Arbitrum deployments (was 30m code default; MIN_TWAP_INTERVAL is the 5m floor)
     uint256 internal constant DEFAULT_SLIPPAGE_BPS = 50; // 0.5%
-    uint256 public constant MIN_POSITION_HOLD_TIME = 1 minutes;
+    // Config guard bounds (review 2026-08-31 #2/#3): the satellite is currently an EOA, so these
+    // live on the vault. Value classes they make unreachable: fee > 100% underflows the earnings
+    // split (bricks withdraw); slippage >= 100% underflows the mint minimums (bricks deposits);
+    // a tiny TWAP collapses it to manipulable spot; a huge TWAP reverts observe() with OLD until
+    // re-set; referral > fee silently redirects the entire performance fee to referrers.
+    uint256 internal constant MAX_SLIPPAGE_BPS = 1000;   // 10%
+    uint32 internal constant MIN_TWAP_INTERVAL = 5 minutes; // = production floor (see line above)
+    uint32 internal constant MAX_TWAP_INTERVAL = 1 hours;
+    uint256 internal constant MIN_POSITION_HOLD_TIME = 1 minutes;
     // MIN_OOR_TRACKING_INTERVAL moved to SnuggleRebalanceLib (used only by keeperAction, now lib-side)
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -282,6 +290,7 @@ contract SnuggleVaultUpgradeable is
     error StakingManagerNotSet();
     error NotAdminSatellite();
     error UseClaimStakingRewards();
+    error ConfigOutOfBounds();
 
     modifier onlyAdminSatellite() {
         if (msg.sender != adminSatellite) revert NotAdminSatellite();
@@ -894,6 +903,7 @@ contract SnuggleVaultUpgradeable is
     /// @notice Update performance fee (applied to earnings: trading fees + staking rewards)
     /// @param newFeeBps New fee in basis points (e.g. 1500 = 15%)
     function setPerformanceFee(uint256 newFeeBps) external onlyAdminSatellite {
+        if (newFeeBps > MAX_PROTOCOL_FEE_BPS) revert ConfigOutOfBounds();
         emit PerformanceFeeUpdated(performanceFeeBps, newFeeBps);
         performanceFeeBps = newFeeBps;
     }
@@ -952,14 +962,19 @@ contract SnuggleVaultUpgradeable is
             emit RangeWidthBoundsUpdated(rangeMin, rangeMax);
         }
         if (newReferralFeeBps != type(uint256).max) {
+            if (newReferralFeeBps > MAX_PROTOCOL_FEE_BPS) revert ConfigOutOfBounds();
             emit ReferralFeeUpdated(referralFeeBps, newReferralFeeBps);
             referralFeeBps = newReferralFeeBps;
         }
         if (newTwapInterval > 0) {
+            if (newTwapInterval < MIN_TWAP_INTERVAL || newTwapInterval > MAX_TWAP_INTERVAL) {
+                revert ConfigOutOfBounds();
+            }
             emit TWAPIntervalUpdated(twapInterval, newTwapInterval);
             twapInterval = newTwapInterval;
         }
         if (newSlippageBps != type(uint256).max && newSlippageBps > 0) {
+            if (newSlippageBps > MAX_SLIPPAGE_BPS) revert ConfigOutOfBounds();
             emit SlippageUpdated(slippageBps, newSlippageBps);
             slippageBps = newSlippageBps;
         }
