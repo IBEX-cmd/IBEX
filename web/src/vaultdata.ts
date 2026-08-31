@@ -76,6 +76,7 @@ const MSFT = '0xe93237C50D904957Cf27E7B1133b510C669c2e74' as const
 const SPY = '0x117cc2133c37B721F49dE2A7a74833232B3B4C0C' as const
 const TSLA = '0x322F0929c4625eD5bAd873c95208D54E1c003b2d' as const
 const GOOGL = '0x2e0847E8910a9732eB3fb1bb4b70a580ADAD4FE3' as const
+const CBBTC = '0xCEC185eB182c47d1bA1EFc84e6959e18cd620Be4' as const
 // Uni-lane memes (user-picked 2026-08-31; young pools, no telemetry yet)
 const IF = '0x232CDFc415D10b673845D83Dc02ba2eaBe7e30d1' as const
 const JUGGERNAUT = '0xD7321801CAae694090694Ff55A9323139F043B88' as const
@@ -246,6 +247,16 @@ export const VAULT_POOLS: VaultPool[] = [
     pool: '0x34D0dC122CF9A8Eb296fC5e0D3A233625D7d19b7',
     token0: { symbol: 'GOOGL', decimals: 18, addr: GOOGL }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: false,
+  },
+  // The BTC card (user call 2026-08-31: small book today, bet is it grows —
+  // the deep cbBTC/USDG liquidity is on Uniswap V4, which needs its own
+  // adapter before the vault can touch it)
+  {
+    poolId: '0xda89bf09963ac4ae18e28527bfcba1011d5b47f873b418272cc8149ac515810d',
+    label: 'WETH / cbBTC · 0.3%', venue: 'uni',
+    pool: '0xD30e44aaE604B42a63f6F9A8109FD0408F35b9fb',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'cbBTC', decimals: 8, addr: CBBTC },
+    tickSpacing: 60, gauged: false,
   },
   // Memes (user-picked; freshly added to the recorder, so capacity/band data
   // arrives over the coming days — cards show em dashes until then)
