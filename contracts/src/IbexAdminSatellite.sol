@@ -24,32 +24,42 @@ interface IVaultAdmin {
     function emergencyRevokeApproval(address token, address spender) external;
     function emergencyRevokeNFTApproval(address nftManager, address operator) external;
     function rescueERC721(address nftContract, uint256 tokenId, address to) external;
+    function setAdminSatellite(address s) external;
+    function transferOwnership(address newOwner) external;
+    function acceptOwnership() external;
+    function pause() external;
+    function unpause() external;
     function approvedPools(bytes32 poolId) external view returns (
         address pool, address token0, address token1, uint24 fee,
         int24 tickSpacing, bool active,
         IPositionAdapter positionAdapter, IRewardAdapter rewardAdapter);
 }
 
-/// @title IbexAdminSatellite — validation layer for the vault's admin plane
-/// @notice Satellite v1 was the owner EOA, which made every "bounds validated
-///         by the satellite" comment in the vault vacuous — most dangerously
-///         on addPoolDirect, which grants unlimited ERC20 approvals plus NFT
-///         operator rights to whatever adapter it is handed. This contract is
-///         that missing validation: every admin call is owner-gated and
-///         checked for internal consistency BEFORE it reaches the vault, so a
-///         fat-fingered pool registration can no longer hand approvals to the
-///         wrong address. All calls remain instant — the timelock (planned
-///         1 hour) and the vault-ownership migration that makes it meaningful
-///         are deliberately deferred to the public-launch build; against a
-///         compromised owner key this layer is no defence, because
-///         vault.setAdminSatellite is onlyOwner and instant.
-/// @dev The escape hatch if this contract is ever too strict: the owner
-///      repoints vault.setAdminSatellite elsewhere. Hence no generic
-///      execute() passthrough — it would silently defeat every check here.
+/// @title IbexAdminSatellite v3 — validated, timelocked admin plane
+/// @notice v1 was the owner EOA (every vault-side "validated by the satellite"
+///         comment was vacuous), v2 added the validation layer, v3 adds the
+///         teeth: the vault's OWNERSHIP moves into this contract, and the
+///         calls that can redirect funds or grant approvals — addPool,
+///         updatePoolRewardAdapter, setTreasury, setStakingManager, plus the
+///         master levers setAdminSatellite and transferOwnership — must be
+///         queued and can execute only DELAY later, in public view of anyone
+///         watching the Queued events. Kill switches (removePool, pause,
+///         revokes) and the vault-bounded setters stay instant. Without the
+///         ownership migration a timelock is decorative: vault.setAdminSatellite
+///         is onlyOwner, so a bare owner EOA could simply repoint the satellite.
+/// @dev What this does NOT cover, stated honestly: the PROXY_ADMIN key can
+///      still upgrade the vault implementation instantly — that key is the
+///      remaining fast path and moves behind its own lock at public launch.
+///      Recovery if this contract ever bricks: PROXY_ADMIN upgrades the
+///      implementation to regain control of storage.
 contract IbexAdminSatellite {
     IVaultAdmin public immutable vault;
     address public owner;
     address public pendingOwner;
+
+    uint256 public constant DELAY = 1 hours;
+    /// queue id (keccak of target+calldata) -> earliest execution time
+    mapping(bytes32 => uint256) public eta;
 
     error NotOwner();
     error ZeroAddress();
@@ -60,7 +70,14 @@ contract IbexAdminSatellite {
     error AdapterManagerMismatch();
     error FeeTooHigh();
     error ZeroValue();
+    error NotQueueable();
+    error AlreadyQueued();
+    error NotQueued();
+    error TooEarly();
 
+    event Queued(bytes32 indexed id, address indexed target, bytes data, uint256 eta);
+    event Cancelled(bytes32 indexed id);
+    event Executed(bytes32 indexed id, address indexed target);
     event OwnerTransferStarted(address indexed pendingOwner);
     event OwnerUpdated(address indexed owner);
 
@@ -75,26 +92,101 @@ contract IbexAdminSatellite {
         owner = msg.sender;
     }
 
-    // ---------- the call that grants approvals: fully validated ----------
+    // ---------- the timelock ----------
 
-    /// @notice Register a pool. Every relationship the vault will rely on is
-    ///         proven against the adapter itself before the vault grants it
-    ///         unlimited token approvals and NFT operator rights: the adapter
-    ///         must derive exactly this pool from (token0, token1, fee), agree
-    ///         on its tickSpacing, and name exactly this NFT manager. A gauged
-    ///         pool's reward adapter must accept the pool (gauge exists and is
-    ///         alive). The phantom FeeTransferHelper registration still passes:
-    ///         its stubs return the reference pool/manager/spacing it was
-    ///         deployed with, so consistent arguments validate.
-    function addPool(
+    /// @notice Queue a privileged call for execution DELAY from now. For the
+    ///         vault, only the six dangerous selectors are queueable — every
+    ///         instant operation has its own function below, so the queue can
+    ///         never be used to sidestep their validation, and selectors with
+    ///         neither path (renounceOwnership) are unreachable by design.
+    ///         Other targets (reward adapter, StakingManager, ReferralTracker
+    ///         — anything gated on vault.owner()) queue freely: after the
+    ///         ownership migration this contract IS the vault owner, so those
+    ///         contracts' admin knobs are reachable only through here.
+    function queue(address target, bytes calldata data) external onlyOwner returns (bytes32 id) {
+        if (target == address(0)) revert ZeroAddress();
+        if (target == address(vault)) _requireQueueableVaultSelector(bytes4(data));
+        id = keccak256(abi.encode(target, data));
+        if (eta[id] != 0) revert AlreadyQueued();
+        eta[id] = block.timestamp + DELAY;
+        emit Queued(id, target, data, eta[id]);
+    }
+
+    function cancel(address target, bytes calldata data) external onlyOwner {
+        bytes32 id = keccak256(abi.encode(target, data));
+        if (eta[id] == 0) revert NotQueued();
+        delete eta[id];
+        emit Cancelled(id);
+    }
+
+    /// @notice Execute a matured queued call. Validation runs HERE, at
+    ///         execution time — a registration that was consistent when queued
+    ///         but is stale now (gauge killed, adapter swapped) must fail now.
+    function execute(address target, bytes calldata data) external onlyOwner returns (bytes memory) {
+        bytes32 id = keccak256(abi.encode(target, data));
+        uint256 t = eta[id];
+        if (t == 0) revert NotQueued();
+        if (block.timestamp < t) revert TooEarly();
+        delete eta[id];
+        if (target == address(vault)) _validateVaultCall(data);
+        (bool ok, bytes memory ret) = target.call(data);
+        if (!ok) {
+            assembly { revert(add(ret, 32), mload(ret)) } // bubble the real reason
+        }
+        emit Executed(id, target);
+        return ret;
+    }
+
+    function _requireQueueableVaultSelector(bytes4 sel) internal pure {
+        if (sel != IVaultAdmin.addPoolDirect.selector
+            && sel != IVaultAdmin.updatePoolRewardAdapter.selector
+            && sel != IVaultAdmin.setTreasury.selector
+            && sel != IVaultAdmin.setStakingManager.selector
+            && sel != IVaultAdmin.setAdminSatellite.selector
+            && sel != IVaultAdmin.transferOwnership.selector) revert NotQueueable();
+    }
+
+    function _validateVaultCall(bytes calldata data) internal view {
+        bytes4 sel = bytes4(data);
+        if (sel == IVaultAdmin.addPoolDirect.selector) {
+            (bytes32 poolId, address pool, address token0, address token1,
+             uint24 fee, int24 tickSpacing, address positionAdapter,
+             address rewardAdapter, address nftManager) = abi.decode(
+                data[4:], (bytes32, address, address, address, uint24, int24,
+                           address, address, address));
+            _validateAddPool(poolId, pool, token0, token1, fee, tickSpacing,
+                positionAdapter, rewardAdapter, nftManager);
+        } else if (sel == IVaultAdmin.updatePoolRewardAdapter.selector) {
+            (bytes32 poolId, address newAdapter) = abi.decode(data[4:], (bytes32, address));
+            if (newAdapter != address(0)) {
+                if (newAdapter.code.length == 0) revert NotAContract();
+                (address pool,,,,,,,) = vault.approvedPools(poolId);
+                if (pool == address(0)) revert ZeroAddress();
+                IRewardAdapter(newAdapter).validatePool(pool);
+            }
+        } else if (sel == IVaultAdmin.setTreasury.selector
+                || sel == IVaultAdmin.setAdminSatellite.selector
+                || sel == IVaultAdmin.transferOwnership.selector) {
+            if (abi.decode(data[4:], (address)) == address(0)) revert ZeroAddress();
+        } else if (sel == IVaultAdmin.setStakingManager.selector) {
+            if (abi.decode(data[4:], (address)).code.length == 0) revert NotAContract();
+        }
+        // queue() already rejected every other vault selector
+    }
+
+    /// @dev Every relationship the vault will rely on is proven against the
+    ///      adapter itself before the vault grants it unlimited token
+    ///      approvals and NFT operator rights. The phantom FeeTransferHelper
+    ///      registration still passes: its stubs return the reference
+    ///      pool/manager/spacing it was deployed with.
+    function _validateAddPool(
         bytes32 poolId, address pool, address token0, address token1,
         uint24 fee, int24 tickSpacing, address positionAdapter,
         address rewardAdapter, address nftManager
-    ) external onlyOwner {
+    ) internal view {
         if (poolId == bytes32(0)) revert ZeroPoolId();
         if (pool == address(0) || token0 == address(0) || token1 == address(0)) revert ZeroAddress();
         if (positionAdapter.code.length == 0 || nftManager.code.length == 0) revert NotAContract();
-
         IPositionAdapter pa = IPositionAdapter(positionAdapter);
         if (pa.getPool(token0, token1, fee) != pool) revert AdapterPoolMismatch();
         if (pa.getTickSpacing(pool) != tickSpacing) revert AdapterTickSpacingMismatch();
@@ -103,25 +195,9 @@ contract IbexAdminSatellite {
             if (rewardAdapter.code.length == 0) revert NotAContract();
             IRewardAdapter(rewardAdapter).validatePool(pool); // reverts if no live gauge
         }
-        vault.addPoolDirect(poolId, pool, token0, token1, fee, tickSpacing,
-            positionAdapter, rewardAdapter, nftManager);
     }
 
-    /// @notice Swap a pool's reward adapter. Same gauge proof as addPool, run
-    ///         against the pool the vault already has on record. NB a position
-    ///         staked through the OLD adapter must be unstaked before the swap
-    ///         — the new adapter cannot operate the old adapter's gauge stake.
-    function updatePoolRewardAdapter(bytes32 poolId, address newRewardAdapter) external onlyOwner {
-        if (newRewardAdapter != address(0)) {
-            if (newRewardAdapter.code.length == 0) revert NotAContract();
-            (address pool,,,,,,,) = vault.approvedPools(poolId);
-            if (pool == address(0)) revert ZeroAddress();
-            IRewardAdapter(newRewardAdapter).validatePool(pool);
-        }
-        vault.updatePoolRewardAdapter(poolId, newRewardAdapter);
-    }
-
-    // ---------- bounded setters (vault re-checks; both layers must agree) ----------
+    // ---------- instant: bounded setters (vault re-checks; both layers must agree) ----------
 
     function setPerformanceFee(uint256 newFeeBps) external onlyOwner {
         if (newFeeBps > 5000) revert FeeTooHigh(); // = vault MAX_PROTOCOL_FEE_BPS
@@ -138,25 +214,25 @@ contract IbexAdminSatellite {
         vault.setMaxTotalPositions(newMax);
     }
 
-    function setTreasury(address newTreasury) external onlyOwner {
-        if (newTreasury == address(0)) revert ZeroAddress();
-        vault.setTreasury(newTreasury);
-    }
-
-    function setStakingManager(address newManager) external onlyOwner {
-        if (newManager.code.length == 0) revert NotAContract();
-        vault.setStakingManager(newManager);
-    }
-
+    /// @dev Instant deliberately: a keeper cannot misplace funds (the vault
+    ///      re-checks every gate), and keeper rotation is routine ops.
     function setKeeper(address keeper, bool authorized) external onlyOwner {
         if (keeper == address(0)) revert ZeroAddress();
         vault.setKeeper(keeper, authorized);
     }
 
-    // ---------- instant passthroughs (kill switches and benign ops) ----------
+    // ---------- instant: kill switches and benign ops ----------
 
     function removePool(bytes32 poolId) external onlyOwner {
         vault.removePool(poolId);
+    }
+
+    function pause() external onlyOwner {
+        vault.pause();
+    }
+
+    function unpause() external onlyOwner {
+        vault.unpause();
     }
 
     function setFeeExempt(address user, bool exempt) external onlyOwner {
@@ -179,6 +255,13 @@ contract IbexAdminSatellite {
     function rescueERC721(address nftContract, uint256 tokenId, address to) external onlyOwner {
         if (to == address(0)) revert ZeroAddress();
         vault.rescueERC721(nftContract, tokenId, to);
+    }
+
+    /// @notice Completes the ownership migration (Ownable2Step): the outgoing
+    ///         owner calls vault.transferOwnership(satellite), then the
+    ///         satellite owner calls this. Accepting is safe, so it is instant.
+    function acceptVaultOwnership() external onlyOwner {
+        vault.acceptOwnership();
     }
 
     // ---------- ops ----------

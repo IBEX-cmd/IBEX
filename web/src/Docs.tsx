@@ -445,7 +445,7 @@ export default function Docs({ onHome }: { onHome: () => void }) {
             <tr><th>ETH price</th><th>WETH held</th><th>USDG held</th><th>mix</th></tr>
           </thead>
           <tbody>
-            <tr><td className="num">2,498</td><td className="num">0.0027</td><td className="num">53.56</td><td className="num">9 / 91</td></tr>
+            <tr><td className="num">2,498</td><td className="num">0.0027</td><td className="num">53.56</td><td className="num">11 / 89</td></tr>
             <tr><td className="num">2,413</td><td className="num">0.0197</td><td className="num">11.84</td><td className="num">80 / 20</td></tr>
           </tbody>
         </table>
