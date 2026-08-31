@@ -685,7 +685,10 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
   const [addr, setAddr] = useState(params.get('a') || localStorage.getItem('ibex.addr') || '')
   const [positions, setPositions] = useState<VaultPosition[]>([])
   const [tank, setTank] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
-  const [balances, setBalances] = useState<Balances | null>(null)
+  // F8: wallet balances for EVERY vault pool's tokens, keyed by lowercased
+  // address. The forms still receive a per-pool {eth, t0, t1} view (balFor),
+  // so this scales to curated pools without touching DepositForm/AddFunds.
+  const [walletBal, setWalletBal] = useState<{ eth: bigint; byToken: Record<string, bigint> } | null>(null)
   const [poolState, setPoolState] = useState<Record<string, PoolState>>({})
   const [recs, setRecs] = useState<BandRecs | null>(null)
   const [upPrice, setUpPrice] = useState<number | null>(null)
@@ -732,14 +735,19 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
         setPositions([]); setTank(null)
       }
       if (account) {
-        const vp = VAULT_POOLS[0]
-        const [eth, t0, t1] = await Promise.all([
+        // F8: one balanceOf per UNIQUE token across all pools, not pool #0's pair
+        const tokenAddrs = [...new Set(VAULT_POOLS.flatMap(
+          (vp) => [vp.token0.addr.toLowerCase(), vp.token1.addr.toLowerCase()]))]
+        const [eth, ...tok] = await Promise.all([
           client.getBalance({ address: account }),
-          client.readContract({ address: vp.token0.addr, abi: ERC20_ABI, functionName: 'balanceOf', args: [account] }) as Promise<bigint>,
-          client.readContract({ address: vp.token1.addr, abi: ERC20_ABI, functionName: 'balanceOf', args: [account] }) as Promise<bigint>,
+          ...tokenAddrs.map((a) => client.readContract({
+            address: a as `0x${string}`, abi: ERC20_ABI, functionName: 'balanceOf', args: [account],
+          }) as Promise<bigint>),
         ])
-        if (fresh()) setBalances({ eth, t0, t1 })
-      } else if (fresh()) setBalances(null)
+        const byToken: Record<string, bigint> = {}
+        tokenAddrs.forEach((a, i) => { byToken[a] = tok[i] })
+        if (fresh()) setWalletBal({ eth, byToken })
+      } else if (fresh()) setWalletBal(null)
       if (fresh()) setStatus('')
     } catch (e) {
       if (fresh()) setStatus(errText(e))
@@ -765,6 +773,13 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
   }
 
   const doConnect = () => run('connecting', () => connect())
+
+  /** The per-pool balances view the forms were written against. */
+  const balFor = useCallback((vp: VaultPool): Balances | null => walletBal && ({
+    eth: walletBal.eth,
+    t0: walletBal.byToken[vp.token0.addr.toLowerCase()] ?? 0n,
+    t1: walletBal.byToken[vp.token1.addr.toLowerCase()] ?? 0n,
+  }), [walletBal])
 
   const byPool = useMemo(() => {
     const m: Record<string, VaultPosition[]> = {}
@@ -836,7 +851,7 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
               </header>
 
               {isOwner && openForm === vp.poolId && account && (
-                <DepositForm vp={vp} account={account} balances={balances}
+                <DepositForm vp={vp} account={account} balances={balFor(vp)}
                   recs={recs?.pools[vp.pool] ?? null} recAge={recAge}
                   expert={expert} onExpert={setExpert}
                   run={run} busy={busy} onDone={() => setOpenForm(null)} />
@@ -934,7 +949,7 @@ export default function Ibex({ onHome }: { onHome: () => void }) {
                       <ParamsEditor p={p} run={run} busy={busy} onDone={() => setEditing(null)} />
                     )}
                     {isOwner && adding === p.tokenId && account && (
-                      <AddFunds p={p} vp={vp} sqrtP={st?.sqrtP} account={account} balances={balances}
+                      <AddFunds p={p} vp={vp} sqrtP={st?.sqrtP} account={account} balances={balFor(vp)}
                         run={run} busy={busy} onDone={() => setAdding(null)} />
                     )}
                   </article>
