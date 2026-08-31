@@ -30,49 +30,70 @@ const SECTIONS = [
 
 const INK = '#14181a', DIM = '#6b7570', LINE = '#d7ddd9'
 const GREEN = '#1f7a4c', GREENFILL = '#e6f1ea', GREY = '#c9d0cc'
+// the second token needs a colour of its own: against a single green, an empty
+// bar reads as "you hold nothing" rather than "you hold all of the other one"
+const SLATE = '#8fa0a8'
 
 /** What a band is, and what you are holding at each price. Everything else on
  *  this page depends on the reader getting this one picture. */
 function FigBand() {
-  // composition columns: [below, inside, above] as fraction token0
+  // [x, fraction held as WETH, state]. Each column is a FULL bar split between
+  // two tokens — one colour and an absence would read as "empty", which is the
+  // opposite of what holding 100% of the other token means.
   const cols: [number, number, string][] = [[120, 1, 'below the band'],
                                             [360, 0.45, 'inside the band'],
                                             [600, 0, 'above the band']]
+  const H = 70, TOP = 34
   return (
     <figure className="fig">
-      <svg viewBox="0 0 720 260" role="img"
-           aria-label="A price band: below it you hold only the first token, inside it a mix, above it only the second.">
-        {/* composition bars */}
+      <svg viewBox="0 0 720 272" role="img"
+           aria-label="A price band: below it you hold only WETH, inside it both tokens, above it only USDG. Only inside the band do you earn fees.">
+        {/* legend */}
+        <rect x={0} y={0} width={9} height={9} rx={2} fill={GREEN} opacity={0.85} />
+        <text x={14} y={9} fontSize="11.5" fill={DIM}>WETH</text>
+        <rect x={64} y={0} width={9} height={9} rx={2} fill={SLATE} />
+        <text x={78} y={9} fontSize="11.5" fill={DIM}>USDG</text>
+
+        {/* what you hold at each price */}
         {cols.map(([x, f]) => (
           <g key={x}>
-            <rect x={x - 26} y={20} width={52} height={70} rx={4} fill="#eceeed" />
-            <rect x={x - 26} y={20 + 70 * (1 - f)} width={52} height={70 * f} rx={4} fill={GREEN} opacity={0.85} />
-            {f > 0 && f < 1 && <line x1={x - 26} y1={20 + 70 * (1 - f)} x2={x + 26} y2={20 + 70 * (1 - f)} stroke="#fff" strokeWidth={1} />}
+            <rect x={x - 26} y={TOP} width={52} height={H} rx={4} fill={SLATE} />
+            {f > 0 && (
+              <path d={`M${x - 26} ${TOP + H * (1 - f)} h52 v${H * f - 4} a4 4 0 0 1 -4 4 h-44 a4 4 0 0 1 -4 -4 z`}
+                    fill={GREEN} opacity={0.85} />
+            )}
+            {f > 0 && f < 1 && (
+              <line x1={x - 26} y1={TOP + H * (1 - f)} x2={x + 26} y2={TOP + H * (1 - f)}
+                    stroke="#fff" strokeWidth={1.5} />
+            )}
           </g>
         ))}
-        <text x={120} y={106} fontSize="11.5" fill={GREEN} textAnchor="middle">all WETH</text>
-        <text x={360} y={106} fontSize="11.5" fill={DIM} textAnchor="middle">both</text>
-        <text x={600} y={106} fontSize="11.5" fill={DIM} textAnchor="middle">all USDG</text>
+        <text x={120} y={120} fontSize="11.5" fill={DIM} textAnchor="middle">all WETH</text>
+        <text x={360} y={120} fontSize="11.5" fill={DIM} textAnchor="middle">both</text>
+        <text x={600} y={120} fontSize="11.5" fill={DIM} textAnchor="middle">all USDG</text>
 
-        {/* the band */}
-        <rect x={240} y={140} width={240} height={34} fill={GREENFILL} stroke={GREEN} strokeWidth={1} rx={3} />
-        <line x1={40} y1={157} x2={690} y2={157} stroke={LINE} strokeWidth={1} />
-        <path d="M690 157 l-7 -4 v8 z" fill={LINE} />
-        <text x={694} y={161} fontSize="11.5" fill={DIM}>price</text>
-        <text x={360} y={161} fontSize="12" fill={GREEN} textAnchor="middle" fontWeight="600">your liquidity</text>
-        <line x1={240} y1={132} x2={240} y2={182} stroke={GREEN} strokeWidth={1.5} />
-        <line x1={480} y1={132} x2={480} y2={182} stroke={GREEN} strokeWidth={1.5} />
-        <text x={240} y={196} fontSize="11.5" fill={DIM} textAnchor="middle">lower</text>
-        <text x={480} y={196} fontSize="11.5" fill={DIM} textAnchor="middle">upper</text>
+        {/* the band — labelled above it, so nothing sits on the price line */}
+        <text x={360} y={148} fontSize="12" fill={GREEN} textAnchor="middle" fontWeight="600">
+          your liquidity sits here
+        </text>
+        <rect x={240} y={158} width={240} height={30} fill={GREENFILL} stroke={GREEN} strokeWidth={1} rx={3} />
+        <line x1={40} y1={173} x2={690} y2={173} stroke={LINE} strokeWidth={1} />
+        <path d="M690 173 l-7 -4 v8 z" fill={LINE} />
+        <text x={696} y={177} fontSize="11.5" fill={DIM}>price</text>
+        <line x1={240} y1={152} x2={240} y2={194} stroke={GREEN} strokeWidth={1.5} />
+        <line x1={480} y1={152} x2={480} y2={194} stroke={GREEN} strokeWidth={1.5} />
+        <text x={240} y={208} fontSize="11.5" fill={DIM} textAnchor="middle">lower</text>
+        <text x={480} y={208} fontSize="11.5" fill={DIM} textAnchor="middle">upper</text>
 
-        {/* price markers */}
+        {/* markers last, so the dot is never buried under a label */}
         {cols.map(([x, , label]) => (
           <g key={label}>
-            <line x1={x} y1={100} x2={x} y2={140} stroke={GREY} strokeDasharray="3 3" />
-            <circle cx={x} cy={157} r={4.5} fill={x === 360 ? GREEN : INK} />
-            <text x={x} y={226} fontSize="12" fill={x === 360 ? INK : DIM} textAnchor="middle"
+            <line x1={x} y1={TOP + H + 8} x2={x} y2={158} stroke={GREY} strokeDasharray="3 3" />
+            <circle cx={x} cy={173} r={4.5} fill={x === 360 ? GREEN : INK}
+                    stroke="#fff" strokeWidth={1.5} />
+            <text x={x} y={238} fontSize="12" fill={x === 360 ? INK : DIM} textAnchor="middle"
                   fontWeight={x === 360 ? 600 : 400}>{label}</text>
-            <text x={x} y={244} fontSize="11" fill={DIM} textAnchor="middle">
+            <text x={x} y={256} fontSize="11" fill={x === 360 ? GREEN : DIM} textAnchor="middle">
               {x === 360 ? 'earning fees' : 'earning nothing'}
             </text>
           </g>
@@ -93,21 +114,27 @@ function FigBand() {
 function FigConcentration() {
   return (
     <figure className="fig">
-      <svg viewBox="0 0 720 190" role="img"
-           aria-label="The same capital spread across all prices is shallow everywhere; concentrated into a band it is deep where price actually trades.">
-        <text x={0} y={14} fontSize="12.5" fill={DIM}>the same money, spread across every price</text>
-        <rect x={0} y={26} width={690} height={12} fill={GREY} opacity={0.55} rx={2} />
-        <line x1={0} y1={48} x2={690} y2={48} stroke={LINE} />
-        <text x={345} y={64} fontSize="11.5" fill={DIM} textAnchor="middle">
+      {/* Both rectangles are 8,280 square units — 690x12 and 138x60. The figure
+          claims the capital is the same, so the areas have to be, or the picture
+          is arguing for something the words are not. The two halves share one
+          rhythm: 18px label-to-bar, bar resting on its own axis, 18px
+          axis-to-caption. */}
+      <svg viewBox="0 0 720 214" role="img"
+           aria-label="The same capital spread across all prices is shallow everywhere; concentrated into a band it is sixty times deeper where price actually trades.">
+        <text x={0} y={12} fontSize="12.5" fill={DIM}>the same money, spread across every price</text>
+        <rect x={0} y={30} width={690} height={12} fill={GREY} opacity={0.55} rx={2} />
+        <line x1={0} y1={42} x2={700} y2={42} stroke={LINE} />
+        <path d="M700 42 l-7 -4 v8 z" fill={LINE} />
+        <text x={345} y={60} fontSize="11.5" fill={DIM} textAnchor="middle">
           almost all of it sits at prices that never trade
         </text>
 
-        <text x={0} y={106} fontSize="12.5" fill={DIM}>the same money, concentrated into a band</text>
-        <rect x={276} y={112} width={138} height={54} fill={GREEN} opacity={0.85} rx={2} />
-        <line x1={0} y1={176} x2={690} y2={176} stroke={LINE} />
-        <path d="M690 176 l-7 -4 v8 z" fill={LINE} />
-        <text x={345} y={186} fontSize="11.5" fill={GREEN} textAnchor="middle" fontWeight="600">
-          deep where price actually is
+        <text x={0} y={100} fontSize="12.5" fill={DIM}>the same money, concentrated into a band</text>
+        <rect x={276} y={118} width={138} height={60} fill={GREEN} opacity={0.85} rx={2} />
+        <line x1={0} y1={178} x2={700} y2={178} stroke={LINE} />
+        <path d="M700 178 l-7 -4 v8 z" fill={LINE} />
+        <text x={345} y={196} fontSize="11.5" fill={GREEN} textAnchor="middle" fontWeight="600">
+          five times deeper, where price actually is
         </text>
       </svg>
       <figcaption className="figcap">
