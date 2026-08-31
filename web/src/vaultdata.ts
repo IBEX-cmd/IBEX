@@ -66,6 +66,16 @@ const UP = '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as const
 const PONS = '0x39dBED3a2bd333467115dE45665cC57F813C4571' as const
 const TENDIES = '0x45242320DBB855EeA8Fd36804C6487E10E97FCF9' as const
 const AI = '0x2E8c31162b855A2ffa90F6F8634643Ad6F111e18' as const
+// Uni-lane tokenized stocks + commodities (2026-08-31 listing)
+const NVDA = '0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC' as const
+const USO = '0xa30FA36Db767ad9eD3f7a60fC79526fB4d56D344' as const
+const SPCX = '0x4a0E65A3EcceC6dBe60AE065F2e7bb85Fae35eEa' as const
+const AAPL = '0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9' as const
+const MSFT = '0xe93237C50D904957Cf27E7B1133b510C669c2e74' as const
+// Uni-lane memes (user-picked 2026-08-31; young pools, no telemetry yet)
+const IF = '0x232CDFc415D10b673845D83Dc02ba2eaBe7e30d1' as const
+const JUGGERNAUT = '0xD7321801CAae694090694Ff55A9323139F043B88' as const
+const POOLS_T = '0x385b36Ff682Ab4C76E7c37A66b96aABC466471d5' as const
 
 /** Pools the vault has approved. poolId = keccak256 of the label used at
  *  addPoolDirect; the phantom fee-helper entry is deliberately excluded. */
@@ -159,12 +169,102 @@ export const VAULT_POOLS: VaultPool[] = [
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'AI', decimals: 18, addr: AI },
     tickSpacing: 200, gauged: true,
   },
+  // Uni lane carries the fee tier in the label: WETH/USDG lists at two tiers,
+  // and the tier is real information on every card.
   {
     poolId: '0x49d4d745c7d4cb9bcaf7fa25e543043e1a723ca874f7ce5cf6dd514decc02b1e',
-    label: 'WETH / USDG', venue: 'uni',
+    label: 'WETH / USDG · 0.01%', venue: 'uni',
     pool: '0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 1, gauged: false,
+  },
+  // Curated 2026-08-31 (uni telemetry is young — capacity-ranked, one tier
+  // per pair). poolId = keccak256("uni:<T0>/<T1>:f<fee>").
+  {
+    poolId: '0xb67e6ff9f7a475367516518ab0e1576ef6b119990d3abdebc7bb015450551085',
+    label: 'WETH / USDG · 0.05%', venue: 'uni',
+    pool: '0x69BfaF19C9f377BB306a89aEd9F6B07e2c1a8d9a',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 10, gauged: false,
+  },
+  {
+    poolId: '0x9030653ec7e84c47377ada3b8cdb8619382594b2ac76f73b25fc403750474f64',
+    label: 'USDG / NVDA · 0.05%', venue: 'uni',
+    pool: '0xd4EB21209C4D6093f80B5b84f5C45cc093EA14a3',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'NVDA', decimals: 18, addr: NVDA },
+    tickSpacing: 10, gauged: false,
+  },
+  {
+    poolId: '0x0f219e2f85df401a5ed5a84eb12bbb16e06656b2c1cf00f5fdd19cd9efbbd51f',
+    label: 'USDG / USO · 0.3%', venue: 'uni',
+    pool: '0x02175608F1b5E6b5ed221cCFdC7Be197D111D915',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'USO', decimals: 18, addr: USO },
+    tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: '0x68c428fbb45d77f745003101f9e505d50288eec246dede22b6fbc0878afc5bb3',
+    label: 'SPCX / USDG · 0.3%', venue: 'uni',
+    pool: '0xEb07d9587eFD1778dFb9c385Ec43EF6d5F9fE401',
+    token0: { symbol: 'SPCX', decimals: 18, addr: SPCX }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: '0x649685534ef3e7fdd7f458a75f4e7148246a5195b5272ea5910d3abf4e6fb426',
+    label: 'USDG / AAPL · 0.3%', venue: 'uni',
+    pool: '0x783C9bbB765047CFdD2b84b92b2Ca9F11D34b7Ed',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'AAPL', decimals: 18, addr: AAPL },
+    tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: '0x58fbed2960ab0ba84749ccca5d74cfad224ae213dc3f80e5a2c48ab4e9c0c1c2',
+    label: 'USDG / MSFT · 0.3%', venue: 'uni',
+    pool: '0xeb60bCD1D920ad6E102690CCFC6fB488899E1510',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'MSFT', decimals: 18, addr: MSFT },
+    tickSpacing: 60, gauged: false,
+  },
+  // Memes (user-picked; freshly added to the recorder, so capacity/band data
+  // arrives over the coming days — cards show em dashes until then)
+  {
+    poolId: '0xf974084e5e415d8642595760eb541d95d6def4e356ff7a7812af89a480e3be3a',
+    label: 'WETH / IF · 1%', venue: 'uni',
+    pool: '0x39a200271525E9641e799127BDAb299DAeF21953',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'IF', decimals: 18, addr: IF },
+    tickSpacing: 200, gauged: false,
+  },
+  {
+    poolId: '0x1ac174ea9ba3a8f6b713db69084a84b314ac93981db192282075c6033d130657',
+    label: 'WETH / AI · 1%', venue: 'uni',
+    pool: '0xC4A21f9d6485fc5893DD4a491B320a83DAf4Da1d',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'AI', decimals: 18, addr: AI },
+    tickSpacing: 200, gauged: false,
+  },
+  {
+    poolId: '0xfeb0ec1aba023518ff19ad0e66b7e25fa981954e2681a5b233134c0e6443e72e',
+    label: 'WETH / JUGGERNAUT · 1%', venue: 'uni',
+    pool: '0x588B0785F50063260003b7790C42f1eF74902746',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'JUGGERNAUT', decimals: 18, addr: JUGGERNAUT },
+    tickSpacing: 200, gauged: false,
+  },
+  {
+    poolId: '0xd34fd0c6999b66b245bf52b3e1c8762e4e8c207e8b97330e581573e047ac657b',
+    label: 'WETH / POOLS · 1%', venue: 'uni',
+    pool: '0x18C346687dE02eE8814364148F0825Eb7F674D44',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'POOLS', decimals: 18, addr: POOLS_T },
+    tickSpacing: 200, gauged: false,
+  },
+  {
+    poolId: '0xe1d3afd309bcacef10558527f03403b917194338ec22c96379306ea960580ac5',
+    label: 'WETH / PONS · 0.3%', venue: 'uni',
+    pool: '0xED50BdeeA8aDC232f159486192A4157281d722Ff',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'PONS', decimals: 18, addr: PONS },
+    tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: '0x98f692f175b22c089e549efaddcc38251e11a211bf9820ee194ef32c38521535',
+    label: 'CASHCAT / WETH · 1%', venue: 'uni',
+    pool: '0xA70Fc67C9f69Da90B63a0e4c05d229954574E313',
+    token0: { symbol: 'CASHCAT', decimals: 18, addr: CASHCAT }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
+    tickSpacing: 200, gauged: false,
   },
 ]
 
