@@ -72,6 +72,10 @@ const USO = '0xa30FA36Db767ad9eD3f7a60fC79526fB4d56D344' as const
 const SPCX = '0x4a0E65A3EcceC6dBe60AE065F2e7bb85Fae35eEa' as const
 const AAPL = '0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9' as const
 const MSFT = '0xe93237C50D904957Cf27E7B1133b510C669c2e74' as const
+// Uni-lane stock boutiques (small honest books; capacity says so on the card)
+const SPY = '0x117cc2133c37B721F49dE2A7a74833232B3B4C0C' as const
+const TSLA = '0x322F0929c4625eD5bAd873c95208D54E1c003b2d' as const
+const GOOGL = '0x2e0847E8910a9732eB3fb1bb4b70a580ADAD4FE3' as const
 // Uni-lane memes (user-picked 2026-08-31; young pools, no telemetry yet)
 const IF = '0x232CDFc415D10b673845D83Dc02ba2eaBe7e30d1' as const
 const JUGGERNAUT = '0xD7321801CAae694090694Ff55A9323139F043B88' as const
@@ -221,6 +225,27 @@ export const VAULT_POOLS: VaultPool[] = [
     pool: '0xeb60bCD1D920ad6E102690CCFC6fB488899E1510',
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'MSFT', decimals: 18, addr: MSFT },
     tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: '0xc2fde21a1ed60e44ac43da19d437e8d00387fd82632e2047b137e2001837d2ed',
+    label: 'SPY / USDG · 0.3%', venue: 'uni',
+    pool: '0xA43b424Bc609495AED4BCD88d654934b510B0aD9',
+    token0: { symbol: 'SPY', decimals: 18, addr: SPY }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: '0x71e435df951f16c1de34e41c85e108edafe7011e7144f35dfc13fcfb5a887871',
+    label: 'TSLA / USDG · 0.3%', venue: 'uni',
+    pool: '0xf4ACdAEEB7022862A763C9B1B885e11191c889E3',
+    token0: { symbol: 'TSLA', decimals: 18, addr: TSLA }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: '0x59a9cb264b32716e172d1a8ae8632490d10252fe8fd2c7170aa4b4b28dd4cfa6',
+    label: 'GOOGL / USDG · 0.05%', venue: 'uni',
+    pool: '0x34D0dC122CF9A8Eb296fC5e0D3A233625D7d19b7',
+    token0: { symbol: 'GOOGL', decimals: 18, addr: GOOGL }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 10, gauged: false,
   },
   // Memes (user-picked; freshly added to the recorder, so capacity/band data
   // arrives over the coming days — cards show em dashes until then)
