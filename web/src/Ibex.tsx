@@ -12,6 +12,11 @@ import {
 import { planZap } from './zap'
 import { connect, disconnect, errText, sendTx, useAccount } from './wallet'
 import './ibex.css'
+import wordmarkAsset from './assets/ibex-wordmark.png'
+
+const wordmarkMask = {
+  WebkitMaskImage: `url(${wordmarkAsset})`, maskImage: `url(${wordmarkAsset})`,
+}
 
 /** Slippage floor on the zap's swap leg. 1% is loose enough to survive a
  *  block of drift on these books and tight enough to stop a sandwich. */
@@ -807,7 +812,9 @@ export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
   return (
     <div className="ibex">
       <nav className="anav">
-        <button className="homelink" onClick={onHome}>← IBEX</button>
+        <button className="bbrand" onClick={onHome} aria-label="IBEX — home">
+          <span className="bmark bword" style={wordmarkMask} />
+        </button>
         <div className="venues">
           <button className="vtab" onClick={onBoard ?? onHome}>← all pools</button>
           {focusPool

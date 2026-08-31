@@ -42,7 +42,7 @@
   background: #2a1512; border: 1px solid #5a2a22; color: #f0b3ab; font-size: 13px;
 }
 .hint, .empty, .nopos {
-  color: var(--ib-dim, #8b9a92); font-size: 13.5px;
+  color: var(--ib-dim, #8b9a92); font-size: 14px;
 }
 .hint { margin: 20px 0 0; }
 .empty { padding: 26px 0; }
@@ -55,8 +55,8 @@
 .tank.empty { border-color: #5a4420; background: #1b1509; }
 .tankhead { display: flex; justify-content: space-between; align-items: baseline; }
 .lbl { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ib-dim, #8b9a92); }
-.ok { color: var(--ib-green, #3ddc84); font-size: 12.5px; }
-.bad { color: var(--ib-warn, #e0b341); font-size: 12.5px; }
+.ok { color: var(--ib-green, #3ddc84); font-size: 13px; }
+.bad { color: var(--ib-warn, #e0b341); font-size: 13px; }
 .warn { color: var(--ib-warn, #e0b341); }
 .tankbar {
   margin: 10px 0 8px; height: 5px; border-radius: 3px;
@@ -75,9 +75,9 @@
   display: flex; justify-content: space-between; align-items: baseline;
   gap: 12px; flex-wrap: wrap; padding-bottom: 4px;
 }
-.poolhead b { font-size: 15.5px; font-weight: 600; }
+.poolhead b { font-size: 16px; font-weight: 600; }
 .tag {
-  margin-left: 9px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+  margin-left: 9px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--ib-green, #3ddc84); border: 1px solid var(--ib-green-dim, #1f7a4c);
   border-radius: 5px; padding: 2px 7px;
 }
@@ -92,7 +92,7 @@
 .pid { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ib-text, #dfe7e2); }
 .flags { display: flex; gap: 5px; }
 .chip {
-  font-size: 11px; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 5px;
+  font-size: 12px; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 5px;
   border: 1px solid var(--ib-line, #1e2b25); color: var(--ib-dim, #8b9a92);
 }
 .chip.on { color: var(--ib-green, #3ddc84); border-color: var(--ib-green-dim, #1f7a4c); }
@@ -106,7 +106,7 @@
 .range .mark { position: absolute; top: -2px; bottom: -2px; width: 2px; }
 .range .mark.in { background: var(--ib-green, #3ddc84); }
 .range .mark.out { background: var(--ib-warn, #e0b341); }
-.rangemeta { display: flex; justify-content: space-between; font-size: 12.5px; margin-top: 6px; flex-wrap: wrap; gap: 8px; }
+.rangemeta { display: flex; justify-content: space-between; font-size: 13px; margin-top: 6px; flex-wrap: wrap; gap: 8px; }
 
 .holdings {
   display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -115,7 +115,7 @@
 
 .afoot {
   margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--ib-line, #1e2b25);
-  display: flex; justify-content: space-between; font-size: 12.5px;
+  display: flex; justify-content: space-between; font-size: 13px;
 }
 .afoot a { color: var(--ib-dim, #8b9a92); text-decoration: none; }
 .afoot a:hover { color: var(--ib-green, #3ddc84); }
@@ -132,12 +132,12 @@
 }
 .wallet.on {
   background: transparent; color: var(--ib-green, #3ddc84);
-  border-color: var(--ib-line, #1e2b25); font-family: ui-monospace, monospace; font-size: 12.5px;
+  border-color: var(--ib-line, #1e2b25); font-family: ui-monospace, monospace; font-size: 13px;
 }
 .wallet:disabled { opacity: 0.55; cursor: default; }
 
 .busy {
-  margin: 10px 0; padding: 9px 13px; border-radius: 8px; font-size: 13.5px;
+  margin: 10px 0; padding: 9px 13px; border-radius: 8px; font-size: 14px;
   background: #12251a; border: 1px solid #1f4630; color: var(--ib-green, #3ddc84);
 }
 
@@ -172,11 +172,11 @@ button.act.newpos { margin-left: 12px; }
   display: grid; gap: 12px;
 }
 .deprow { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
-.deprow label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.deprow label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .deprow label > span { color: var(--ib-dim, #8b9a92); }
 .deprow input, .deprow select {
   background: #0d1411; border: 1px solid var(--ib-line, #1e2b25); color: var(--ib-text, #dfe7e2);
-  border-radius: 7px; padding: 7px 10px; font: inherit; font-size: 13.5px; width: 150px;
+  border-radius: 7px; padding: 7px 10px; font: inherit; font-size: 14px; width: 150px;
 }
 .deprow input:focus, .deprow select:focus { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }
 .deprow .check { flex-direction: row; align-items: center; gap: 6px; color: var(--ib-text, #dfe7e2); padding-bottom: 7px; }
@@ -184,10 +184,10 @@ button.act.newpos { margin-left: 12px; }
 .deprow.opts input { width: 80px; }
 .balrow { font-size: 12px; }
 .wrapnote { font-size: 13px; color: var(--ib-warn, #e0b341); }
-.depnote { font-size: 12.5px; align-self: center; }
+.depnote { font-size: 13px; align-self: center; }
 .zapnote { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; font-size: 13px; }
 .zapnote .check { flex: none; }
-.zapnote .dim { font-size: 12.5px; }
+.zapnote .dim { font-size: 13px; }
 .editor { border-top: 1px dashed var(--ib-line, #1e2b25); padding-top: 12px; margin-top: 10px; }
 .posact { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 11px; }
 
@@ -237,7 +237,7 @@ button.act.newpos { margin-left: 12px; }
 .boardlinks a { color: var(--ib-dim, #8b9a92); text-decoration: none; }
 .boardlinks a:hover { color: var(--ib-green, #3ddc84); }
 .boardhead { margin: 26px 0 4px; }
-.boardhead h1 { font-size: 26px; font-weight: 640; margin: 0 0 8px; }
+.boardhead h1 { font-size: 26px; font-weight: 600; margin: 0 0 8px; }
 .boardhead p { max-width: 560px; font-size: 14px; line-height: 1.55; margin: 0; }
 .poolboard {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
@@ -256,7 +256,7 @@ button.act.newpos { margin-left: 12px; }
 .pcname { font-size: 14px; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 64px; }
 .pcname .chip-ish { position: absolute; top: 14px; right: 14px; }
 .pccap { display: flex; align-items: baseline; gap: 8px; }
-.pcnum { font-size: 26px; font-weight: 650; color: var(--ib-green, #3ddc84); font-variant-numeric: tabular-nums; }
+.pcnum { font-size: 26px; font-weight: 600; color: var(--ib-green, #3ddc84); font-variant-numeric: tabular-nums; }
 .pclbl { font-size: 12px; color: var(--ib-dim, #8b9a92); letter-spacing: 0.04em; }
 .pccap.thin .pcnum { color: var(--ib-dim, #8b9a92); }
 .pcstats { display: flex; gap: 16px; color: var(--ib-dim, #8b9a92); font-size: 13px; }
