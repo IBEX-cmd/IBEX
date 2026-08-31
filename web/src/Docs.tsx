@@ -11,6 +11,8 @@ const scan = (a: string) => `https://robinhoodchain.blockscout.com/address/${a}`
 const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
   + 'liquidity-providers/concentrated-liquidity'
 
+const maskOf = (url: string) => ({ WebkitMaskImage: `url(${url})`, maskImage: `url(${url})` })
+
 const SECTIONS = [
   ['what', 'What IBEX does'],
   ['mm', 'Providing liquidity is market making'],
@@ -151,10 +153,14 @@ export default function Docs({ onHome }: { onHome: () => void }) {
   return (
     <div className="docs">
       <header className="dnav">
-        <button className="dbrand" onClick={onHome}>
-          <img src={head} alt="" aria-hidden="true" />
-          <img className="dword" src={wordmark} alt="IBEX" />
-          <img src={feather} alt="" aria-hidden="true" />
+        {/* Masked rather than <img>: the three marks are pure black on
+            transparent, so a mask fills their alpha with one colour and keeps
+            every line of the artwork — where a filter chain would only
+            approximate the green. */}
+        <button className="dbrand" onClick={onHome} aria-label="IBEX — home">
+          <span className="dmark dhead" style={maskOf(head)} />
+          <span className="dmark dword" style={maskOf(wordmark)} />
+          <span className="dmark dfeather" style={maskOf(feather)} />
         </button>
         <a className="dlaunch" href="#/app">Launch App →</a>
       </header>

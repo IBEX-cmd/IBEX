@@ -16,11 +16,31 @@
   padding: 26px clamp(20px, 5vw, 32px) 0;
 }
 .dbrand {
-  display: inline-flex; align-items: center; gap: 10px;
+  display: inline-flex; align-items: center; gap: 13px;
   background: none; border: none; padding: 0; cursor: pointer;
 }
-.dbrand img { height: 30px; width: auto; }
-.dbrand .dword { height: 22px; }
+/* The marks are pure black on transparent, so each is painted as a mask over a
+   solid fill — exact colour, and the line work survives intact. Widths are the
+   artwork's own aspect ratios (520x520, 2466x600, 1600x1773); a mask has no
+   intrinsic size, so they have to be stated. */
+.dmark {
+  display: block;
+  background-color: #16553a;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+  transition: background-color 120ms ease;
+}
+.dbrand:hover .dmark { background-color: #0f3d29; }
+.dhead    { width: 56px; height: 56px; }
+.dword    { width: 168px; height: 41px; }
+.dfeather { width: 46px; height: 51px; }
+
+@media (max-width: 560px) {
+  .dhead    { width: 40px; height: 40px; }
+  .dword    { width: 119px; height: 29px; }
+  .dfeather { width: 33px; height: 36px; }
+}
 .dlaunch {
   color: #fff; background: #1f7a4c; text-decoration: none;
   font-size: 14px; font-weight: 560;
