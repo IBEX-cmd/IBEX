@@ -52,9 +52,9 @@ function FigBand() {
            aria-label="A price band: below it you hold only WETH, inside it both tokens, above it only USDG. Only inside the band do you earn fees.">
         {/* legend */}
         <rect x={0} y={0} width={9} height={9} rx={2} fill={GREEN} opacity={0.85} />
-        <text x={14} y={9} fontSize="11.5" fill={DIM}>WETH</text>
+        <text x={14} y={9} fontSize="13" fill={DIM}>WETH</text>
         <rect x={64} y={0} width={9} height={9} rx={2} fill={SLATE} />
-        <text x={78} y={9} fontSize="11.5" fill={DIM}>USDG</text>
+        <text x={78} y={9} fontSize="13" fill={DIM}>USDG</text>
 
         {/* what you hold at each price */}
         {cols.map(([x, f]) => (
@@ -70,22 +70,22 @@ function FigBand() {
             )}
           </g>
         ))}
-        <text x={120} y={120} fontSize="11.5" fill={DIM} textAnchor="middle">all WETH</text>
-        <text x={360} y={120} fontSize="11.5" fill={DIM} textAnchor="middle">both</text>
-        <text x={600} y={120} fontSize="11.5" fill={DIM} textAnchor="middle">all USDG</text>
+        <text x={120} y={120} fontSize="13" fill={DIM} textAnchor="middle">all WETH</text>
+        <text x={360} y={120} fontSize="13" fill={DIM} textAnchor="middle">both</text>
+        <text x={600} y={120} fontSize="13" fill={DIM} textAnchor="middle">all USDG</text>
 
         {/* the band — labelled above it, so nothing sits on the price line */}
-        <text x={360} y={148} fontSize="12" fill={GREEN} textAnchor="middle" fontWeight="600">
+        <text x={360} y={148} fontSize="13" fill={GREEN} textAnchor="middle" fontWeight="600">
           your liquidity sits here
         </text>
         <rect x={240} y={158} width={240} height={30} fill={GREENFILL} stroke={GREEN} strokeWidth={1} rx={3} />
         <line x1={40} y1={173} x2={690} y2={173} stroke={LINE} strokeWidth={1} />
         <path d="M690 173 l-7 -4 v8 z" fill={LINE} />
-        <text x={696} y={177} fontSize="11.5" fill={DIM}>price</text>
+        <text x={696} y={177} fontSize="13" fill={DIM}>price</text>
         <line x1={240} y1={152} x2={240} y2={194} stroke={GREEN} strokeWidth={1.5} />
         <line x1={480} y1={152} x2={480} y2={194} stroke={GREEN} strokeWidth={1.5} />
-        <text x={240} y={208} fontSize="11.5" fill={DIM} textAnchor="middle">lower</text>
-        <text x={480} y={208} fontSize="11.5" fill={DIM} textAnchor="middle">upper</text>
+        <text x={240} y={208} fontSize="13" fill={DIM} textAnchor="middle">lower</text>
+        <text x={480} y={208} fontSize="13" fill={DIM} textAnchor="middle">upper</text>
 
         {/* markers last, so the dot is never buried under a label */}
         {cols.map(([x, , label]) => (
@@ -93,9 +93,9 @@ function FigBand() {
             <line x1={x} y1={TOP + H + 8} x2={x} y2={158} stroke={GREY} strokeDasharray="3 3" />
             <circle cx={x} cy={173} r={4.5} fill={x === 360 ? GREEN : INK}
                     stroke="#fff" strokeWidth={1.5} />
-            <text x={x} y={238} fontSize="12" fill={x === 360 ? INK : DIM} textAnchor="middle"
+            <text x={x} y={238} fontSize="13" fill={x === 360 ? INK : DIM} textAnchor="middle"
                   fontWeight={x === 360 ? 600 : 400}>{label}</text>
-            <text x={x} y={256} fontSize="11" fill={x === 360 ? GREEN : DIM} textAnchor="middle">
+            <text x={x} y={256} fontSize="13" fill={x === 360 ? GREEN : DIM} textAnchor="middle">
               {x === 360 ? 'earning fees' : 'earning nothing'}
             </text>
           </g>
@@ -122,20 +122,20 @@ function FigConcentration() {
           rhythm: 18px label-to-bar, bar resting on its own axis, 18px
           axis-to-caption. */}
       <svg viewBox="0 0 720 214" role="img"
-           aria-label="The same capital spread across all prices is shallow everywhere; concentrated into a band it is sixty times deeper where price actually trades.">
-        <text x={0} y={12} fontSize="12.5" fill={DIM}>the same money, spread across every price</text>
+           aria-label="The same capital spread across all prices is shallow everywhere; concentrated into a band it is five times deeper where price actually trades.">
+        <text x={0} y={12} fontSize="13" fill={DIM}>the same money, spread across every price</text>
         <rect x={0} y={30} width={690} height={12} fill={GREY} opacity={0.55} rx={2} />
         <line x1={0} y1={42} x2={700} y2={42} stroke={LINE} />
         <path d="M700 42 l-7 -4 v8 z" fill={LINE} />
-        <text x={345} y={60} fontSize="11.5" fill={DIM} textAnchor="middle">
+        <text x={345} y={60} fontSize="13" fill={DIM} textAnchor="middle">
           almost all of it sits at prices that never trade
         </text>
 
-        <text x={0} y={100} fontSize="12.5" fill={DIM}>the same money, concentrated into a band</text>
+        <text x={0} y={100} fontSize="13" fill={DIM}>the same money, concentrated into a band</text>
         <rect x={276} y={118} width={138} height={60} fill={GREEN} opacity={0.85} rx={2} />
         <line x1={0} y1={178} x2={700} y2={178} stroke={LINE} />
         <path d="M700 178 l-7 -4 v8 z" fill={LINE} />
-        <text x={345} y={196} fontSize="11.5" fill={GREEN} textAnchor="middle" fontWeight="600">
+        <text x={345} y={196} fontSize="13" fill={GREEN} textAnchor="middle" fontWeight="600">
           five times deeper, where price actually is
         </text>
       </svg>

@@ -2,10 +2,26 @@
    admired. White ground, black text, one column, generous measure. */
 
 .docs {
+  /* Five sizes on one ratio, and nothing may invent a sixth. The page had
+     grown twelve — 11, 11.5, 12, 12.5, 13, 13.5, 14, 14.5, 16, 20 and two
+     clamps — each picked for an element in isolation.
+
+     Collapsing those to six fixed the consistency but not the look, because
+     the hierarchy was still lumpy: 42 / 22 / 18 / 16 steps by 1.91x, then
+     1.22x, then 1.13x. One enormous jump to the title and three levels
+     crammed together reads as flat no matter how tidy the numbers are.
+     These step by a consistent ~1.25x, so each level is visibly a level.
+     Weight and colour carry anything finer. */
+  --t-sm: 13px;    /* captions, small print, tables, chips, addresses, nav, footer */
+  --t-md: 16px;    /* body */
+  --t-lg: 20px;    /* lede, h3 */
+  --t-xl: 25px;    /* h2 */
+  --t-2xl: clamp(31px, 4.2vw, 40px);   /* h1 */
+
   min-height: 100vh;
   background: #ffffff;
   color: #14181a;
-  font: 16px/1.68 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: var(--t-md)/1.68 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -43,7 +59,7 @@
 }
 .dlaunch {
   color: #fff; background: #1f7a4c; text-decoration: none;
-  font-size: 14px; font-weight: 560;
+  font-size: var(--t-sm); font-weight: 560;
   border: 1px solid #1f7a4c; border-radius: 8px; padding: 8px 15px;
   white-space: nowrap; transition: 120ms ease;
 }
@@ -56,12 +72,12 @@
 }
 
 .dbody h1 {
-  font-size: clamp(30px, 4.4vw, 42px);
+  font-size: var(--t-2xl);
   line-height: 1.12; letter-spacing: -0.022em; font-weight: 620;
   margin: 0 0 20px;
 }
 .dlede {
-  font-size: clamp(17px, 2vw, 19px);
+  font-size: var(--t-lg);
   line-height: 1.6;
   color: #3d4744;
   margin: 0 0 8px;
@@ -73,14 +89,14 @@
   background: #f6f8f7; border-radius: 10px;
 }
 .dtoc button {
-  font: inherit; font-size: 14.5px; text-align: left;
+  font: inherit; font-size: var(--t-sm); text-align: left;
   background: none; border: none; padding: 0; cursor: pointer;
   color: #3d4744; border-bottom: 1px solid transparent; justify-self: start;
 }
 .dtoc button:hover { color: #14181a; border-color: #c9d0cc; }
 
 .dbody h2 {
-  font-size: 20px; font-weight: 620; letter-spacing: -0.012em;
+  font-size: var(--t-xl); font-weight: 620; letter-spacing: -0.012em;
   margin: 48px 0 12px;
   scroll-margin-top: 20px;
   padding-top: 26px;
@@ -107,22 +123,22 @@
 .dlinks a { color: #14181a; font-weight: 560; text-decoration: none; border-bottom: 1px solid #c9d0cc; }
 .dlinks a:hover { border-color: #14181a; }
 .dlinks code {
-  font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: var(--t-sm) ui-monospace, SFMono-Regular, Menlo, monospace;
   color: #6b7570; word-break: break-all;
 }
-.dsmall { font-size: 14px; color: #6b7570; }
+.dsmall { font-size: var(--t-sm); color: #6b7570; }
 .dbody a { color: #14181a; text-decoration: none; border-bottom: 1px solid #c9d0cc; }
 .dbody a:hover { border-color: #14181a; }
 
 .dbody h3 {
-  font-size: 16px; font-weight: 640; letter-spacing: -0.006em;
+  font-size: var(--t-lg); font-weight: 640; letter-spacing: -0.006em;
   margin: 30px 0 10px;
 }
 
 /* the app's badges, quoted inline so the guide can point at them by name */
 .chip-ish {
   display: inline-block;
-  font: 500 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 500 var(--t-sm)/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: #1f7a4c; background: #eef5f1;
   border: 1px solid #cfe3d8; border-radius: 5px;
   padding: 0 6px; white-space: nowrap;
@@ -133,16 +149,16 @@
 .fig { margin: 24px 0 26px; }
 .fig svg { display: block; width: 100%; height: auto; }
 .figcap {
-  font-size: 13.5px; line-height: 1.55; color: #6b7570;
+  font-size: var(--t-sm); line-height: 1.55; color: #6b7570;
   margin: 10px 2px 0;
 }
 .fig text { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
 
-.dtable { width: 100%; border-collapse: collapse; margin: 6px 0 18px; font-size: 14.5px; }
+.dtable { width: 100%; border-collapse: collapse; margin: 6px 0 18px; font-size: var(--t-sm); }
 .dtable th, .dtable td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #eef1ef; }
-.dtable th { font-weight: 620; color: #3d4744; font-size: 13px; letter-spacing: 0.01em; }
+.dtable th { font-weight: 620; color: #3d4744; font-size: var(--t-sm); letter-spacing: 0.01em; }
 .dtable td.num {
-  font: 13.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: var(--t-sm) ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: nowrap;
 }
 .dtable tr:last-child td { border-bottom: none; }
@@ -152,7 +168,7 @@
   padding: 54px clamp(20px, 5vw, 32px) 46px;
   display: flex; justify-content: space-between; align-items: center;
   gap: 16px; flex-wrap: wrap;
-  font-size: 13.5px; color: #6b7570;
+  font-size: var(--t-sm); color: #6b7570;
   border-top: 1px solid #e9ecea;
   margin-top: 54px;
 }
