@@ -10,7 +10,10 @@
      the hierarchy was still lumpy: 42 / 22 / 18 / 16 steps by 1.91x, then
      1.22x, then 1.13x. One enormous jump to the title and three levels
      crammed together reads as flat no matter how tidy the numbers are.
-     These step by a consistent ~1.25x, so each level is visibly a level.
+     These step by a consistent ~1.25x — 16 / 20 / 25 / 31 — so each level is
+     visibly a level and none of them is an outlier. An h1 clamping to 40 was
+     1.6x its h2 while every other gap was 1.25x, which reads as a stray size
+     rather than the top of a ladder.
      Weight and colour carry anything finer.
 
      The ratio governs the heading ladder, where hierarchy is the job. It does
@@ -22,7 +25,7 @@
   --t-md: 16px;    /* body */
   --t-lg: 20px;    /* lede, h3 */
   --t-xl: 25px;    /* h2 */
-  --t-2xl: clamp(31px, 4.2vw, 40px);   /* h1 */
+  --t-2xl: clamp(26px, 2.5vw, 31px);   /* h1 */
 
   min-height: 100vh;
   background: #ffffff;
@@ -124,7 +127,9 @@
 .dbody a:hover { border-color: #14181a; }
 
 .dbody h3 {
-  font-size: var(--t-lg); font-weight: 640; letter-spacing: -0.006em;
+  /* lighter than the h2 above it: a smaller heading that is also bolder
+     competes with its own parent */
+  font-size: var(--t-lg); font-weight: 600; letter-spacing: -0.006em;
   margin: 30px 0 10px;
 }
 
