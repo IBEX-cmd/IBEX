@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import './ibex.css'
-import head from './assets/ibex-head.png'
 import wordmark from './assets/ibex-wordmark.png'
 import upMark from './assets/up-mark.svg'
 import uniMark from './assets/uniswap-mark.png'
@@ -43,7 +42,6 @@ export default function Pools({ onOpen, onHome }: {
     <div className="ibex">
       <nav className="anav boardnav">
         <button className="bbrand" onClick={onHome} aria-label="IBEX — home">
-          <span className="bmark bhead" style={maskOf(head)} />
           <span className="bmark bword" style={maskOf(wordmark)} />
         </button>
         <div className="venues">

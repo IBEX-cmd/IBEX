@@ -229,7 +229,6 @@ button.act.newpos { margin-left: 12px; }
 .boardnav { gap: 18px; }
 .bbrand { display: flex; align-items: center; gap: 9px; background: none; border: none; cursor: pointer; padding: 0; }
 .bmark { display: inline-block; background: var(--ib-text, #dfe7e2); mask-size: contain; -webkit-mask-size: contain; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; mask-position: center; -webkit-mask-position: center; }
-.bhead { width: 30px; height: 30px; }
 .bword { width: 74px; height: 20px; background: var(--ib-green, #3ddc84); }
 .bbrand:hover .bmark { background: var(--ib-green, #3ddc84); }
 .vmark { display: inline-flex; align-items: center; gap: 7px; }

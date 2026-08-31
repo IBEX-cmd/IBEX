@@ -7,7 +7,7 @@ import {
   positionAmounts, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
   ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs,
-  type Venue, type VaultPool, type VaultPosition,
+  type VaultPool, type VaultPosition,
 } from './vaultdata'
 import { planZap } from './zap'
 import { connect, disconnect, errText, sendTx, useAccount } from './wallet'
@@ -19,11 +19,6 @@ const ZAP_SLIPPAGE_BPS = 100
 
 /** topic0 of ERC-20 Transfer, derived rather than pasted as a hex literal. */
 const TRANSFER_TOPIC = toEventSelector('Transfer(address,address,uint256)')
-
-const VENUES: { id: Venue; label: string }[] = [
-  { id: 'up', label: 'up.' },
-  { id: 'uni', label: 'Uniswap V3' },
-]
 
 const DELAYS = [
   { s: 0, label: 'no delay' }, { s: 300, label: '5 min' }, { s: 900, label: '15 min' },
@@ -689,7 +684,6 @@ export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
     : null
   const params = new URLSearchParams(location.search)
   const account = useAccount()
-  const [venue, setVenue] = useState<Venue>(focusPool?.venue ?? 'up')
   const [addr, setAddr] = useState(params.get('a') || localStorage.getItem('ibex.addr') || '')
   const [positions, setPositions] = useState<VaultPosition[]>([])
   const [tank, setTank] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
@@ -713,9 +707,17 @@ export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
 
   const valid = /^0x[a-fA-F0-9]{40}$/.test(addr)
   const isOwner = !!account && valid && addr.toLowerCase() === account.toLowerCase()
+  // The dashboard is personal (decision 2026-08-31): plain #/app shows only
+  // pools where the viewed address holds positions — discovery lives on the
+  // board. A board click (#/app/<poolId>) focuses one pool regardless, so a
+  // first position can be opened there.
+  const heldPoolIds = useMemo(
+    () => new Set(positions.map((p) => p.poolId.toLowerCase())),
+    [positions])
   const pools = useMemo(
-    () => focusPool ? [focusPool] : VAULT_POOLS.filter((p) => p.venue === venue),
-    [venue, focusPool])
+    () => focusPool ? [focusPool]
+      : VAULT_POOLS.filter((p) => heldPoolIds.has(p.poolId.toLowerCase())),
+    [focusPool, heldPoolIds])
 
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
 
@@ -806,20 +808,12 @@ export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
     <div className="ibex">
       <nav className="anav">
         <button className="homelink" onClick={onHome}>← IBEX</button>
-        {focusPool ? (
-          <div className="venues">
-            <button className="vtab" onClick={onBoard ?? onHome}>← all pools</button>
-            <span className="vtab on">{focusPool.label}</span>
-          </div>
-        ) : (
-          <div className="venues">
-            {VENUES.map((v) => (
-              <button key={v.id} className={`vtab ${venue === v.id ? 'on' : ''}`} onClick={() => setVenue(v.id)}>
-                {v.label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="venues">
+          <button className="vtab" onClick={onBoard ?? onHome}>← all pools</button>
+          {focusPool
+            ? <span className="vtab on">{focusPool.label}</span>
+            : <span className="vtab on">my positions</span>}
+        </div>
         <input className="addr" placeholder="your address 0x…" value={addr}
           onChange={(e) => setAddr(e.target.value.trim())} spellCheck={false} />
         {account
@@ -842,7 +836,16 @@ export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
 
       <div className="poollist">
         {pools.length === 0 && (
-          <div className="empty">No {VENUES.find((v) => v.id === venue)?.label} pools approved in the vault yet.</div>
+          <div className="empty">
+            {loading && positions.length === 0 ? 'loading…' : (
+              <>
+                {valid ? 'No positions on this address yet. ' : 'Connect or enter an address. '}
+                Pick a pool to open one —{' '}
+                <a href="#/pools">the board</a> shows every pool&apos;s capacity
+                and band shape.
+              </>
+            )}
+          </div>
         )}
         {pools.map((vp: VaultPool) => {
           const st = poolState[vp.pool]
