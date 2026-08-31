@@ -91,6 +91,41 @@
   color: #6b7570; word-break: break-all;
 }
 .dsmall { font-size: 14px; color: #6b7570; }
+.dbody a { color: #14181a; text-decoration: none; border-bottom: 1px solid #c9d0cc; }
+.dbody a:hover { border-color: #14181a; }
+
+.dbody h3 {
+  font-size: 16px; font-weight: 640; letter-spacing: -0.006em;
+  margin: 30px 0 10px;
+}
+
+/* the app's badges, quoted inline so the guide can point at them by name */
+.chip-ish {
+  display: inline-block;
+  font: 500 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #1f7a4c; background: #eef5f1;
+  border: 1px solid #cfe3d8; border-radius: 5px;
+  padding: 0 6px; white-space: nowrap;
+}
+
+/* figures: drawn, not decorated — each one earns its place by showing a
+   mechanism the prose would otherwise have to describe twice */
+.fig { margin: 24px 0 26px; }
+.fig svg { display: block; width: 100%; height: auto; }
+.figcap {
+  font-size: 13.5px; line-height: 1.55; color: #6b7570;
+  margin: 10px 2px 0;
+}
+.fig text { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+
+.dtable { width: 100%; border-collapse: collapse; margin: 6px 0 18px; font-size: 14.5px; }
+.dtable th, .dtable td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #eef1ef; }
+.dtable th { font-weight: 620; color: #3d4744; font-size: 13px; letter-spacing: 0.01em; }
+.dtable td.num {
+  font: 13.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+}
+.dtable tr:last-child td { border-bottom: none; }
 
 .dfoot {
   max-width: 720px; margin: 0 auto;

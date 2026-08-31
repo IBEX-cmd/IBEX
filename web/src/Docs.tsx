@@ -8,11 +8,17 @@ const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
 const ZAP = '0xA92484ba725EE6C149C99ef7d109521774219011'
 const scan = (a: string) => `https://robinhoodchain.blockscout.com/address/${a}`
 
+const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
+  + 'liquidity-providers/concentrated-liquidity'
+
 const SECTIONS = [
   ['what', 'What IBEX does'],
   ['mm', 'Providing liquidity is market making'],
   ['bands', 'Bands, and why width is the whole decision'],
+  ['pools', 'The pools'],
+  ['emissions', 'Emissions'],
   ['deposit', 'Ways to get in'],
+  ['guide', 'Using IBEX'],
   ['keeping', 'Keeping'],
   ['compound', 'Compounding and claiming'],
   ['gas', 'Gas'],
@@ -21,6 +27,98 @@ const SECTIONS = [
   ['custody', 'Custody'],
   ['contracts', 'Contracts'],
 ]
+
+const INK = '#14181a', DIM = '#6b7570', LINE = '#d7ddd9'
+const GREEN = '#1f7a4c', GREENFILL = '#e6f1ea', GREY = '#c9d0cc'
+
+/** What a band is, and what you are holding at each price. Everything else on
+ *  this page depends on the reader getting this one picture. */
+function FigBand() {
+  // composition columns: [below, inside, above] as fraction token0
+  const cols: [number, number, string][] = [[120, 1, 'below the band'],
+                                            [360, 0.45, 'inside the band'],
+                                            [600, 0, 'above the band']]
+  return (
+    <figure className="fig">
+      <svg viewBox="0 0 720 260" role="img"
+           aria-label="A price band: below it you hold only the first token, inside it a mix, above it only the second.">
+        {/* composition bars */}
+        {cols.map(([x, f]) => (
+          <g key={x}>
+            <rect x={x - 26} y={20} width={52} height={70} rx={4} fill="#eceeed" />
+            <rect x={x - 26} y={20 + 70 * (1 - f)} width={52} height={70 * f} rx={4} fill={GREEN} opacity={0.85} />
+            {f > 0 && f < 1 && <line x1={x - 26} y1={20 + 70 * (1 - f)} x2={x + 26} y2={20 + 70 * (1 - f)} stroke="#fff" strokeWidth={1} />}
+          </g>
+        ))}
+        <text x={120} y={106} fontSize="11.5" fill={GREEN} textAnchor="middle">all WETH</text>
+        <text x={360} y={106} fontSize="11.5" fill={DIM} textAnchor="middle">both</text>
+        <text x={600} y={106} fontSize="11.5" fill={DIM} textAnchor="middle">all USDG</text>
+
+        {/* the band */}
+        <rect x={240} y={140} width={240} height={34} fill={GREENFILL} stroke={GREEN} strokeWidth={1} rx={3} />
+        <line x1={40} y1={157} x2={690} y2={157} stroke={LINE} strokeWidth={1} />
+        <path d="M690 157 l-7 -4 v8 z" fill={LINE} />
+        <text x={694} y={161} fontSize="11.5" fill={DIM}>price</text>
+        <text x={360} y={161} fontSize="12" fill={GREEN} textAnchor="middle" fontWeight="600">your liquidity</text>
+        <line x1={240} y1={132} x2={240} y2={182} stroke={GREEN} strokeWidth={1.5} />
+        <line x1={480} y1={132} x2={480} y2={182} stroke={GREEN} strokeWidth={1.5} />
+        <text x={240} y={196} fontSize="11.5" fill={DIM} textAnchor="middle">lower</text>
+        <text x={480} y={196} fontSize="11.5" fill={DIM} textAnchor="middle">upper</text>
+
+        {/* price markers */}
+        {cols.map(([x, , label]) => (
+          <g key={label}>
+            <line x1={x} y1={100} x2={x} y2={140} stroke={GREY} strokeDasharray="3 3" />
+            <circle cx={x} cy={157} r={4.5} fill={x === 360 ? GREEN : INK} />
+            <text x={x} y={226} fontSize="12" fill={x === 360 ? INK : DIM} textAnchor="middle"
+                  fontWeight={x === 360 ? 600 : 400}>{label}</text>
+            <text x={x} y={244} fontSize="11" fill={DIM} textAnchor="middle">
+              {x === 360 ? 'earning fees' : 'earning nothing'}
+            </text>
+          </g>
+        ))}
+      </svg>
+      <figcaption className="figcap">
+        A band is a price floor and ceiling. Inside it you hold both tokens and
+        every trade that passes through pays you. Outside it you hold one token
+        — whichever the market moved away from — and earn nothing until price
+        comes back or the band is moved.
+      </figcaption>
+    </figure>
+  )
+}
+
+/** Why concentration is worth the trouble: same money, far more depth where
+ *  trading actually happens. */
+function FigConcentration() {
+  return (
+    <figure className="fig">
+      <svg viewBox="0 0 720 190" role="img"
+           aria-label="The same capital spread across all prices is shallow everywhere; concentrated into a band it is deep where price actually trades.">
+        <text x={0} y={14} fontSize="12.5" fill={DIM}>the same money, spread across every price</text>
+        <rect x={0} y={26} width={690} height={12} fill={GREY} opacity={0.55} rx={2} />
+        <line x1={0} y1={48} x2={690} y2={48} stroke={LINE} />
+        <text x={345} y={64} fontSize="11.5" fill={DIM} textAnchor="middle">
+          almost all of it sits at prices that never trade
+        </text>
+
+        <text x={0} y={106} fontSize="12.5" fill={DIM}>the same money, concentrated into a band</text>
+        <rect x={276} y={112} width={138} height={54} fill={GREEN} opacity={0.85} rx={2} />
+        <line x1={0} y1={176} x2={690} y2={176} stroke={LINE} />
+        <path d="M690 176 l-7 -4 v8 z" fill={LINE} />
+        <text x={345} y={186} fontSize="11.5" fill={GREEN} textAnchor="middle" fontWeight="600">
+          deep where price actually is
+        </text>
+      </svg>
+      <figcaption className="figcap">
+        Both bars hold the same amount of capital. Concentrating it multiplies
+        the fees it earns while price stays inside — and earns nothing at all
+        once price leaves. That is the whole trade-off, and it is why width is
+        the decision that matters.
+      </figcaption>
+    </figure>
+  )
+}
 
 export default function Docs({ onHome }: { onHome: () => void }) {
   return (
@@ -88,6 +186,14 @@ export default function Docs({ onHome }: { onHome: () => void }) {
           the market ran away from. That is the trade concentration makes, and
           it is why the band is the only decision that really matters.
         </p>
+        <FigConcentration />
+        <p className="dsmall">
+          Uniswap wrote the clearest primer on the mechanism itself, and it
+          applies here unchanged:{' '}
+          <a href={CL_PRIMER} target="_blank" rel="noreferrer">
+            Concentrated Liquidity
+          </a>.
+        </p>
 
         <h2 id="bands">Bands, and why width is the whole decision</h2>
         <p>
@@ -96,19 +202,114 @@ export default function Docs({ onHome }: { onHome: () => void }) {
           survive bigger moves. There is no width that is right for every pool;
           it depends on how that pool actually behaves.
         </p>
+        <FigBand />
         <p>
           IBEX recommends widths from recorded behaviour rather than intuition.
-          A recorder polls each pool continuously; a model then replays how a
+          A recorder polls every pool continuously; a model then replays how a
           position of a given width would have fared under the keeper's own
           rebalancing rules — fees earned, emissions, rebalance costs, time spent
-          in range — and reports a net figure per day for three profiles:
-          conservative, balanced and aggressive. Those numbers are estimates from
-          the recent past, not forecasts, and the interface shows them as they
-          come out, including when they are negative.
+          in range — and picks a width for each of three profiles: conservative,
+          balanced and aggressive. What the app shows you is the shape those
+          produce: width, delay, how often the band would have moved, and how
+          much of the time it stayed in range.
+        </p>
+        <p>
+          <strong>It deliberately does not show a percent per day.</strong> We
+          had one, and took it down. It was fitted to a few hours of data, which
+          is far too short to contain any meaningful impermanent loss — the term
+          that turns out to dominate — and it read several times too high as a
+          result. Measuring the same pool over twelve days put it near zero. A
+          number that looks like a promised return has to earn that status, and
+          ours had not. The band shapes above come from how prices actually
+          moved and are worth something on their own; the yield figure will come
+          back when it can be stood behind.
         </p>
         <p>
           If you would rather set width yourself, expert mode exposes the raw
           inputs and gets out of the way.
+        </p>
+
+        <h2 id="pools">The pools</h2>
+        <p>
+          The app has two tabs, and the difference between them is not
+          cosmetic — it decides where your income comes from.
+        </p>
+        <p>
+          <strong>up.</strong> is Robinhood Chain's own exchange. Its pools can
+          have a <em>gauge</em> attached, and liquidity staked in that gauge is
+          paid UP emissions on top of the swap fees it earns. Pools with one are
+          marked <span className="chip-ish">GAUGED</span> in the app. IBEX stakes
+          your position for you at deposit and re-stakes it after every
+          rebalance, so you are earning both without doing anything.
+        </p>
+        <p>
+          <strong>Uniswap V3</strong> pools on the same chain have no gauge and
+          no emissions. Swap fees are their entire income. That makes them a
+          cleaner instrument — what you earn is exactly what traders paid you —
+          but it also removes the subsidy that makes a difficult pair bearable.
+        </p>
+        <p>
+          <strong>Depth is the thing to look at, and it is not the same as
+          yield.</strong> A pool's book can be so thin that a modest deposit
+          becomes most of the liquidity in range. When that happens the fee
+          history you are relying on was earned by a book your own money is
+          about to replace, so it stops predicting anything — and you cannot
+          leave without moving the price against yourself on the way out. We
+          measure how much each pool can absorb before that point, and it varies
+          by orders of magnitude between pools that look similar. The headline
+          rule: <em>a pool is not good or bad, it is good up to a size.</em>
+        </p>
+        <p>
+          In practice the two lanes tend to trade off against each other. The
+          gauged pools where emissions actually pay are often shallow enough to
+          fill up quickly; the deepest pools tend to be the ones where fees
+          alone barely cover impermanent loss. There is no pool that is simply
+          the best one.
+        </p>
+
+        <h2 id="emissions">Emissions</h2>
+        <p>
+          UP is Robinhood Chain's incentive token. Pools the chain wants
+          liquidity in are given a gauge, and that gauge receives UP to hand out
+          to whoever has staked liquidity in it. It is a subsidy: the chain is
+          paying you to make its markets deeper.
+        </p>
+        <p>
+          Four things follow from how it works, and they matter more than the
+          headline rate.
+        </p>
+        <p>
+          <strong>Your share is relative.</strong> A gauge distributes its UP
+          across all staked liquidity in proportion to size. The rate you see is
+          the pool's, not yours — as more liquidity stakes, the same emissions
+          are divided further, and your share falls without anything about your
+          position changing.
+        </p>
+        <p>
+          <strong>The rate resets.</strong> Emissions are set per period rather
+          than fixed forever. A rate that looks generous today can be cut at the
+          next epoch, and a gauge can stop emitting altogether.
+        </p>
+        <p>
+          <strong>They are paid in UP, so they are a bet on UP.</strong>{' '}
+          Emissions are worth whatever UP is worth when you sell them. A large
+          number of tokens from a falling one is not yield. If you intend to
+          keep them, understand that you are choosing to hold UP; if you do not,
+          the value is whatever the market gives you on the way out.
+        </p>
+        <p>
+          <strong>They are not free of the trade underneath.</strong> Emissions
+          are added on top of a liquidity position that has its own profit and
+          loss. Our own UP/WETH positions earned emissions the whole time and
+          still finished well behind simply holding, because the impermanent
+          loss on a strongly trending pair was larger. Emissions can offset that
+          trade. They do not replace it.
+        </p>
+        <p>
+          The vault collects emissions as part of ordinary keeping. With
+          auto-compound on they are folded back into the position; with it off
+          they are paid out and you claim when you like. Either way the 4%
+          performance fee applies to them, as it does to trading fees.
         </p>
 
         <h2 id="deposit">Ways to get in</h2>
@@ -154,6 +355,133 @@ export default function Docs({ onHome }: { onHome: () => void }) {
           holding nothing: it sweeps both tokens back to you and reverts if so
           much as a wei stays behind. It also refuses to sell for less than a
           floor you set, so a bad price makes the swap fail rather than fill.
+        </p>
+
+        <h2 id="guide">Using IBEX</h2>
+        <p>
+          Everything below is on one screen — <a href="#/app">the app</a>. You
+          can look before you commit: paste any address into the box at the top
+          and the whole interface fills in read-only, including someone else's
+          positions. Nothing asks for a signature until you deposit.
+        </p>
+
+        <h3>Opening a position</h3>
+        <p>
+          <strong>1. Connect, and fill the gas tank.</strong> The keeper spends
+          gas on your behalf and stops working if the tank runs dry, so put
+          something in before you deposit — 0.002 ETH is a sensible start. It is
+          yours; withdraw it whenever you like.
+        </p>
+        <p>
+          <strong>2. Pick a pool.</strong> Read <a href="#pools">The pools</a>{' '}
+          first. The choice of pool matters more than any setting on it.
+        </p>
+        <p>
+          <strong>3. Pick a band.</strong> Three profiles are offered —
+          conservative, balanced, aggressive — differing in width and in how
+          long price must sit outside the band before the keeper moves it. Wider
+          and slower means fewer rebalances and less realised loss; narrower and
+          faster means more fees and more churn. If you would rather set the
+          numbers yourself, expert mode does that.
+        </p>
+        <p>
+          <strong>4. Deposit.</strong> Enter one token or both — see{' '}
+          <a href="#deposit">Ways to get in</a>. Approvals and the deposit are
+          separate signatures, so expect two or three wallet prompts rather than
+          one. Anything the band cannot use comes back in the same transaction.
+        </p>
+
+        <h3>Reading the position card</h3>
+        <p>
+          The badges say how the position is configured.{' '}
+          <span className="chip-ish">auto-rebalance</span> means the keeper
+          re-centres the band for you; without it the card says{' '}
+          <span className="chip-ish">manual</span> and the band stays where you
+          put it.{' '}
+          <span className="chip-ish">auto-compound</span> means fees and
+          emissions are folded back in rather than paid out. They are two
+          independent settings.
+        </p>
+        <p>
+          The bar underneath is your band, with a marker for the current price.
+          Green and <em>in range</em> means you are earning. Out of range means
+          you are not, and are holding whichever token the market moved away
+          from — the position is not broken, it is waiting or due a rebalance.
+        </p>
+        <p>
+          Below that is what the position currently holds. Watching those two
+          numbers change is the clearest picture of what liquidity provision
+          actually does: as price falls you will hold more of the falling token
+          and less of the stable one, because the pool has been buying it from
+          traders on your behalf the whole way down.
+        </p>
+        <p>
+          Here is that happening to a real position of ours, in range the whole
+          time, over about ten hours in which ETH fell 3.4%:
+        </p>
+        <table className="dtable">
+          <thead>
+            <tr><th>ETH price</th><th>WETH held</th><th>USDG held</th><th>mix</th></tr>
+          </thead>
+          <tbody>
+            <tr><td className="num">2,498</td><td className="num">0.0027</td><td className="num">53.56</td><td className="num">9 / 91</td></tr>
+            <tr><td className="num">2,413</td><td className="num">0.0197</td><td className="num">11.84</td><td className="num">80 / 20</td></tr>
+          </tbody>
+        </table>
+        <p>
+          Nothing malfunctioned. The band did exactly what it exists to do — it
+          bought ETH on the way down, which is the service a market maker
+          provides and the reason traders paid us fees for it. Whether that was
+          a good trade depends entirely on what ETH does next, and that part is
+          not something automation has any opinion about.
+        </p>
+        <p>
+          <strong>earned</strong> is what has been collected so far. Two things
+          about it surprise people. It is small — a young position may show a
+          few cents, and that is real, not a bug. And it moves in steps rather
+          than continuously, because fees are only booked when the vault
+          actually collects them, at a rebalance, an add, or a claim. Between
+          those moments the fees exist inside the pool but have not been counted
+          yet.
+        </p>
+        <p>
+          <strong>PnL</strong> opens the number that actually matters: what the
+          position is worth now against what the same two tokens would have been
+          worth if you had simply held them. That comparison, not the earned
+          line, is whether providing liquidity was the right call.
+        </p>
+
+        <h3>Managing it</h3>
+        <p>
+          <strong>Edit band</strong> changes width, delay, and the two auto
+          flags on a live position. You do not have to withdraw to change your
+          mind.
+        </p>
+        <p>
+          <strong>Add funds</strong> puts more money into the position you
+          already have, keeping the same band. Type an amount into one side and
+          the other fills itself in at the ratio the band needs — which is worth
+          understanding, because it catches people out. A band whose price sits
+          inside it needs <em>both</em> tokens: liquidity is minted from the
+          smaller of what each side can buy, so one side left empty mints
+          nothing at all and the transaction fails. Only when price has moved
+          past one edge of your band does a single token suffice. The form
+          works this out for you, fills in the counterpart, and refuses to
+          submit a combination that cannot mint. Whatever the band cannot use is
+          returned in the same transaction.
+        </p>
+        <p>
+          <strong>Rebalance now</strong> re-centres the band immediately instead
+          of waiting for the delay. <strong>Claim rewards</strong> pays out
+          accrued fees and emissions — available when auto-compound is off.{' '}
+          <strong>Close position</strong> withdraws everything, unstakes,
+          collects what is owed and returns both tokens to your wallet.
+        </p>
+        <p>
+          One habit worth having: there is no lock, no notice period and no exit
+          fee. If a pair starts trending hard in one direction, closing is a
+          legitimate and often correct response — see{' '}
+          <a href="#risk">what this does not protect you from</a>.
         </p>
 
         <h2 id="keeping">Keeping</h2>
