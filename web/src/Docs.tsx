@@ -6,7 +6,7 @@ import feather from './assets/feather-dark.png'
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
-const ZAP = '0xA92484ba725EE6C149C99ef7d109521774219011'
+const ZAP = '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f'
 const scan = (a: string) => `https://robinhoodchain.blockscout.com/address/${a}`
 
 const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'

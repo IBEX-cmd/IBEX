@@ -365,7 +365,7 @@ export async function fetchBandRecs(): Promise<BandRecs | null> {
 
 /** IbexZap, deployed 2026-08-30. Set to null to hide the zap from the deposit
  *  form without touching anything else. */
-export const ZAP: `0x${string}` | null = '0xA92484ba725EE6C149C99ef7d109521774219011'
+export const ZAP: `0x${string}` | null = '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f'
 
 /** Swap venue the zap routes through, per pool venue. */
 export const ZAP_ROUTER: Record<Venue, { addr: `0x${string}`; kind: number }> = {

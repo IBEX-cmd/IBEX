@@ -59,6 +59,7 @@ contract IbexZap {
     address public owner;
     address public pendingOwner;
     mapping(address => bool) public allowedRouter;
+    uint256 private _lock = 1; // reentrancy mutex (same pattern as IbexGasBank)
 
     event Zapped(address indexed user, address tokenIn, uint256 amountIn,
                  uint256 swapped, uint256 received);
@@ -75,6 +76,19 @@ contract IbexZap {
     error Expired();
     error Overspent(uint256 spent, uint256 allowed);
     error Undersold(uint256 got, uint256 wanted);
+    error Reentrancy();
+
+    /// The sweeps hand back the contract's ENTIRE balance of each token, which
+    /// is only correct while one zap runs at a time. A tokenIn with a transfer
+    /// hook could otherwise reenter mid-transfer and sweep the outer caller's
+    /// in-flight funds to itself. No such token is routed today; this closes
+    /// the class.
+    modifier nonReentrant() {
+        if (_lock != 1) revert Reentrancy();
+        _lock = 2;
+        _;
+        _lock = 1;
+    }
 
     constructor() {
         owner = msg.sender;
@@ -94,7 +108,7 @@ contract IbexZap {
         int24 spacingOrFee,
         uint256 minOut,
         uint256 deadline
-    ) external returns (uint256 keptIn, uint256 gotOut) {
+    ) external nonReentrant returns (uint256 keptIn, uint256 gotOut) {
         if (amountIn == 0) revert NothingIn();
         if (swapAmount > amountIn) revert SwapTooLarge();
         if (block.timestamp > deadline) revert Expired();
