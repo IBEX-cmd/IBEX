@@ -18,6 +18,7 @@ interface IUniFactoryT {
 interface IUniPoolT {
     function initialize(uint160 sqrtPriceX96) external;
     function slot0() external view returns (uint160, int24, uint16, uint16, uint16, uint8, bool);
+    function increaseObservationCardinalityNext(uint16) external;
 }
 interface INFPMT {
     struct MintParams {
@@ -69,6 +70,9 @@ contract DeployTestnetWorld is Script {
         (uint256 a0, uint256 a1) = t0 == address(weth)
             ? (uint256(1e18), uint256(4400e6)) : (uint256(4400e6), uint256(1e18));
         IUniPoolT(pool).initialize(uint160(_sqrt((a1 << 192) / a0)));
+        // fresh pools store 1 observation; the vault's 300s TWAP check needs
+        // real history, so grow the ring buffer up front (shakedown finding)
+        IUniPoolT(pool).increaseObservationCardinalityNext(300);
 
         weth.mint(owner, SEED_WETH);
         usdg.mint(owner, SEED_USDG);
