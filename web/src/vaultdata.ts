@@ -346,6 +346,8 @@ export interface VaultPosition {
   cumulativeFees0: bigint
   cumulativeFees1: bigint
   cumulativeRewards: bigint
+  /** UP accrued in the gauge but not yet claimed (0n on non-gauged pools) */
+  pendingUp: bigint
   liquidity?: bigint
 }
 
@@ -389,7 +391,7 @@ export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosi
     }),
     allowFailure: true,
   })
-  return rows.map((r, i) => {
+  const positions = rows.map((r, i) => {
     const p = r as readonly unknown[]
     const l = liq[i]
     return {
@@ -400,9 +402,18 @@ export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosi
       depositedAt: Number(p[12]),
       cumulativeFees0: p[13] as bigint, cumulativeFees1: p[14] as bigint,
       cumulativeRewards: p[15] as bigint,
+      pendingUp: 0n,
       liquidity: l.status === 'success' ? ((l.result as readonly unknown[])[7] as bigint) : undefined,
     }
   }).reverse()
+  // unclaimed gauge UP rides along with every position so the row, not just
+  // the PnL panel, shows income from day one (2026-09-02: a fresh position
+  // read "earned 0" while the gauge already held 0.011 UP for it)
+  await Promise.all(positions.map(async (pos) => {
+    const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === pos.poolId.toLowerCase())
+    if (vp) pos.pendingUp = await fetchPendingUp(vp, pos.tokenId)
+  }))
+  return positions
 }
 
 /** Gas tank state for a user: balance, floor, and whether keeping is paused. */

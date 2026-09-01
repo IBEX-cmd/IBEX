@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, parseUnits, toEventSelector, zeroAddress } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
-  ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchPendingUp, fetchTank, fetchUpPrice,
+  ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, GAS_BANK, GAS_BANK_WRITE_ABI,
   positionAmounts, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
   ZAP, ZAP_ABI, ZAP_ROUTER,
@@ -648,7 +648,6 @@ function PnlPanel({ p, vp, tick, upPrice }: {
 }) {
   const [state, setState] = useState<'loading' | 'error' | 'done'>('loading')
   const [base, setBase] = useState<PnlBase | null>(null)
-  const [pending, setPending] = useState(0n)
   useEffect(() => {
     let dead = false
     fetchDepositBase(p.tokenId, p.owner, p.poolId)
@@ -656,12 +655,7 @@ function PnlPanel({ p, vp, tick, upPrice }: {
       .catch(() => { if (!dead) setState('error') })
     return () => { dead = true }
   }, [p.tokenId, p.owner])
-  // keyed on p so every refresh cycle re-reads the gauge's live accrual
-  useEffect(() => {
-    let dead = false
-    fetchPendingUp(vp, p.tokenId).then((v) => { if (!dead) setPending(v) })
-    return () => { dead = true }
-  }, [p, vp])
+  const pending = p.pendingUp   // read with the position on every refresh cycle
 
   if (state === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
   if (state === 'error' || !base) return <div className="pnl dim">couldn't trace this position's deposit.</div>
@@ -1033,7 +1027,12 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       <span className="dim">
                         earned {fmt(p.cumulativeFees0, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} ·{' '}
                         {fmt(p.cumulativeFees1, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}
-                        {p.cumulativeRewards > 0n && <> · {fmt(p.cumulativeRewards, 18, 2)} UP</>}
+                        {(p.cumulativeRewards + p.pendingUp) > 0n && (
+                          <span title={`${fmt(p.cumulativeRewards, 18, 4)} UP claimed + ${fmt(p.pendingUp, 18, 4)} UP accruing in the gauge`}>
+                            {' '}· {fmt(p.cumulativeRewards + p.pendingUp, 18, 4)} UP
+                            {p.pendingUp > 0n && <span className="dim"> (accruing)</span>}
+                          </span>
+                        )}
                         <button className="linkbtn" onClick={() => setPnlOpen(pnlOpen === p.tokenId ? null : p.tokenId)}>
                           {pnlOpen === p.tokenId ? 'hide PnL' : 'PnL'}
                         </button>
