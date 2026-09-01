@@ -2,6 +2,7 @@
 // The ops dashboard (App.tsx) reads engine data; this reads the product:
 // user positions inside the vault, their gas tank, and pool metadata.
 import { client, POOL_ABI, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, WETH, USDG } from './chain'
+import { IS_TESTNET, NET, TESTNET_POOL } from './net'
 
 import { keccak256, toBytes } from 'viem'
 
@@ -13,8 +14,8 @@ import { keccak256, toBytes } from 'viem'
  *  misses and the pool renders inactive, instead of a silent wrong-id read. */
 const pid = (preimage: string) => keccak256(toBytes(preimage))
 
-export const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed' as const
-export const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1' as const
+export const VAULT = NET.vault
+export const GAS_BANK = NET.gasBank
 
 export const VAULT_ABI = [
   { name: 'positions', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }],
@@ -93,8 +94,23 @@ const JUGGERNAUT = '0xD7321801CAae694090694Ff55A9323139F043B88' as const
 const POOLS_T = '0x385b36Ff682Ab4C76E7c37A66b96aABC466471d5' as const
 
 /** Pools the vault has approved. poolId = keccak256 of the label used at
- *  addPoolDirect; the phantom fee-helper entry is deliberately excluded. */
-export const VAULT_POOLS: VaultPool[] = [
+ *  addPoolDirect; the phantom fee-helper entry is deliberately excluded.
+ *  On testnet (VITE_NET=testnet) the list is the shakedown world's single
+ *  seeded pool; the mainnet listings below are unreachable there. */
+export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
+  {
+    poolId: pid('uni:WETH/USDG:f500'),
+    label: 'WETH / USDG · 0.05%', venue: 'uni',
+    pool: TESTNET_POOL.pool,
+    token0: TESTNET_POOL.weth.toLowerCase() < TESTNET_POOL.usdg.toLowerCase()
+      ? { symbol: 'WETH', decimals: 18, addr: TESTNET_POOL.weth }
+      : { symbol: 'USDG', decimals: 6, addr: TESTNET_POOL.usdg },
+    token1: TESTNET_POOL.weth.toLowerCase() < TESTNET_POOL.usdg.toLowerCase()
+      ? { symbol: 'USDG', decimals: 6, addr: TESTNET_POOL.usdg }
+      : { symbol: 'WETH', decimals: 18, addr: TESTNET_POOL.weth },
+    tickSpacing: 10, gauged: false,
+  },
+] : [
   {
     poolId: pid('up:WETH/USDG'),
     label: 'WETH / USDG', venue: 'up',
@@ -482,6 +498,7 @@ const V2_PAIR_ABI = [
 
 /** USDG per UP, from the live UP/USDG V2 pair (UP = token0). */
 export async function fetchUpPrice(): Promise<number | null> {
+  if (IS_TESTNET) return null // no UP token / V2 pair on the shakedown world
   const [r0, r1] = await client.readContract({
     address: UP_USDG_V2, abi: V2_PAIR_ABI, functionName: 'getReserves',
   }) as unknown as [bigint, bigint, number]
@@ -608,14 +625,15 @@ export function fetchBandRecs(): Promise<BandRecs | null> {
 
 // ── zap ──────────────────────────────────────────────────────────────────────
 
-/** IbexZap, deployed 2026-08-30. Set to null to hide the zap from the deposit
- *  form without touching anything else. */
-export const ZAP: `0x${string}` | null = '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f'
+/** IbexZap. Set to null to hide the zap from the deposit form without
+ *  touching anything else. */
+export const ZAP: `0x${string}` | null = NET.zap
 
-/** Swap venue the zap routes through, per pool venue. */
+/** Swap venue the zap routes through, per pool venue. On testnet both point
+ *  at the deployed SwapRouter02 (kind 2 — the uni calling convention). */
 export const ZAP_ROUTER: Record<Venue, { addr: `0x${string}`; kind: number }> = {
-  up: { addr: '0xC062b870E813fcA720f1e002c234369Ab3aB9415', kind: 1 },
-  uni: { addr: '0xCaf681a66D020601342297493863E78C959E5cb2', kind: 2 },
+  up: { addr: NET.upRouter, kind: IS_TESTNET ? 2 : 1 },
+  uni: { addr: NET.uniRouter, kind: 2 },
 }
 
 export const ZAP_ABI = [

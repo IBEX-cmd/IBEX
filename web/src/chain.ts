@@ -1,22 +1,24 @@
-// Robinhood Chain + up-keeper contract config
+// Robinhood Chain + up-keeper contract config (network via ./net)
 import { createPublicClient, defineChain, http } from 'viem'
+import { NET } from './net'
 
 export const robinhoodChain = defineChain({
-  id: 4663,
-  name: 'Robinhood Chain',
+  id: NET.chainId,
+  name: NET.name,
   nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-  rpcUrls: { default: { http: ['https://rpc.mainnet.chain.robinhood.com', 'https://robinhood-rpc.publicnode.com'] } },
-  blockExplorers: { default: { name: 'Blockscout', url: 'https://robinhoodchain.blockscout.com' } },
+  rpcUrls: { default: { http: NET.rpcs } },
+  blockExplorers: { default: { name: 'Blockscout', url: NET.explorer } },
+  // multicall3 verified present on both networks (2026-09-01)
   contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
 })
 
 export const client = createPublicClient({ chain: robinhoodChain, transport: http() })
 
-export const UP_TOKEN = '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as const
-export const WETH = '0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73' as const
-export const USDG = '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168' as const
-export const UP_NFPM = '0x07F44c47743A2f36414A82b9F558ECFCf0EEdCEf' as const
-export const UNI_NFPM = '0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3' as const
+export const UP_TOKEN = NET.upToken
+export const WETH = NET.weth
+export const USDG = NET.usdg
+export const UP_NFPM = NET.upNfpm
+export const UNI_NFPM = NET.uniNfpm
 
 export interface ManagedPool {
   label: string

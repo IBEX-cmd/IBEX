@@ -21,3 +21,6 @@ cbor_metadata = false
 # be at or after the state under test — #110679 exists here, verified. Bump it
 # deliberately when testing something newer; that is a decision, not a default.
 fork_block_number = 50433334
+
+# testnet shakedown: DeployTestnetWorld reads the official Uniswap artifacts
+fs_permissions = [{ access = "read-write", path = "./testnet-artifacts" }]

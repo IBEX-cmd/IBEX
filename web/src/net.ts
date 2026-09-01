@@ -1,0 +1,48 @@
+// Network switch: the same app serves mainnet (default) and the testnet
+// shakedown world. Build with VITE_NET=testnet to point every address,
+// RPC and chain parameter at chain 46630; nothing else in the app should
+// branch on network — it reads this module's exports.
+import { TESTNET } from './testnet.gen'
+
+export const IS_TESTNET = import.meta.env.VITE_NET === 'testnet'
+
+export const NET = IS_TESTNET ? {
+  chainId: TESTNET.chainId,
+  name: TESTNET.name,
+  rpcs: TESTNET.rpcs as unknown as string[],
+  explorer: TESTNET.explorer,
+  vault: TESTNET.vault as `0x${string}`,
+  gasBank: TESTNET.gasBank as `0x${string}`,
+  zap: TESTNET.zap as `0x${string}` | null,
+  weth: TESTNET.weth as `0x${string}`,
+  usdg: TESTNET.usdg as `0x${string}`,
+  uniNfpm: TESTNET.uniNfpm as `0x${string}`,
+  // no up. protocol on testnet; the up-lane consts fall back to harmless
+  // stand-ins (the ops page and UP pricing are mainnet-only surfaces)
+  upNfpm: TESTNET.uniNfpm as `0x${string}`,
+  upToken: '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as `0x${string}`,
+  uniRouter: TESTNET.router02 as `0x${string}`,
+  upRouter: TESTNET.router02 as `0x${string}`,
+} : {
+  chainId: 4663,
+  name: 'Robinhood Chain',
+  rpcs: ['https://rpc.mainnet.chain.robinhood.com', 'https://robinhood-rpc.publicnode.com'],
+  explorer: 'https://robinhoodchain.blockscout.com',
+  vault: '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed' as `0x${string}`,
+  gasBank: '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1' as `0x${string}`,
+  zap: '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f' as `0x${string}` | null,
+  weth: '0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73' as `0x${string}`,
+  usdg: '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168' as `0x${string}`,
+  uniNfpm: '0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3' as `0x${string}`,
+  upNfpm: '0x07F44c47743A2f36414A82b9F558ECFCf0EEdCEf' as `0x${string}`,
+  upToken: '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as `0x${string}`,
+  uniRouter: '0xCaf681a66D020601342297493863E78C959E5cb2' as `0x${string}`,
+  upRouter: '0xC062b870E813fcA720f1e002c234369Ab3aB9415' as `0x${string}`,
+}
+
+/** The testnet's single listed pool, consumed by vaultdata's VAULT_POOLS. */
+export const TESTNET_POOL = IS_TESTNET ? {
+  pool: TESTNET.pool as `0x${string}`,
+  weth: TESTNET.weth as `0x${string}`,
+  usdg: TESTNET.usdg as `0x${string}`,
+} : null
