@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import './ibex.css'
-import wordmark from './assets/ibex-wordmark.png'
 import upMark from './assets/up-mark.svg'
 import uniMark from './assets/uniswap-mark.png'
+import { Brand } from './ui'
 import { VAULT_POOLS, fetchBandRecs, type BandRecs, type Venue } from './vaultdata'
 
 /** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
@@ -22,8 +22,6 @@ const TG_URL: string | null = null
 /** Below this, a deposit of ordinary size IS the book. Said out loud. */
 const THIN_USD = 1000
 
-const maskOf = (url: string) => ({ WebkitMaskImage: `url(${url})`, maskImage: `url(${url})` })
-
 const fmtUsd = (v: number | undefined) =>
   v == null ? '—'
     : v >= 1000 ? `$${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k`
@@ -41,9 +39,7 @@ export default function Pools({ onOpen, onHome }: {
   return (
     <div className="ibex">
       <nav className="anav boardnav">
-        <button className="bbrand" onClick={onHome} aria-label="IBEX — home">
-          <span className="bmark bword" style={maskOf(wordmark)} />
-        </button>
+        <Brand onHome={onHome} />
         <div className="venues">
           {VENUES.map((v) => (
             <button key={v.id} className={`vtab vmark ${venue === v.id ? 'on' : ''}`} onClick={() => setVenue(v.id)}>
@@ -72,8 +68,15 @@ export default function Pools({ onOpen, onHome }: {
 
       <div className="poolboard">
         {pools.map((vp) => {
+          // Three honest states (audit 2026-09-01): still LOADING the recs
+          // file, loaded but this pool has NO recorded history yet, and
+          // measured. The old cards rendered all three identically, so the
+          // thin-book warning could never fire on exactly the young pools
+          // most likely to be thin.
+          const loading = recs === null
           const pr = recs?.pools[vp.pool]?.profiles
           const bal = pr?.balanced ?? pr?.conservative ?? pr?.aggressive
+          const unmeasured = !loading && !bal
           const thin = bal?.capacity_usd != null && bal.capacity_usd < THIN_USD
           return (
             <button key={vp.poolId} className="poolcard" onClick={() => onOpen(vp.poolId)}>
@@ -81,17 +84,19 @@ export default function Pools({ onOpen, onHome }: {
                 <strong>{vp.label}</strong>
                 {vp.gauged && <span className="chip-ish">GAUGED</span>}
               </div>
-              <div className={`pccap ${thin ? 'thin' : ''}`}>
-                <span className="pcnum">{fmtUsd(bal?.capacity_usd)}</span>
+              <div className={`pccap ${thin || unmeasured ? 'thin' : ''}`}>
+                <span className="pcnum">{loading ? '…' : unmeasured ? '?' : fmtUsd(bal?.capacity_usd)}</span>
                 <span className="pclbl">capacity</span>
               </div>
               <div className="pcstats">
-                <span><em>{bal ? `${Math.round(bal.in_range_pct)}%` : '—'}</em> in range</span>
-                <span><em>{bal ? `${(bal.width_bps / 100).toFixed(bal.width_bps >= 1000 ? 0 : 1)}%` : '—'}</em> band</span>
+                <span><em>{loading ? '…' : bal ? `${Math.round(bal.in_range_pct)}%` : '—'}</em> in range</span>
+                <span><em>{loading ? '…' : bal ? `${(bal.width_bps / 100).toFixed(bal.width_bps >= 1000 ? 0 : 1)}%` : '—'}</em> band</span>
               </div>
               <div className="pcfoot dim">
-                {thin ? 'thin book — a small deposit is most of it' :
-                  vp.gauged ? 'swap fees + UP emissions' : 'swap fees only'}
+                {loading ? 'loading recorded behaviour…'
+                  : unmeasured ? 'young pool — no recorded history yet, size unknown'
+                  : thin ? 'thin book — a small deposit is most of it'
+                  : vp.gauged ? 'swap fees + UP emissions' : 'swap fees only'}
                 <span className="pcgo">open →</span>
               </div>
             </button>

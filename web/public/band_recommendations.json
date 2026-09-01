@@ -1,5 +1,5 @@
 {
- "generated": 1788173128,
+ "generated": 1788273847,
  "samples": 16103,
  "window_h": 309.7,
  "size_usd": 1000,
@@ -1143,40 +1143,40 @@
    "tick_spacing": 2000,
    "profiles": {
     "aggressive": {
-     "width_spacings": 50,
-     "width_bps": 100000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 300,
-     "est_net_pct_day": -0.635,
+     "est_net_pct_day": -1.496,
      "rebal_per_day": 0.0,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.046,
+     "fees_pct_day": 0.095,
      "emis_pct_day": 0.0,
-     "book_share_pct": 65.0,
-     "capacity_usd": 1547.0
+     "book_share_pct": 69.4,
+     "capacity_usd": 658.0
     },
     "balanced": {
-     "width_spacings": 50,
-     "width_bps": 100000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 900,
-     "est_net_pct_day": -0.635,
+     "est_net_pct_day": -1.496,
      "rebal_per_day": 0.0,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.046,
+     "fees_pct_day": 0.095,
      "emis_pct_day": 0.0,
-     "book_share_pct": 65.0,
-     "capacity_usd": 1547.0
+     "book_share_pct": 69.4,
+     "capacity_usd": 658.0
     },
     "conservative": {
-     "width_spacings": 50,
-     "width_bps": 100000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 3600,
-     "est_net_pct_day": -0.635,
+     "est_net_pct_day": -1.496,
      "rebal_per_day": 0.0,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.046,
+     "fees_pct_day": 0.095,
      "emis_pct_day": 0.0,
-     "book_share_pct": 65.0,
-     "capacity_usd": 1547.0
+     "book_share_pct": 69.4,
+     "capacity_usd": 658.0
     }
    }
   },
@@ -1209,16 +1209,16 @@
      "capacity_usd": 1491.0
     },
     "conservative": {
-     "width_spacings": 20,
-     "width_bps": 40000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 3600,
-     "est_net_pct_day": 8.432,
-     "rebal_per_day": 0.0,
+     "est_net_pct_day": 10.421,
+     "rebal_per_day": 0.1,
      "in_range_pct": 100.0,
-     "fees_pct_day": 7.794,
-     "emis_pct_day": 5.85,
-     "book_share_pct": 6.2,
-     "capacity_usd": 2175.0
+     "fees_pct_day": 10.112,
+     "emis_pct_day": 7.946,
+     "book_share_pct": 8.3,
+     "capacity_usd": 1491.0
     }
    }
   },
@@ -1419,16 +1419,16 @@
      "capacity_usd": 9291.0
     },
     "conservative": {
-     "width_spacings": 20,
-     "width_bps": 40000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 3600,
-     "est_net_pct_day": 1.022,
+     "est_net_pct_day": 1.591,
      "rebal_per_day": 0.0,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.265,
-     "emis_pct_day": 0.812,
-     "book_share_pct": 0.3,
-     "capacity_usd": 22669.0
+     "fees_pct_day": 0.426,
+     "emis_pct_day": 1.254,
+     "book_share_pct": 0.5,
+     "capacity_usd": 14108.0
     }
    }
   },
@@ -1461,16 +1461,16 @@
      "capacity_usd": 6127.0
     },
     "conservative": {
-     "width_spacings": 20,
-     "width_bps": 40000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 3600,
-     "est_net_pct_day": 0.631,
+     "est_net_pct_day": 0.992,
      "rebal_per_day": 0.0,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.19,
-     "emis_pct_day": 0.454,
-     "book_share_pct": 0.3,
-     "capacity_usd": 27895.0
+     "fees_pct_day": 0.305,
+     "emis_pct_day": 0.707,
+     "book_share_pct": 0.5,
+     "capacity_usd": 17361.0
     }
    }
   },
@@ -1545,16 +1545,16 @@
      "capacity_usd": 4481.0
     },
     "conservative": {
-     "width_spacings": 20,
-     "width_bps": 40000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 3600,
-     "est_net_pct_day": 0.755,
+     "est_net_pct_day": 1.141,
      "rebal_per_day": 0.0,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.121,
-     "emis_pct_day": 0.673,
-     "book_share_pct": 0.3,
-     "capacity_usd": 20369.0
+     "fees_pct_day": 0.193,
+     "emis_pct_day": 1.01,
+     "book_share_pct": 0.5,
+     "capacity_usd": 12606.0
     }
    }
   },
@@ -1563,40 +1563,40 @@
    "tick_spacing": 2000,
    "profiles": {
     "aggressive": {
-     "width_spacings": 50,
-     "width_bps": 100000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 300,
-     "est_net_pct_day": -0.171,
-     "rebal_per_day": 0.0,
+     "est_net_pct_day": -0.955,
+     "rebal_per_day": 0.1,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.054,
-     "emis_pct_day": 1.76,
-     "book_share_pct": 0.4,
-     "capacity_usd": 7911.0
+     "fees_pct_day": 0.109,
+     "emis_pct_day": 2.211,
+     "book_share_pct": 0.8,
+     "capacity_usd": 3423.0
     },
     "balanced": {
-     "width_spacings": 50,
-     "width_bps": 100000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 900,
-     "est_net_pct_day": -0.171,
-     "rebal_per_day": 0.0,
+     "est_net_pct_day": -0.955,
+     "rebal_per_day": 0.1,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.054,
-     "emis_pct_day": 1.76,
-     "book_share_pct": 0.4,
-     "capacity_usd": 7911.0
+     "fees_pct_day": 0.109,
+     "emis_pct_day": 2.211,
+     "book_share_pct": 0.8,
+     "capacity_usd": 3423.0
     },
     "conservative": {
-     "width_spacings": 50,
-     "width_bps": 100000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 3600,
-     "est_net_pct_day": -0.171,
-     "rebal_per_day": 0.0,
+     "est_net_pct_day": -0.955,
+     "rebal_per_day": 0.1,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.054,
-     "emis_pct_day": 1.76,
-     "book_share_pct": 0.4,
-     "capacity_usd": 7911.0
+     "fees_pct_day": 0.109,
+     "emis_pct_day": 2.211,
+     "book_share_pct": 0.8,
+     "capacity_usd": 3423.0
     }
    }
   },
@@ -1605,40 +1605,40 @@
    "tick_spacing": 2000,
    "profiles": {
     "aggressive": {
-     "width_spacings": 50,
-     "width_bps": 100000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 300,
-     "est_net_pct_day": 4.864,
-     "rebal_per_day": 0.0,
+     "est_net_pct_day": 3.759,
+     "rebal_per_day": 0.1,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.152,
-     "emis_pct_day": 6.107,
-     "book_share_pct": 0.7,
-     "capacity_usd": 4087.0
+     "fees_pct_day": 0.272,
+     "emis_pct_day": 6.434,
+     "book_share_pct": 1.1,
+     "capacity_usd": 1790.0
     },
     "balanced": {
-     "width_spacings": 50,
-     "width_bps": 100000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 900,
-     "est_net_pct_day": 4.864,
-     "rebal_per_day": 0.0,
+     "est_net_pct_day": 3.759,
+     "rebal_per_day": 0.1,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.152,
-     "emis_pct_day": 6.107,
-     "book_share_pct": 0.7,
-     "capacity_usd": 4087.0
+     "fees_pct_day": 0.272,
+     "emis_pct_day": 6.434,
+     "book_share_pct": 1.1,
+     "capacity_usd": 1790.0
     },
     "conservative": {
-     "width_spacings": 50,
-     "width_bps": 100000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 3600,
-     "est_net_pct_day": 4.864,
-     "rebal_per_day": 0.0,
+     "est_net_pct_day": 3.759,
+     "rebal_per_day": 0.1,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.152,
-     "emis_pct_day": 6.107,
-     "book_share_pct": 0.7,
-     "capacity_usd": 4087.0
+     "fees_pct_day": 0.272,
+     "emis_pct_day": 6.434,
+     "book_share_pct": 1.1,
+     "capacity_usd": 1790.0
     }
    }
   },
@@ -1671,16 +1671,16 @@
      "capacity_usd": 609.0
     },
     "conservative": {
-     "width_spacings": 20,
-     "width_bps": 40000,
+     "width_spacings": 10,
+     "width_bps": 20000,
      "delay_s": 3600,
-     "est_net_pct_day": 2.982,
+     "est_net_pct_day": 3.303,
      "rebal_per_day": 0.0,
      "in_range_pct": 100.0,
-     "fees_pct_day": 0.245,
-     "emis_pct_day": 2.871,
-     "book_share_pct": 4.1,
-     "capacity_usd": 1505.0
+     "fees_pct_day": 0.386,
+     "emis_pct_day": 3.133,
+     "book_share_pct": 6.4,
+     "capacity_usd": 932.0
     }
    }
   },

@@ -25,11 +25,21 @@ function roundDownToSpacing(tick: number, spacing: number): number {
  *  Note it is not symmetric about the current tick: the width is snapped down
  *  to a multiple of the spacing and laid upward from a rounded base, so the
  *  required token ratio is near 50/50 by value but rarely exactly it. */
+/** The width the vault will ACTUALLY mint for a requested widthBps: snapped
+ *  down to a multiple of the spacing, floored at one spacing (TickMath
+ *  _roundWidth). Exposed so forms can display and submit the effective width
+ *  instead of a number the pool will silently override — on a ts2000 pool a
+ *  requested 2% otherwise mints a ~22% band while the card still says 2%. */
+export function snapWidth(widthBps: number, spacing: number): number {
+  const total = widthBps > MAX_WIDTH_TICKS ? MAX_WIDTH_TICKS : widthBps
+  let w = Math.trunc(total / spacing) * spacing
+  if (w < spacing) w = spacing
+  return w
+}
+
 export function centeredRange(currentTick: number, spacing: number, widthBps: number):
     { tickLower: number; tickUpper: number } | null {
-  const total = widthBps > MAX_WIDTH_TICKS ? MAX_WIDTH_TICKS : widthBps
-  let roundedWidth = Math.trunc(total / spacing) * spacing
-  if (roundedWidth < spacing) roundedWidth = spacing
+  const roundedWidth = snapWidth(widthBps, spacing)
   const base = roundDownToSpacing(currentTick, spacing)
   const spacesBelow = Math.trunc((roundedWidth / spacing - 1) / 2)
   let tickLower = base - spacesBelow * spacing
@@ -135,7 +145,7 @@ export function planZap(args: {
     // report a price 36% away. A trade that genuinely moves the price that
     // far cannot be zapped sensibly, so decline rather than quote a number
     // the model cannot support.
-    if (Math.abs(next - args.tick) > args.widthBps) return null
+    if (Math.abs(next - args.tick) > snapWidth(args.widthBps, args.spacing)) return null
     workTick = next
     const b = centeredRange(workTick, args.spacing, args.widthBps)
     if (!b) break

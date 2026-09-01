@@ -3,6 +3,16 @@
 // user positions inside the vault, their gas tank, and pool metadata.
 import { client, POOL_ABI, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, WETH, USDG } from './chain'
 
+import { keccak256, toBytes } from 'viem'
+
+/** poolId = keccak256 of the registration preimage used at addPoolDirect
+ *  ("up:<T0>/<T1>:ts<N>" / "uni:<T0>/<T1>:f<fee>"; the two originals predate
+ *  the suffix convention). Derived at module load so a pool entry cannot
+ *  carry a mistyped hash — the class of error that shipped six checksum bugs
+ *  on 2026-08-31. A wrong PREIMAGE still fails loudly: the vault lookup
+ *  misses and the pool renders inactive, instead of a silent wrong-id read. */
+const pid = (preimage: string) => keccak256(toBytes(preimage))
+
 export const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed' as const
 export const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1' as const
 
@@ -86,7 +96,7 @@ const POOLS_T = '0x385b36Ff682Ab4C76E7c37A66b96aABC466471d5' as const
  *  addPoolDirect; the phantom fee-helper entry is deliberately excluded. */
 export const VAULT_POOLS: VaultPool[] = [
   {
-    poolId: '0xdce03f94469e94648eed91bce874f1027da27547c68df4522868f00a87405744',
+    poolId: pid('up:WETH/USDG'),
     label: 'WETH / USDG', venue: 'up',
     pool: '0x16679e2ac1A798865eCf1c1639e67693ddB1C220',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
@@ -96,42 +106,42 @@ export const VAULT_POOLS: VaultPool[] = [
   // poolId = keccak256("up:<T0>/<T1>:ts<N>") — the ts suffix keeps ids unique
   // across same-pair pools with different spacings (e.g. CASHCAT/WETH ts60).
   {
-    poolId: '0x3cbc03f06ce84be2ffca6dc1272dab8afbb03ecc2fa56613374e277319cb1783',
+    poolId: pid('up:CASHCAT/WETH:ts200'),
     label: 'CASHCAT / WETH', venue: 'up',
     pool: '0x4E8649Be40aE67EBbcff99C291B92eE03015917b',
     token0: { symbol: 'CASHCAT', decimals: 18, addr: CASHCAT }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
     tickSpacing: 200, gauged: true,
   },
   {
-    poolId: '0x05116b38f0efd3e6287840df9445aa0223645e387606d9a70f20d2c073f579bf',
+    poolId: pid('up:WETH/YARD:ts2000'),
     label: 'WETH / YARD', venue: 'up',
     pool: '0xEbc250ae14467403029D4943CA4ad4B53B511f34',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'YARD', decimals: 18, addr: YARD },
     tickSpacing: 2000, gauged: true,
   },
   {
-    poolId: '0xf68f5b39485eec214ae0fc246a183d9f15eb841ca1a0977fcabf5f3a4fa22071',
+    poolId: pid('up:YARD/STONKBROKER:ts2000'),
     label: 'YARD / STONKBROKER', venue: 'up',
     pool: '0x1BD5b5315e5350836bd033eF8C0679E5840E5740',
     token0: { symbol: 'YARD', decimals: 18, addr: YARD }, token1: { symbol: 'STONKBROKER', decimals: 18, addr: STONKBROKER },
     tickSpacing: 2000, gauged: true,
   },
   {
-    poolId: '0x414e0011544e74768f0c40d6114f5a8953068c20fca10c8ce896aa75406752cd',
+    poolId: pid('up:USDG/GME:ts2000'),
     label: 'USDG / GME', venue: 'up',
     pool: '0x5C4cA790d5944e0D5Eb46456FD1B700bf6040849',
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'GME', decimals: 18, addr: GME },
     tickSpacing: 2000, gauged: true,
   },
   {
-    poolId: '0x9535983d469bbc523fc2514dce36f05c504ff2166f03b1b3093e91a984fb3b3f',
+    poolId: pid('up:UP/STONKBROKER:ts200'),
     label: 'UP / STONKBROKER', venue: 'up',
     pool: '0x73eF7245B40392ae8710dFB5398f270b07E20d1D',
     token0: { symbol: 'UP', decimals: 18, addr: UP }, token1: { symbol: 'STONKBROKER', decimals: 18, addr: STONKBROKER },
     tickSpacing: 200, gauged: true,
   },
   {
-    poolId: '0xa1189dcebd227cd2b23512acb49ab5c97f6bf576b53bb315de85ce3313860643',
+    poolId: pid('up:WETH/UP:ts200'),
     label: 'WETH / UP', venue: 'up',
     pool: '0x23D641FeCcD207E8794c593e8240444A0674C4Ba',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'UP', decimals: 18, addr: UP },
@@ -140,35 +150,35 @@ export const VAULT_POOLS: VaultPool[] = [
   // Manual listings 2026-08-31 (user-picked; thin and/or trending — the
   // capacity headline carries the honesty)
   {
-    poolId: '0xec28fdf2f654f9fe3111a97a08bdeb8297f451da2009161caca4e1d403f53566',
+    poolId: pid('up:WETH/STONKBROKER:ts200'),
     label: 'WETH / STONKBROKER', venue: 'up',
     pool: '0xB11ba9a4d345434c25d625C076f23Ad14abC6B3c',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'STONKBROKER', decimals: 18, addr: STONKBROKER },
     tickSpacing: 200, gauged: true,
   },
   {
-    poolId: '0xc93c49d8dcf13305616879bb0908af638cf7264ebc92e7c1bb1fe5863376b743',
+    poolId: pid('up:WETH/PONS:ts200'),
     label: 'WETH / PONS', venue: 'up',
     pool: '0x25C93DaC3A72E48E67314709f058CCf56C0Cf43a',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'PONS', decimals: 18, addr: PONS },
     tickSpacing: 200, gauged: true,
   },
   {
-    poolId: '0xf98e11b9e2f8565840a34fa74f4cab6fa68ea562172135e0a52677f7b8558d1d',
+    poolId: pid('up:PONS/USDG:ts60'),
     label: 'PONS / USDG', venue: 'up',
     pool: '0x2F393B60eF0CFAf669af63284e5592DC3a657B73',
     token0: { symbol: 'PONS', decimals: 18, addr: PONS }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 60, gauged: true,
   },
   {
-    poolId: '0x54eafae2af35f44f7ab6265043861c22ca9ac341a8e0962c74d02bc6154eb8b4',
+    poolId: pid('up:WETH/TENDIES:ts200'),
     label: 'WETH / TENDIES', venue: 'up',
     pool: '0xD53a623c17A5853838FA140cE5706eA008565dA8',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'TENDIES', decimals: 18, addr: TENDIES },
     tickSpacing: 200, gauged: true,
   },
   {
-    poolId: '0xee164f95d8baf9949771afd68ea1b69a3fc32f482661fba6a2d2ea94d440162d',
+    poolId: pid('up:WETH/AI:ts200'),
     label: 'WETH / AI', venue: 'up',
     pool: '0x1e49a549e9FbbC09e95f7126dCe2071511868aDe',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'AI', decimals: 18, addr: AI },
@@ -177,7 +187,7 @@ export const VAULT_POOLS: VaultPool[] = [
   // Uni lane carries the fee tier in the label: WETH/USDG lists at two tiers,
   // and the tier is real information on every card.
   {
-    poolId: '0x49d4d745c7d4cb9bcaf7fa25e543043e1a723ca874f7ce5cf6dd514decc02b1e',
+    poolId: pid('uni:WETH/USDG'),
     label: 'WETH / USDG · 0.01%', venue: 'uni',
     pool: '0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
@@ -186,63 +196,63 @@ export const VAULT_POOLS: VaultPool[] = [
   // Curated 2026-08-31 (uni telemetry is young — capacity-ranked, one tier
   // per pair). poolId = keccak256("uni:<T0>/<T1>:f<fee>").
   {
-    poolId: '0xb67e6ff9f7a475367516518ab0e1576ef6b119990d3abdebc7bb015450551085',
+    poolId: pid('uni:WETH/USDG:f500'),
     label: 'WETH / USDG · 0.05%', venue: 'uni',
     pool: '0x69BfaF19C9f377BB306a89aEd9F6B07e2c1a8d9a',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: false,
   },
   {
-    poolId: '0x9030653ec7e84c47377ada3b8cdb8619382594b2ac76f73b25fc403750474f64',
+    poolId: pid('uni:USDG/NVDA:f500'),
     label: 'USDG / NVDA · 0.05%', venue: 'uni',
     pool: '0xd4EB21209C4D6093f80B5b84f5C45cc093EA14a3',
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'NVDA', decimals: 18, addr: NVDA },
     tickSpacing: 10, gauged: false,
   },
   {
-    poolId: '0x0f219e2f85df401a5ed5a84eb12bbb16e06656b2c1cf00f5fdd19cd9efbbd51f',
+    poolId: pid('uni:USDG/USO:f3000'),
     label: 'USDG / USO · 0.3%', venue: 'uni',
     pool: '0x02175608F1b5E6b5ed221cCFdC7Be197D111D915',
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'USO', decimals: 18, addr: USO },
     tickSpacing: 60, gauged: false,
   },
   {
-    poolId: '0x68c428fbb45d77f745003101f9e505d50288eec246dede22b6fbc0878afc5bb3',
+    poolId: pid('uni:SPCX/USDG:f3000'),
     label: 'SPCX / USDG · 0.3%', venue: 'uni',
     pool: '0xEb07d9587eFD1778dFb9c385Ec43EF6d5F9fE401',
     token0: { symbol: 'SPCX', decimals: 18, addr: SPCX }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 60, gauged: false,
   },
   {
-    poolId: '0x649685534ef3e7fdd7f458a75f4e7148246a5195b5272ea5910d3abf4e6fb426',
+    poolId: pid('uni:USDG/AAPL:f3000'),
     label: 'USDG / AAPL · 0.3%', venue: 'uni',
     pool: '0x783C9bbB765047CFdD2b84b92b2Ca9F11D34b7Ed',
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'AAPL', decimals: 18, addr: AAPL },
     tickSpacing: 60, gauged: false,
   },
   {
-    poolId: '0x58fbed2960ab0ba84749ccca5d74cfad224ae213dc3f80e5a2c48ab4e9c0c1c2',
+    poolId: pid('uni:USDG/MSFT:f3000'),
     label: 'USDG / MSFT · 0.3%', venue: 'uni',
     pool: '0xeb60bCD1D920ad6E102690CCFC6fB488899E1510',
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'MSFT', decimals: 18, addr: MSFT },
     tickSpacing: 60, gauged: false,
   },
   {
-    poolId: '0xc2fde21a1ed60e44ac43da19d437e8d00387fd82632e2047b137e2001837d2ed',
+    poolId: pid('uni:SPY/USDG:f3000'),
     label: 'SPY / USDG · 0.3%', venue: 'uni',
     pool: '0xA43b424Bc609495AED4BCD88d654934b510B0aD9',
     token0: { symbol: 'SPY', decimals: 18, addr: SPY }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 60, gauged: false,
   },
   {
-    poolId: '0x71e435df951f16c1de34e41c85e108edafe7011e7144f35dfc13fcfb5a887871',
+    poolId: pid('uni:TSLA/USDG:f3000'),
     label: 'TSLA / USDG · 0.3%', venue: 'uni',
     pool: '0xf4ACdAEEB7022862A763C9B1B885e11191c889E3',
     token0: { symbol: 'TSLA', decimals: 18, addr: TSLA }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 60, gauged: false,
   },
   {
-    poolId: '0x59a9cb264b32716e172d1a8ae8632490d10252fe8fd2c7170aa4b4b28dd4cfa6',
+    poolId: pid('uni:GOOGL/USDG:f500'),
     label: 'GOOGL / USDG · 0.05%', venue: 'uni',
     pool: '0x34D0dC122CF9A8Eb296fC5e0D3A233625D7d19b7',
     token0: { symbol: 'GOOGL', decimals: 18, addr: GOOGL }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
@@ -252,7 +262,7 @@ export const VAULT_POOLS: VaultPool[] = [
   // the deep cbBTC/USDG liquidity is on Uniswap V4, which needs its own
   // adapter before the vault can touch it)
   {
-    poolId: '0xda89bf09963ac4ae18e28527bfcba1011d5b47f873b418272cc8149ac515810d',
+    poolId: pid('uni:WETH/cbBTC:f3000'),
     label: 'WETH / cbBTC · 0.3%', venue: 'uni',
     pool: '0xD30e44aaE604B42a63f6F9A8109FD0408F35b9fb',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'cbBTC', decimals: 8, addr: CBBTC },
@@ -261,42 +271,42 @@ export const VAULT_POOLS: VaultPool[] = [
   // Memes (user-picked; freshly added to the recorder, so capacity/band data
   // arrives over the coming days — cards show em dashes until then)
   {
-    poolId: '0xf974084e5e415d8642595760eb541d95d6def4e356ff7a7812af89a480e3be3a',
+    poolId: pid('uni:WETH/IF:f10000'),
     label: 'WETH / IF · 1%', venue: 'uni',
     pool: '0x39A200271525E9641e799127bdAB299DAeF21953',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'IF', decimals: 18, addr: IF },
     tickSpacing: 200, gauged: false,
   },
   {
-    poolId: '0x1ac174ea9ba3a8f6b713db69084a84b314ac93981db192282075c6033d130657',
+    poolId: pid('uni:WETH/AI:f10000'),
     label: 'WETH / AI · 1%', venue: 'uni',
     pool: '0xc4a21f9d6485FC5893DD4A491B320a83DAF4Da1D',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'AI', decimals: 18, addr: AI },
     tickSpacing: 200, gauged: false,
   },
   {
-    poolId: '0xfeb0ec1aba023518ff19ad0e66b7e25fa981954e2681a5b233134c0e6443e72e',
+    poolId: pid('uni:WETH/JUGGERNAUT:f10000'),
     label: 'WETH / JUGGERNAUT · 1%', venue: 'uni',
     pool: '0x588b0785f50063260003B7790C42f1eF74902746',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'JUGGERNAUT', decimals: 18, addr: JUGGERNAUT },
     tickSpacing: 200, gauged: false,
   },
   {
-    poolId: '0xd34fd0c6999b66b245bf52b3e1c8762e4e8c207e8b97330e581573e047ac657b',
+    poolId: pid('uni:WETH/POOLS:f10000'),
     label: 'WETH / POOLS · 1%', venue: 'uni',
     pool: '0x18C346687DE02eE8814364148F0825EB7f674D44',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'POOLS', decimals: 18, addr: POOLS_T },
     tickSpacing: 200, gauged: false,
   },
   {
-    poolId: '0xe1d3afd309bcacef10558527f03403b917194338ec22c96379306ea960580ac5',
+    poolId: pid('uni:WETH/PONS:f3000'),
     label: 'WETH / PONS · 0.3%', venue: 'uni',
     pool: '0xEd50bDeeA8aDC232f159486192a4157281D722ff',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'PONS', decimals: 18, addr: PONS },
     tickSpacing: 60, gauged: false,
   },
   {
-    poolId: '0x98f692f175b22c089e549efaddcc38251e11a211bf9820ee194ef32c38521535',
+    poolId: pid('uni:CASHCAT/WETH:f10000'),
     label: 'CASHCAT / WETH · 1%', venue: 'uni',
     pool: '0xA70fc67C9F69da90B63a0e4C05D229954574E313',
     token0: { symbol: 'CASHCAT', decimals: 18, addr: CASHCAT }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
@@ -582,13 +592,18 @@ export interface BandRecs {
   pools: Record<string, PoolRecs>
 }
 
-/** Band recommendations computed from recorded pool behaviour (regenerated
- *  every 6h on the keeper box; bundled copy refreshed at deploy time). */
-export async function fetchBandRecs(): Promise<BandRecs | null> {
-  try {
-    const r = await fetch('/band_recommendations.json')
-    return r.ok ? await r.json() as BandRecs : null
-  } catch { return null }
+/** Band recommendations computed from recorded pool behaviour. One fetch per
+ *  session shared by every consumer (board + dashboard both mount-fetch), and
+ *  `no-store` because the file lives un-hashed in public/ — a browser-cached
+ *  pre-listing copy silently blanked every new card's capacity. */
+let recsOnce: Promise<BandRecs | null> | undefined
+export function fetchBandRecs(): Promise<BandRecs | null> {
+  return recsOnce ??= (async () => {
+    try {
+      const r = await fetch('/band_recommendations.json', { cache: 'no-store' })
+      return r.ok ? await r.json() as BandRecs : null
+    } catch { return null }
+  })()
 }
 
 // ── zap ──────────────────────────────────────────────────────────────────────

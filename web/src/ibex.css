@@ -11,12 +11,6 @@
   padding: 16px 0; border-bottom: 1px solid var(--ib-line, #1e2b25);
   position: sticky; top: 0; background: var(--ib-bg, #0b0f0d); z-index: 5;
 }
-.homelink {
-  background: none; border: none; color: var(--ib-dim, #8b9a92);
-  font: inherit; letter-spacing: 0.1em; cursor: pointer; padding: 6px 0;
-}
-.homelink:hover { color: var(--ib-green, #3ddc84); }
-
 .venues { display: flex; gap: 4px; margin-left: 6px; }
 .vtab {
   font: inherit; cursor: pointer; padding: 7px 15px; border-radius: 7px;

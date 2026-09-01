@@ -9,14 +9,10 @@ import {
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs,
   type VaultPool, type VaultPosition,
 } from './vaultdata'
-import { planZap } from './zap'
+import { planZap, snapWidth } from './zap'
 import { connect, disconnect, errText, sendTx, useAccount } from './wallet'
 import './ibex.css'
-import wordmarkAsset from './assets/ibex-wordmark.png'
-
-const wordmarkMask = {
-  WebkitMaskImage: `url(${wordmarkAsset})`, maskImage: `url(${wordmarkAsset})`,
-}
+import { Brand } from './ui'
 
 /** Slippage floor on the zap's swap leg. 1% is loose enough to survive a
  *  block of drift on these books and tight enough to stop a sandwich. */
@@ -42,6 +38,12 @@ const ago = (sec: number) => {
 }
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+
+/** Display decimals for a token amount. Only 6-decimal stables read well at
+ *  two places; a 2dp cbBTC or WETH amount renders a real position as 0.00
+ *  (audit 2026-09-01). */
+const showDecs = (decimals: number) => decimals === 6 ? 2 : 5
+const fmtN = (v: number, decimals: number) => v.toFixed(showDecs(decimals))
 
 /** Range visual: the band, the live price marker, and how much room is left
  *  on each side. Out-of-range positions show which way they fell out. */
@@ -181,11 +183,21 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const a0 = useMemo(() => { try { return parseUnits(v0 || '0', vp.token0.decimals) } catch { return -1n } }, [v0, vp])
   const a1 = useMemo(() => { try { return parseUnits(v1 || '0', vp.token1.decimals) } catch { return -1n } }, [v1, vp])
   const widthBps = Math.round(Number(widthPct) * 100)
-  const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || !(widthBps >= 10 && widthBps <= 24000)
+  // What the vault will actually mint: snapped to the pool's spacing, floored
+  // at one spacing. On coarse pools (ts2000) a typed 2% otherwise mints ~22%
+  // while every display keeps saying 2% (audit 2026-09-01) — so the SNAPPED
+  // width is what gets submitted, planned against, and shown.
+  const effWidth = snapWidth(widthBps, vp.tickSpacing)
+  const widthTooWide = widthBps > 24000 // vault maxRangeWidthBps
+  const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || widthBps < 10 || widthTooWide
 
-  // WETH shortfall the wallet could cover by wrapping ETH (leave dust for gas)
-  const isWeth = (sym: string) => sym === 'WETH'
-  const wethGap = balances && isWeth(vp.token0.symbol) && a0 > balances.t0 ? a0 - balances.t0 : 0n
+  // WETH shortfall the wallet could cover by wrapping ETH (leave dust for
+  // gas). WETH can sit on either side — CASHCAT/WETH lists it as token1.
+  const wethTok = vp.token0.symbol === 'WETH' ? vp.token0
+    : vp.token1.symbol === 'WETH' ? vp.token1 : null
+  const wethAmt = wethTok === vp.token0 ? a0 : a1
+  const wethBal = (wethTok === vp.token0 ? balances?.t0 : balances?.t1) ?? 0n
+  const wethGap = balances && wethTok && wethAmt > wethBal ? wethAmt - wethBal : 0n
   const canWrap = balances && wethGap > 0n && balances.eth > wethGap + parseUnits('0.0002', 18)
 
   // What the band actually needs versus what was typed. Null when the amounts
@@ -195,11 +207,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     try {
       return planZap({
         bal0: a0, bal1: a1, tick: pool.tick, spacing: vp.tickSpacing,
-        widthBps, feePips: pool.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
+        widthBps: effWidth, feePips: pool.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
         liquidity: pool.liquidity,
       })
     } catch { return null }
-  }, [pool, a0, a1, widthBps, vp, bad])
+  }, [pool, a0, a1, effWidth, vp, bad])
 
   const zapping = zapOn && plan !== null
   const zapTok = plan?.sellToken0 ? vp.token0 : vp.token1
@@ -210,7 +222,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
    *  paused vault — and clicking again must not sell a second time. Keyed to
    *  the inputs, so changing them starts over honestly. */
   const zapped = useRef<{ key: string; d0: bigint; d1: bigint } | null>(null)
-  const planKey = `${vp.poolId}:${a0}:${a1}:${widthBps}`
+  const planKey = `${vp.poolId}:${a0}:${a1}:${effWidth}`
 
   /** Sell the slice the band doesn't need, and report what came back. The zap
    *  is handed only that slice — never the whole deposit — so the approval it
@@ -256,7 +268,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       if (!now) throw new Error('could not read the pool price — try again')
       const fresh = planZap({
         bal0: a0, bal1: a1, tick: now.tick, spacing: vp.tickSpacing,
-        widthBps, feePips: now.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
+        widthBps: effWidth, feePips: now.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
         liquidity: now.liquidity,
       })
       if (fresh) {
@@ -276,13 +288,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     if (d0 > 0n && d1 > 0n) {
       await sendTx({
         address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'deposit',
-        args: [vp.poolId, d0, d1, widthBps, BigInt(delay), auto, comp, deadline, zeroAddress],
+        args: [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, zeroAddress],
       })
     } else {
       const tok = d0 > 0n ? vp.token0 : vp.token1
       await sendTx({
         address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'depositSingleSided',
-        args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, widthBps, BigInt(delay), auto, comp, deadline, zeroAddress],
+        args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, effWidth, BigInt(delay), auto, comp, deadline, zeroAddress],
       })
     }
     zapped.current = null
@@ -291,7 +303,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
 
   const balRow = (tok: { symbol: string; decimals: number }, bal: bigint | undefined, set: (s: string) => void) => (
     <span className="balrow dim">
-      balance {bal !== undefined ? fmt(bal, tok.decimals, tok.decimals === 6 ? 2 : 5) : '…'}
+      balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
       {bal !== undefined && bal > 0n && (
         <button className="linkbtn" onClick={() => set(formatUnits(bal, tok.decimals))}>max</button>
       )}
@@ -318,16 +330,28 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           {balRow(vp.token1, balances?.t1, setV1)}
         </label>
       </div>
-      {wethGap > 0n && (
+      {wethGap > 0n && wethTok && (
         <div className="wrapnote">
           {fmt(wethGap, 18, 6)} WETH short.{' '}
           {canWrap
             ? <button className="linkbtn" disabled={!!busy}
                 onClick={() => run('wrapping ETH', () => sendTx({
-                  address: vp.token0.addr, abi: ERC20_ABI, functionName: 'deposit', value: wethGap,
+                  address: wethTok.addr, abi: ERC20_ABI, functionName: 'deposit', value: wethGap,
                 }))}>wrap from ETH</button>
             : <span className="dim">not enough ETH to wrap.</span>}
         </div>
+      )}
+      {widthTooWide && (
+        <div className="wrapnote">
+          this band ({widthPct}%) is wider than the vault allows — 240% is the
+          maximum. pick a narrower band.
+        </div>
+      )}
+      {!widthTooWide && widthBps >= 10 && effWidth !== widthBps && (
+        <span className="dim recnote">
+          this pool's spacing mints bands in {(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 1)}% steps —
+          this deposit will use {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%.
+        </span>
       )}
       {plan && zapTok && zapGet && (
         <div className="zapnote">
@@ -337,7 +361,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </label>
           <span className="dim">
             {zapOn
-              ? <>swaps {fmt(plan.amountIn, zapTok.decimals, zapTok.decimals === 6 ? 2 : 5)} {zapTok.symbol}
+              ? <>swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol}
                   {' '}→ {zapGet.symbol} first, so both sides fit. one extra signature.</>
               : <>your amounts don't match this band — the vault will refund what it can't use.</>}
           </span>
@@ -382,19 +406,23 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
 }
 
 /** Inline editor for an existing position's parameters. */
-function ParamsEditor({ p, run, busy, onDone }: {
-  p: VaultPosition; run: Runner; busy: string; onDone: () => void
+function ParamsEditor({ p, vp, run, busy, onDone }: {
+  p: VaultPosition; vp: VaultPool; run: Runner; busy: string; onDone: () => void
 }) {
   const [widthPct, setWidthPct] = useState((p.widthBps / 100).toString())
   const [delay, setDelay] = useState(p.delaySec)
   const [auto, setAuto] = useState(p.autoSnuggle)
   const [comp, setComp] = useState(p.autoCompound)
   const widthBps = Math.round(Number(widthPct) * 100)
+  const effWidth = snapWidth(widthBps, vp.tickSpacing) // what the keeper will mint
   const bad = !(widthBps >= 10 && widthBps <= 24000)
   return (
     <div className="deprow opts editor">
       <label><span>width %</span>
         <input value={widthPct} onChange={(e) => setWidthPct(e.target.value.trim())} inputMode="decimal" /></label>
+      {!bad && effWidth !== widthBps && (
+        <span className="dim">snaps to {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%</span>
+      )}
       <label><span>delay</span>
         <select value={delay} onChange={(e) => setDelay(Number(e.target.value))}>
           {DELAYS.map((d) => <option key={d.s} value={d.s}>{d.label}</option>)}
@@ -404,7 +432,7 @@ function ParamsEditor({ p, run, busy, onDone }: {
       <button className="act" disabled={bad || !!busy}
         onClick={() => run('saving parameters', () => sendTx({
           address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'updateParameters',
-          args: [p.tokenId, BigInt(delay), widthBps, auto, comp],
+          args: [p.tokenId, BigInt(delay), effWidth, auto, comp],
         })).then((ok) => { if (ok) onDone() })}>Save</button>
     </div>
   )
@@ -588,7 +616,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
       <input placeholder="0.0" value={val} inputMode="decimal" disabled={!!busy}
         onChange={(e) => set(e.target.value.trim())} />
       <span className="balrow dim">
-        balance {bal !== undefined ? fmt(bal, tok.decimals, tok.decimals === 6 ? 2 : 5) : '…'}
+        balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
         {bal !== undefined && bal > 0n && (
           <button className="linkbtn" disabled={!!busy}
             onClick={() => set(formatUnits(bal, tok.decimals))}>max</button>
@@ -638,7 +666,13 @@ function PnlPanel({ p, vp, tick, upPrice }: {
   const amt = positionAmounts(p.liquidity, tick, p.tickLower, p.tickUpper)
   const held = (Number(base.amount0) / d0) * price + Number(base.amount1) / d1
   const now = (amt.amount0 / d0) * price + amt.amount1 / d1
-  const rewards = upPrice ? Number(formatUnits(p.cumulativeRewards, 18)) * upPrice * NET : 0
+  // upPrice is USDG-per-UP, so rewards can only be FOLDED into the total when
+  // this panel is denominated in USDG (audit 2026-09-01: pasting a USDG value
+  // into a WETH- or UP-denominated sum printed 100x phantom gains). On other
+  // pools the claimed UP is shown as its own line instead.
+  const rewardsUsdg = upPrice ? Number(formatUnits(p.cumulativeRewards, 18)) * upPrice * NET : 0
+  const usdgQuoted = vp.token1.symbol === 'USDG'
+  const rewards = usdgQuoted ? rewardsUsdg : 0
   // fees are NOT added to the total: compounded fees already live inside the
   // position's liquidity, and the compounded-vs-paid-out split is unknowable
   // once auto-compound has been toggled — shown as an info line instead
@@ -647,22 +681,28 @@ function PnlPanel({ p, vp, tick, upPrice }: {
   const diff = total - held
   const pct = held > 0 ? (diff / held) * 100 : 0
   const s1 = vp.token1.symbol
+  const f1 = (v: number) => fmtN(v, vp.token1.decimals)
   return (
     <div className="pnl">
       <div>
-        <span className="dim">deposited</span> {(Number(base.amount0) / d0).toFixed(4)} {vp.token0.symbol} + {(Number(base.amount1) / d1).toFixed(2)} {s1}
-        <span className="dim"> · worth {held.toFixed(2)} {s1} if simply held</span>
+        <span className="dim">deposited</span> {fmtN(Number(base.amount0) / d0, vp.token0.decimals)} {vp.token0.symbol} + {f1(Number(base.amount1) / d1)} {s1}
+        <span className="dim"> · worth {f1(held)} {s1} if simply held</span>
       </div>
       <div>
-        <span className="dim">position now</span> {now.toFixed(2)} {s1}
-        {rewards > 0 && <><span className="dim"> · UP earned ≈</span> {rewards.toFixed(2)} {s1} <span className="dim">net of fee</span></>}
+        <span className="dim">position now</span> {f1(now)} {s1}
+        {rewards > 0 && <><span className="dim"> · UP earned ≈</span> {f1(rewards)} {s1} <span className="dim">net of fee</span></>}
       </div>
       <div className={diff >= 0 ? 'ok' : 'warn'}>
-        {diff >= 0 ? '+' : ''}{diff.toFixed(2)} {s1} ({pct >= 0 ? '+' : ''}{pct.toFixed(2)}%) vs holding, at today's prices
+        {diff >= 0 ? '+' : ''}{f1(diff)} {s1} ({pct >= 0 ? '+' : ''}{pct.toFixed(2)}%) vs holding, at today's prices
       </div>
+      {!usdgQuoted && rewardsUsdg > 0 && (
+        <div className="dim">
+          plus ≈{rewardsUsdg.toFixed(2)} USDG of UP emissions net of fee — a different unit, so not folded into the {s1} totals
+        </div>
+      )}
       {feesInfo > 0 && (
         <div className="dim">
-          lifetime trading fees ≈ {feesInfo.toFixed(2)} {s1} — compounded into the position or paid out at claim, so not re-added above
+          lifetime trading fees ≈ {f1(feesInfo)} {s1} — compounded into the position or paid out at claim, so not re-added above
         </div>
       )}
       {!p.autoCompound && (
@@ -678,15 +718,17 @@ function PnlPanel({ p, vp, tick, upPrice }: {
 // that decision has to be made on the price the pool actually holds.
 interface PoolState { tick: number; sqrtP: number }
 
-export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
+export default function Ibex({ onHome, focusPoolId, onBoard }: {
   onHome: () => void
   /** From #/app/<poolId> (the pool board): dashboard opens focused on one pool. */
-  focusPoolId?: string | null
-  onBoard?: () => void
+  focusPoolId: string | null
+  onBoard: () => void
 }) {
-  const focusPool = focusPoolId
+  const focusPool = useMemo(() => focusPoolId
     ? VAULT_POOLS.find((p) => p.poolId.toLowerCase() === focusPoolId.toLowerCase()) ?? null
-    : null
+    : null, [focusPoolId])
+  // a deep link that doesn't resolve is said out loud, not silently rerouted
+  const unknownFocus = focusPoolId !== null && focusPool === null
   const params = new URLSearchParams(location.search)
   const account = useAccount()
   const [addr, setAddr] = useState(params.get('a') || localStorage.getItem('ibex.addr') || '')
@@ -716,65 +758,101 @@ export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
   // pools where the viewed address holds positions — discovery lives on the
   // board. A board click (#/app/<poolId>) focuses one pool regardless, so a
   // first position can be opened there.
-  const heldPoolIds = useMemo(
-    () => new Set(positions.map((p) => p.poolId.toLowerCase())),
+  const pools = useMemo(() => {
+    if (focusPool) return [focusPool]
+    const held = new Set(positions.map((p) => p.poolId.toLowerCase()))
+    return VAULT_POOLS.filter((p) => held.has(p.poolId.toLowerCase()))
+  }, [focusPool, positions])
+  // positions whose pool this build doesn't list — the empty state must not
+  // claim "no positions" about money that is in the vault
+  const unlistedCount = useMemo(() => positions.filter(
+    (p) => !VAULT_POOLS.some((v) => v.poolId.toLowerCase() === p.poolId.toLowerCase())).length,
     [positions])
-  const pools = useMemo(
-    () => focusPool ? [focusPool]
-      : VAULT_POOLS.filter((p) => heldPoolIds.has(p.poolId.toLowerCase())),
-    [focusPool, heldPoolIds])
 
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
 
   const refreshSeq = useRef(0)
+  /** Audit 2026-09-01 rewrite. Phases run in dependency order and each has
+   *  its own failure domain — the old single Promise.all over every listed
+   *  pool meant one bad address or one 429 blanked a funded user's dashboard
+   *  (the exact mechanism of the checksum outage). Only the pools actually
+   *  rendered are fetched, batched through multicall, and a pool that fails
+   *  degrades to one card without state, never the whole page. */
   const refresh = useCallback(async () => {
     const seq = ++refreshSeq.current
     const fresh = () => seq === refreshSeq.current  // a newer refresh (e.g. post-tx) wins
     setLoading(true)
-    try {
-      const ps: Record<string, PoolState> = {}
-      await Promise.all(VAULT_POOLS.map(async (vp) => {
-        const slot0 = await client.readContract({
-          address: vp.pool, abi: vp.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI, functionName: 'slot0',
-        })
-        const s = slot0 as unknown as [bigint, number]
-        ps[vp.pool] = { tick: Number(s[1]), sqrtP: Number(s[0]) / 2 ** 96 }
-      }))
-      if (fresh()) setPoolState(ps)
-      fetchUpPrice().then((v) => { if (fresh()) setUpPrice(v) }).catch(() => {})
-      if (valid) {
+    let firstErr: unknown = null
+
+    // 1. positions + tank — these decide what renders
+    let freshPositions: VaultPosition[] = []
+    if (valid) {
+      try {
         const [pos, tk] = await Promise.all([
           fetchVaultPositions(addr as `0x${string}`),
           fetchTank(addr as `0x${string}`),
         ])
         if (fresh()) { setPositions(pos); setTank(tk) }
-      } else if (fresh()) {
-        setPositions([]); setTank(null)
-      }
-      if (account) {
-        // F8: one balanceOf per UNIQUE token across all pools, not pool #0's pair
-        const tokenAddrs = [...new Set(VAULT_POOLS.flatMap(
+        freshPositions = pos
+      } catch (e) { firstErr = e }
+    } else if (fresh()) {
+      setPositions([]); setTank(null)
+    }
+
+    // 2. pool state, only for the pools this view will actually show
+    const active = focusPool ? [focusPool] : VAULT_POOLS.filter((vp) =>
+      freshPositions.some((p) => p.poolId.toLowerCase() === vp.poolId.toLowerCase()))
+    if (active.length > 0) {
+      try {
+        const res = await client.multicall({
+          contracts: active.map((vp) => ({
+            address: vp.pool, abi: (vp.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI) as never,
+            functionName: 'slot0',
+          })),
+          allowFailure: true,
+        })
+        const ps: Record<string, PoolState> = {}
+        res.forEach((r, i) => {
+          if (r.status === 'success') {
+            const s = r.result as unknown as [bigint, number]
+            ps[active[i].pool] = { tick: Number(s[1]), sqrtP: Number(s[0]) / 2 ** 96 }
+          }
+        })
+        if (fresh()) setPoolState((prev) => ({ ...prev, ...ps }))
+      } catch (e) { firstErr ??= e }
+    }
+    fetchUpPrice().then((v) => { if (fresh()) setUpPrice(v) }).catch(() => {})
+
+    // 3. wallet balances, only for the tokens of rendered pools
+    if (account && active.length > 0) {
+      try {
+        const tokenAddrs = [...new Set(active.flatMap(
           (vp) => [vp.token0.addr.toLowerCase(), vp.token1.addr.toLowerCase()]))]
-        const [eth, ...tok] = await Promise.all([
+        const [eth, tokRes] = await Promise.all([
           client.getBalance({ address: account }),
-          ...tokenAddrs.map((a) => client.readContract({
-            address: a as `0x${string}`, abi: ERC20_ABI, functionName: 'balanceOf', args: [account],
-          }) as Promise<bigint>),
+          client.multicall({
+            contracts: tokenAddrs.map((a) => ({
+              address: a as `0x${string}`, abi: ERC20_ABI as never,
+              functionName: 'balanceOf', args: [account],
+            })),
+            allowFailure: true,
+          }),
         ])
         const byToken: Record<string, bigint> = {}
-        tokenAddrs.forEach((a, i) => { byToken[a] = tok[i] })
+        tokRes.forEach((r, i) => { if (r.status === 'success') byToken[tokenAddrs[i]] = r.result as bigint })
         if (fresh()) setWalletBal({ eth, byToken })
-      } else if (fresh()) setWalletBal(null)
-      if (fresh()) setStatus('')
-    } catch (e) {
-      if (fresh()) setStatus(errText(e))
-    } finally { if (fresh()) setLoading(false) }
-  }, [addr, valid, account])
+      } catch (e) { firstErr ??= e }
+    } else if (!account && fresh()) setWalletBal(null)
+
+    if (fresh()) { setStatus(firstErr ? errText(firstErr) : ''); setLoading(false) }
+  }, [addr, valid, account, focusPool])
 
   useEffect(() => {
-    refresh()
-    const t = setInterval(refresh, 20000)
-    return () => clearInterval(t)
+    // 300ms debounce: typing an address re-creates refresh per keystroke, and
+    // the old effect fired a full sweep for each. Interval skips hidden tabs.
+    const t = setTimeout(refresh, 300)
+    const iv = setInterval(() => { if (!document.hidden) refresh() }, 20000)
+    return () => { clearTimeout(t); clearInterval(iv) }
   }, [refresh])
 
   useEffect(() => { if (valid) localStorage.setItem('ibex.addr', addr) }, [addr, valid])
@@ -812,14 +890,10 @@ export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
   return (
     <div className="ibex">
       <nav className="anav">
-        <button className="bbrand" onClick={onHome} aria-label="IBEX — home">
-          <span className="bmark bword" style={wordmarkMask} />
-        </button>
+        <Brand onHome={onHome} />
         <div className="venues">
-          <button className="vtab" onClick={onBoard ?? onHome}>← all pools</button>
-          {focusPool
-            ? <span className="vtab on">{focusPool.label}</span>
-            : <span className="vtab on">my positions</span>}
+          <button className="vtab" onClick={onBoard}>← all pools</button>
+          <span className="vtab on">{focusPool?.label ?? 'my positions'}</span>
         </div>
         <input className="addr" placeholder="your address 0x…" value={addr}
           onChange={(e) => setAddr(e.target.value.trim())} spellCheck={false} />
@@ -842,16 +916,31 @@ export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
       )}
 
       <div className="poollist">
-        {pools.length === 0 && (
+        {unknownFocus && (
           <div className="empty">
-            {loading && positions.length === 0 ? 'loading…' : (
-              <>
-                {valid ? 'No positions on this address yet. ' : 'Connect or enter an address. '}
-                Pick a pool to open one —{' '}
-                <a href="#/pools">the board</a> shows every pool&apos;s capacity
-                and band shape.
-              </>
-            )}
+            This link points at a pool this app doesn&apos;t know. It may be
+            malformed or newer than this build — <a href="#/pools">the board</a>{' '}
+            lists every live pool.
+          </div>
+        )}
+        {!unknownFocus && pools.length === 0 && (
+          <div className="empty">
+            {loading && positions.length === 0 ? 'loading…' :
+              unlistedCount > 0 ? (
+                <>
+                  {unlistedCount} position{unlistedCount === 1 ? '' : 's'} on this
+                  address sit{unlistedCount === 1 ? 's' : ''} in a pool this build
+                  doesn&apos;t list yet — the funds are in the vault and untouched;
+                  they&apos;ll appear after the next app update.
+                </>
+              ) : (
+                <>
+                  {valid ? 'No positions on this address yet. ' : 'Connect or enter an address. '}
+                  Pick a pool to open one —{' '}
+                  <a href="#/pools">the board</a> shows every pool&apos;s capacity
+                  and band shape.
+                </>
+              )}
           </div>
         )}
         {pools.map((vp: VaultPool) => {
@@ -922,9 +1011,9 @@ export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
                     <div className="holdings">
                       {amt && (
                         <span className="hold">
-                          {(amt.amount0 / 10 ** vp.token0.decimals).toFixed(4)} {vp.token0.symbol}
+                          {fmtN(amt.amount0 / 10 ** vp.token0.decimals, vp.token0.decimals)} {vp.token0.symbol}
                           <span className="dim"> + </span>
-                          {(amt.amount1 / 10 ** vp.token1.decimals).toFixed(2)} {vp.token1.symbol}
+                          {fmtN(amt.amount1 / 10 ** vp.token1.decimals, vp.token1.decimals)} {vp.token1.symbol}
                           <span className="ratio" title={`${ratio0.toFixed(0)}% ${vp.token0.symbol} / ${(100 - ratio0).toFixed(0)}% ${vp.token1.symbol} by value`}>
                             <span className="r0" style={{ width: `${ratio0}%` }} />
                           </span>
@@ -932,8 +1021,8 @@ export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
                         </span>
                       )}
                       <span className="dim">
-                        earned {fmt(p.cumulativeFees0, vp.token0.decimals, 5)} {vp.token0.symbol} ·{' '}
-                        {fmt(p.cumulativeFees1, vp.token1.decimals, 2)} {vp.token1.symbol}
+                        earned {fmt(p.cumulativeFees0, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} ·{' '}
+                        {fmt(p.cumulativeFees1, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}
                         {p.cumulativeRewards > 0n && <> · {fmt(p.cumulativeRewards, 18, 2)} UP</>}
                         <button className="linkbtn" onClick={() => setPnlOpen(pnlOpen === p.tokenId ? null : p.tokenId)}>
                           {pnlOpen === p.tokenId ? 'hide PnL' : 'PnL'}
@@ -973,7 +1062,7 @@ export default function Ibex({ onHome, focusPoolId = null, onBoard }: {
                       </div>
                     )}
                     {isOwner && editing === p.tokenId && (
-                      <ParamsEditor p={p} run={run} busy={busy} onDone={() => setEditing(null)} />
+                      <ParamsEditor p={p} vp={vp} run={run} busy={busy} onDone={() => setEditing(null)} />
                     )}
                     {isOwner && adding === p.tokenId && account && (
                       <AddFunds p={p} vp={vp} sqrtP={st?.sqrtP} account={account} balances={balFor(vp)}

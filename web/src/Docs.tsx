@@ -166,7 +166,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           <span className="dmark dword" style={maskOf(wordmark)} />
           <span className="dmark dfeather" style={maskOf(feather)} />
         </button>
-        <a className="dlaunch" href="#/app">Launch App →</a>
+        <a className="dlaunch" href="#/pools">Launch App →</a>
       </header>
 
       <main className="dbody">
@@ -259,7 +259,7 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="pools">The pools</h2>
         <p>
-          The app has two tabs, and the difference between them is not
+          The board has two tabs, and the difference between them is not
           cosmetic — it decides where your income comes from.
         </p>
         <p>
@@ -387,10 +387,12 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="guide">Using IBEX</h2>
         <p>
-          Everything below is on one screen — <a href="#/app">the app</a>. You
-          can look before you commit: paste any address into the box at the top
-          and the whole interface fills in read-only, including someone else's
-          positions. Nothing asks for a signature until you deposit.
+          The app is two screens: <a href="#/pools">the board</a>, where you
+          pick a pool, and your dashboard, which opens on the pool you picked
+          and shows your positions. You can look before you commit: paste any
+          address into the dashboard&apos;s box and it fills in read-only,
+          including someone else&apos;s positions. Nothing asks for a signature
+          until you deposit.
         </p>
 
         <h3>Opening a position</h3>

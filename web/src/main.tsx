@@ -21,7 +21,10 @@ function Router() {
   const go = (h: string) => { location.hash = h }
   if (hash.startsWith('#/ops')) return <Ops />
   if (hash.startsWith('#/app')) {
-    const focus = hash.match(/^#\/app\/(0x[0-9a-fA-F]{64})/)?.[1] ?? null
+    // Any path segment is passed through: Ibex tells the user when a deep
+    // link doesn't resolve, instead of a near-miss silently opening a
+    // different screen (audit 2026-09-01).
+    const focus = hash.match(/^#\/app\/([^/?#]+)/)?.[1] ?? null
     return <Ibex onHome={() => go('#/')} focusPoolId={focus} onBoard={() => go('#/pools')} />
   }
   if (hash.startsWith('#/pools')) {
@@ -29,7 +32,7 @@ function Router() {
   }
   if (hash.startsWith('#/docs')) {
     // '#/docs/<sectionId>' deep-links a docs section (e.g. contracts)
-    const section = hash.match(/^#\/docs\/([a-z]+)/)?.[1] ?? null
+    const section = hash.match(/^#\/docs\/([\w-]+)/)?.[1] ?? null
     return <Docs onHome={() => go('#/')} scrollTo={section} />
   }
   return <Landing onLaunch={() => go('#/pools')} />
