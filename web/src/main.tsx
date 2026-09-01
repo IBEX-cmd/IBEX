@@ -5,6 +5,7 @@ import Ibex from './Ibex'
 import Ops from './App'
 import Docs from './Docs'
 import Pools from './Pools'
+import Suggest from './Suggest'
 import './index.css'
 
 /** Hash routing, no dependency: #/ landing · #/pools board · #/app dashboard
@@ -29,6 +30,9 @@ function Router() {
   }
   if (hash.startsWith('#/pools')) {
     return <Pools onHome={() => go('#/')} onOpen={(id) => go(`#/app/${id}`)} />
+  }
+  if (hash.startsWith('#/suggest')) {
+    return <Suggest onHome={() => go('#/')} onBoard={() => go('#/pools')} />
   }
   if (hash.startsWith('#/docs')) {
     // '#/docs/<sectionId>' deep-links a docs section (e.g. contracts)

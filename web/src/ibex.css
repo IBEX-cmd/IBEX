@@ -262,3 +262,16 @@ button.act.newpos { margin-left: 12px; }
   .boardlinks { margin-left: 0; width: 100%; }
   .poolboard { grid-template-columns: 1fr; }
 }
+
+/* suggest-a-pool (#/suggest) */
+.suggestlink { margin: 10px 0 0; font-size: 14px; }
+.suggestlink a { color: var(--ib-green, #3ddc84); text-decoration: none; }
+.suggestlink a:hover { text-decoration: underline; }
+.suggest { display: flex; flex-direction: column; gap: 16px; max-width: 560px; margin-top: 22px; }
+.suggest label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.suggest label span { color: var(--ib-dim, #8b9a92); }
+.suggest .addr { margin-left: 0; min-width: 0; width: 100%; flex: none; box-sizing: border-box; }
+.suggest small.warn { font-size: 12px; }
+.suggest .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.suggest button.act { align-self: flex-start; }
+.suggestdone { margin-top: 22px; font-size: 15px; }
