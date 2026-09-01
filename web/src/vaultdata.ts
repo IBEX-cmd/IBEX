@@ -676,3 +676,48 @@ const POOL_LIQ_ABI = [
   { name: 'liquidity', type: 'function', stateMutability: 'view',
     inputs: [], outputs: [{ type: 'uint128' }] },
 ] as const
+
+const VOTER_ABI = [
+  { name: 'gauges', type: 'function', stateMutability: 'view',
+    inputs: [{ type: 'address' }], outputs: [{ type: 'address' }] },
+] as const
+
+const GAUGE_EARNED_ABI = [
+  { name: 'earned', type: 'function', stateMutability: 'view',
+    inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [{ type: 'uint256' }] },
+] as const
+
+// gauge + reward adapter are static per pool — resolve once, keep for the session
+const gaugeInfo = new Map<string, { gauge: `0x${string}`; adapter: `0x${string}` } | null>()
+
+/** Live unclaimed UP for a staked position, read straight from its gauge.
+ *  The position's cumulativeRewards counter only moves when rewards are
+ *  actually claimed (keeper harvest or withdraw), so a position quietly
+ *  accruing in the gauge shows 0 UP until the very end — 2026-09-01 a
+ *  1.62 UP payout surfaced only at withdraw. The gauge accounts staked
+ *  NFTs under the pool's reward adapter, hence earned(adapter, tokenId).
+ *  Returns 0n for non-gauged pools and unstaked positions (gauge reverts). */
+export async function fetchPendingUp(vp: VaultPool, tokenId: bigint): Promise<bigint> {
+  if (!vp.gauged || !NET.voter) return 0n
+  try {
+    let info = gaugeInfo.get(vp.poolId)
+    if (info === undefined) {
+      const [gauge, cfg] = await client.multicall({
+        contracts: [
+          { address: NET.voter, abi: VOTER_ABI, functionName: 'gauges', args: [vp.pool] },
+          { address: VAULT, abi: VAULT_ABI, functionName: 'approvedPools', args: [vp.poolId] },
+        ],
+        allowFailure: false,
+      })
+      const g = gauge as `0x${string}`
+      const adapter = (cfg as readonly unknown[])[7] as `0x${string}`
+      info = /^0x0{40}$/.test(g) ? null : { gauge: g, adapter }
+      gaugeInfo.set(vp.poolId, info)
+    }
+    if (!info) return 0n
+    return await client.readContract({
+      address: info.gauge, abi: GAUGE_EARNED_ABI,
+      functionName: 'earned', args: [info.adapter, tokenId],
+    }) as bigint
+  } catch { return 0n }
+}

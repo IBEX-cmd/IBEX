@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, parseUnits, toEventSelector, zeroAddress } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
-  ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchTank, fetchUpPrice,
+  ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchPendingUp, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, GAS_BANK, GAS_BANK_WRITE_ABI,
   positionAmounts, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
   ZAP, ZAP_ABI, ZAP_ROUTER,
@@ -648,6 +648,7 @@ function PnlPanel({ p, vp, tick, upPrice }: {
 }) {
   const [state, setState] = useState<'loading' | 'error' | 'done'>('loading')
   const [base, setBase] = useState<PnlBase | null>(null)
+  const [pending, setPending] = useState(0n)
   useEffect(() => {
     let dead = false
     fetchDepositBase(p.tokenId, p.owner, p.poolId)
@@ -655,6 +656,12 @@ function PnlPanel({ p, vp, tick, upPrice }: {
       .catch(() => { if (!dead) setState('error') })
     return () => { dead = true }
   }, [p.tokenId, p.owner])
+  // keyed on p so every refresh cycle re-reads the gauge's live accrual
+  useEffect(() => {
+    let dead = false
+    fetchPendingUp(vp, p.tokenId).then((v) => { if (!dead) setPending(v) })
+    return () => { dead = true }
+  }, [p, vp])
 
   if (state === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
   if (state === 'error' || !base) return <div className="pnl dim">couldn't trace this position's deposit.</div>
@@ -670,7 +677,10 @@ function PnlPanel({ p, vp, tick, upPrice }: {
   // this panel is denominated in USDG (audit 2026-09-01: pasting a USDG value
   // into a WETH- or UP-denominated sum printed 100x phantom gains). On other
   // pools the claimed UP is shown as its own line instead.
-  const rewardsUsdg = upPrice ? Number(formatUnits(p.cumulativeRewards, 18)) * upPrice * NET : 0
+  // claimed (cumulativeRewards) plus what's still accruing unclaimed in the
+  // gauge — without the pending part a staked position reads 0 UP until the
+  // final withdraw claims everything at once
+  const rewardsUsdg = upPrice ? Number(formatUnits(p.cumulativeRewards + pending, 18)) * upPrice * NET : 0
   const usdgQuoted = vp.token1.symbol === 'USDG'
   const rewards = usdgQuoted ? rewardsUsdg : 0
   // fees are NOT added to the total: compounded fees already live inside the

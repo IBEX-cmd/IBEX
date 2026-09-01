@@ -23,6 +23,7 @@ export const NET = IS_TESTNET ? {
   upToken: '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as `0x${string}`,
   uniRouter: TESTNET.router02 as `0x${string}`,
   upRouter: TESTNET.router02 as `0x${string}`,
+  voter: null as `0x${string}` | null,
 } : {
   chainId: 4663,
   name: 'Robinhood Chain',
@@ -38,6 +39,8 @@ export const NET = IS_TESTNET ? {
   upToken: '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as `0x${string}`,
   uniRouter: '0xCaf681a66D020601342297493863E78C959E5cb2' as `0x${string}`,
   upRouter: '0xC062b870E813fcA720f1e002c234369Ab3aB9415' as `0x${string}`,
+  // up. protocol Voter — maps pool -> gauge for the pending-rewards read
+  voter: '0x7F749fDD351C1Ceed82d76d7699CB631Eb8332a7' as `0x${string}` | null,
 }
 
 /** The testnet's single listed pool, consumed by vaultdata's VAULT_POOLS. */
