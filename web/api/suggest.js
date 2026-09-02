@@ -5,7 +5,7 @@
 // Env (Vercel project settings): TELEGRAM_BOT_TOKEN (required),
 // TG_CHAT_ID (optional, defaults to the operator's chat).
 
-const CHAT_ID_DEFAULT = '1022969103'
+const CHAT_ID_DEFAULT = '-1004402558634'   // IBEX Ops channel (never the OpenClaw agent chat)
 const ADDR = /^0x[0-9a-fA-F]{40}$/
 const NOTE_MAX = 280
 const EXPLORER = 'https://robinhoodchain.blockscout.com/address/'
