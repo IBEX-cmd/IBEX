@@ -281,3 +281,5 @@ button.act.newpos { margin-left: 12px; }
 .depchoice { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .depchoice button.act { flex: none; min-width: 170px; }
 .depchoice .depnote { flex: 1 1 320px; max-width: 640px; line-height: 1.5; }
+/* pool header: name · gauged · + new position on the left, price on the right */
+.pooltitle { display: flex; align-items: center; flex-wrap: wrap; }

@@ -989,19 +989,19 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
           return (
             <section className="pool" key={vp.poolId}>
               <header className="poolhead">
-                <div>
+                <div className="pooltitle">
                   <b>{vp.label}</b>
                   {vp.gauged && <span className="tag">gauged</span>}
-                </div>
-                <div className="poolprice">
-                  {st ? <>{price.toLocaleString(undefined, { maximumFractionDigits: 2 })} {vp.token1.symbol} / {vp.token0.symbol}</> : '…'}
-                  <span className="dim"> · spacing {vp.tickSpacing}</span>
                   {isOwner && (
                     <button className="act newpos" disabled={!!busy}
                       onClick={() => setOpenForm(openForm === vp.poolId ? null : vp.poolId)}>
                       {openForm === vp.poolId ? 'close' : '+ new position'}
                     </button>
                   )}
+                </div>
+                <div className="poolprice">
+                  {st ? <>{price.toLocaleString(undefined, { maximumFractionDigits: 2 })} {vp.token1.symbol} / {vp.token0.symbol}</> : '…'}
+                  <span className="dim"> · spacing {vp.tickSpacing}</span>
                 </div>
               </header>
 
