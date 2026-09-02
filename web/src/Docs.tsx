@@ -73,8 +73,10 @@ function Jump({ to, children }: { to: string, children: ReactNode }) {
 
 // figure colours = the product tokens (design-system.md §1.3): text, dim,
 // hairline, the lime accent, the band fill the app's range bar uses
-const INK = '#e8efe9', DIM = '#8b9a92', LINE = '#1e2b25'
-const GREEN = '#B9F511', GREENFILL = '#1f7a4c8c', GREY = '#4d5a54'
+// axes and drop lines must read on the dark ground, so they sit a step above the
+// page hairline (#1e2b25) rather than on it
+const INK = '#e8efe9', DIM = '#8b9a92', LINE = '#4d5a54'
+const GREEN = '#B9F511', GREENFILL = '#1f7a4c8c', GREY = '#3a4640'
 // the page ground, for the outline that separates a marker from what it sits on
 const GROUND = '#0b0f0d'
 // the second token needs a colour of its own: against a single green, an empty
@@ -159,36 +161,45 @@ function FigBand() {
 /** Why concentration is worth the trouble: same money, far more depth where
  *  trading actually happens. */
 function FigConcentration() {
+  // Both shapes are 8,280 square units — 690x12 and 138x60 — because the
+  // figure claims the capital is the same, so the areas have to be. Same
+  // colour too: it is the same money, only reshaped. The band gets what the
+  // band figure above has — edges on the price line, and the price inside.
+  const LO = 276, HI = 414, MID = 345
   return (
     <figure className="fig">
-      {/* Both rectangles are 8,280 square units — 690x12 and 138x60. The figure
-          claims the capital is the same, so the areas have to be, or the picture
-          is arguing for something the words are not. The two halves share one
-          rhythm: 18px label-to-bar, bar resting on its own axis, 18px
-          axis-to-caption. */}
-      <svg viewBox="0 0 720 214" role="img"
-           aria-label="The same capital spread across all prices is shallow everywhere; concentrated into a band it is five times deeper where price actually trades.">
+      <svg viewBox="0 0 720 250" role="img"
+           aria-label="The same capital spread across all prices is shallow everywhere; concentrated into a band between a lower and an upper price it is five times deeper where price actually trades.">
         <text x={0} y={12} fontSize="14" fill={DIM}>the same money, spread across every price</text>
-        <rect x={0} y={30} width={690} height={12} fill={GREY} opacity={0.55} rx={2} />
+        <rect x={0} y={30} width={690} height={12} fill={GREEN} opacity={0.35} rx={2} />
         <line x1={0} y1={42} x2={700} y2={42} stroke={LINE} />
         <path d="M700 42 l-7 -4 v8 z" fill={LINE} />
-        <text x={345} y={60} fontSize="14" fill={DIM} textAnchor="middle">
+        <text x={706} y={46} fontSize="14" fill={DIM}>price</text>
+        <text x={345} y={62} fontSize="14" fill={DIM} textAnchor="middle">
           almost all of it sits at prices that never trade
         </text>
 
-        <text x={0} y={100} fontSize="14" fill={DIM}>the same money, concentrated into a band</text>
-        <rect x={276} y={118} width={138} height={60} fill={GREEN} opacity={0.85} rx={2} />
-        <line x1={0} y1={178} x2={700} y2={178} stroke={LINE} />
-        <path d="M700 178 l-7 -4 v8 z" fill={LINE} />
-        <text x={345} y={196} fontSize="14" fill={GREEN} textAnchor="middle" fontWeight="600">
+        <text x={0} y={104} fontSize="14" fill={DIM}>the same money, concentrated into a band</text>
+        <rect x={LO} y={122} width={HI - LO} height={60} fill={GREEN} opacity={0.85} rx={2} />
+        <line x1={0} y1={182} x2={700} y2={182} stroke={LINE} />
+        <path d="M700 182 l-7 -4 v8 z" fill={LINE} />
+        <text x={706} y={186} fontSize="14" fill={DIM}>price</text>
+        {/* the band's edges, drawn through the axis so they read as bounds */}
+        <line x1={LO} y1={116} x2={LO} y2={200} stroke={GREEN} strokeWidth={1.5} />
+        <line x1={HI} y1={116} x2={HI} y2={200} stroke={GREEN} strokeWidth={1.5} />
+        <text x={LO} y={216} fontSize="14" fill={DIM} textAnchor="middle">lower</text>
+        <text x={HI} y={216} fontSize="14" fill={DIM} textAnchor="middle">upper</text>
+        {/* where price is: inside the band, so this liquidity is the one earning */}
+        <circle cx={MID} cy={182} r={4.5} fill={GREEN} stroke={GROUND} strokeWidth={1.5} />
+        <text x={MID} y={240} fontSize="14" fill={GREEN} textAnchor="middle" fontWeight="600">
           five times deeper, where price actually is
         </text>
       </svg>
       <figcaption className="figcap">
-        Both bars hold the same amount of capital. Concentrating it multiplies
-        the fees it earns while price stays inside — and earns nothing at all
-        once price leaves. That is the whole trade-off, and it is why width is
-        the decision that matters.
+        Both shapes hold the same amount of capital. Concentrating it between a
+        lower and an upper price multiplies the fees it earns while price stays
+        inside — and earns nothing at all once price leaves. That is the whole
+        trade-off, and it is why width is the decision that matters.
       </figcaption>
     </figure>
   )
