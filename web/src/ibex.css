@@ -186,7 +186,9 @@ button.act.newpos { margin-left: 12px; }
 .posact { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 11px; }
 
 /* ── recommendations / modes / PnL / ratio ──────────────────────────────── */
-.formhead { display: flex; justify-content: space-between; align-items: center; }
+.formhead { display: flex; justify-content: flex-start; align-items: center; gap: 10px; }
+.formhead > span, .formhead .linkbtn { font-size: 13px; }
+.formhead .linkbtn { padding: 0; }
 .profiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
 .profile {
   font: inherit; text-align: left; cursor: pointer;
