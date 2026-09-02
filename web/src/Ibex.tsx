@@ -363,7 +363,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             {zapOn
               ? <>swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol}
                   {' '}→ {zapGet.symbol} first, so both sides fit. one extra signature.</>
-              : <>your amounts don't match this band — the vault will refund what it can't use.</>}
+              : (a0 > 0n) !== (a1 > 0n)
+                ? <>one-sided: your {zapTok.symbol} sits just {zapTok === vp.token0 ? 'above' : 'below'} the
+                    price and converts to {zapGet.symbol} as the price moves into the band — a
+                    range order that earns fees while it fills.
+                    {auto && <> <span className="warn">turn auto-rebalance off</span> to keep the fill; on, the keeper re-centres it afterwards.</>}</>
+                : <>your amounts don't match this band — the vault will refund what it can't use.</>}
           </span>
         </div>
       )}

@@ -364,6 +364,22 @@ export default function Docs({ onHome, scrollTo = null }: {
           paid to wait, instead of paying for the privilege.
         </p>
         <p>
+          <strong>How to place one.</strong> On the deposit screen, enter an
+          amount in <em>one</em> token only and leave the other at zero — put in
+          the token you want to <em>spend</em>: WETH or USDG to buy the coin, the
+          coin itself to sell it. Then untick <em>balance for this band</em>;
+          ticked, the app would swap half straight away and build an ordinary
+          centred position instead. The vault works out which side of the
+          price the band belongs on from the token you brought. Finally, turn{' '}
+          <em>auto-rebalance off</em> for this position: the keeper does not
+          know a band is meant as an order, and once price has passed through
+          it — your token fully converted, the band now behind the price — it
+          would re-centre the band, swapping part of your fill back. With it
+          off, the fill stays. Close the position to take the proceeds; leave
+          it and, should price return, it converts back the other way, which is
+          sometimes exactly what you want.
+        </p>
+        <p>
           <strong>Wrapping ETH.</strong> If a pool wants WETH and you hold native
           ETH, the deposit screen offers to wrap the shortfall for you before
           depositing, so it is one flow rather than a detour.
