@@ -17,6 +17,7 @@ const SECTIONS: [string, string][] = [
   ['what', 'What IBEX does'],
   ['mm', 'Liquidity is market making'],
   ['bands', 'Bands and width'],
+  ['snuggle', 'Not a rebalancer'],
   ['pools', 'The pools'],
   ['emissions', 'Emissions'],
   ['deposit', 'Ways to get in'],
@@ -353,6 +354,68 @@ export default function Docs({ onHome, scrollTo = null }: {
           inputs and gets out of the way.
         </p>
 
+        <h2 id="snuggle">Not a rebalancer</h2>
+        <p>
+          Most liquidity managers rebalance. When price leaves the band they
+          withdraw the position, swap roughly half of what came out so the two
+          tokens are back in balance, and mint a new band centred on the new
+          price. It sounds tidy. It is also where most of the money goes.
+        </p>
+        <p>
+          Think about what the position holds at that moment. Price has just
+          fallen through the band, so the position spent the whole way down
+          buying the falling token, and now it holds nothing else. A rebalancer
+          sells half of that, at the bottom, to buy back the token it sold on
+          the way down. That swap turns a loss that existed only on paper into
+          one that is booked for good, and it pays the pool&apos;s fee, the
+          slippage and the sandwich bots for the privilege. Then it centres a
+          fresh band on the new price and waits to do the same thing again.
+          Every rebalance does this. Rebalancing more often just does it more
+          often.
+        </p>
+        <p>
+          <strong>IBEX does not swap. Ever.</strong> When price leaves the band,
+          the vault withdraws what the position holds and re-mints all of it as
+          a single-sided band sitting right against the current price, on the
+          side where that token is useful: below the price if it holds the
+          quote token, above it if it holds the other one. Nothing is sold and
+          nothing is bought. The tokens that came out are the tokens that go
+          back in, less a little dust returned to your wallet. Three things
+          follow.
+        </p>
+        <p>
+          <strong>The loss stays unrealised.</strong> After a fall you still
+          hold every unit the market sold you on the way down. The new band is
+          a standing offer to sell it back as price recovers, one tick at a
+          time, at prices above where you sit now. If price does come back, the
+          pool unwinds the position for you in the good direction and pays you
+          fees while it does it. That is the mean-reversion bet concentrated
+          liquidity has always been. The difference is that nobody cashes it
+          out at the bottom on your behalf.
+        </p>
+        <p>
+          <strong>A move costs gas, and only gas.</strong> Withdraw, mint,
+          stake: a few contract calls, charged to your tank at a capped price.
+          No fee to the pool, no slippage, nothing for a bot to front-run.
+        </p>
+        <p>
+          <strong>The trade-off is honest.</strong> A snuggled band earns
+          nothing until price touches it again. A rebalanced band earns
+          immediately, because it straddles the price, but it bought that with
+          a swap at the worst possible moment. When a pair trades around a
+          level, snuggling wins clearly. When a pair trends hard in one
+          direction both lose against simply holding, and the snuggle at least
+          does not sell into the trend on the way.
+        </p>
+        <p>
+          The name comes from where the band goes: it snuggles up against the
+          price. The mechanism, and the vault it lives in, come from{' '}
+          <a href="https://snuggle.fi" target="_blank" rel="noreferrer">Snuggle</a>,
+          whose open-source vault IBEX forks, stripped down and rebuilt for
+          Robinhood Chain and its up. gauges. We did not invent it, and would
+          rather say so than pretend otherwise.
+        </p>
+
         <h2 id="pools">The pools</h2>
         <p>
           The board has two tabs, and the difference between them is not
@@ -538,7 +601,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           The badges say how the position is configured.{' '}
           <span className="chip-ish">auto-rebalance</span> means the keeper
-          re-centres the band for you; without it the card says{' '}
+          moves the band for you; without it the card says{' '}
           <span className="chip-ish">manual</span> and the band stays where you
           put it.{' '}
           <span className="chip-ish">auto-compound</span> means fees and
@@ -614,7 +677,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           returned in the same transaction.
         </p>
         <p>
-          <strong>Rebalance now</strong> re-centres the band immediately instead
+          <strong>Rebalance now</strong> moves the band immediately instead
           of waiting for the delay. <strong>Claim rewards</strong> pays out
           accrued fees and emissions — available when auto-compound is off.{' '}
           <strong>Close position</strong> withdraws everything, unstakes,
@@ -629,8 +692,9 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="keeping">Keeping</h2>
         <p>
-          When price leaves your band, the vault re-centres the position around
-          the new price. Three things govern that:
+          When price leaves your band, the vault moves the band to sit against
+          the new price — without swapping, see{' '}
+          <Jump to="snuggle">Not a rebalancer</Jump>. Three things govern that:
         </p>
         <p>
           <strong>It reads a time-weighted average, not spot.</strong> The
@@ -642,8 +706,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>You can make it wait.</strong> A delay means price must stay
           outside the band for that long before the keeper acts. Zero is
-          responsive and pays more in swap fees; an hour rides out noise and
-          spends more time out of range. This is a real trade-off and yours to
+          responsive and moves more often, which costs gas; an hour rides out
+          noise and spends more time out of range. This is a real trade-off and yours to
           set.
         </p>
         <p>
@@ -691,10 +755,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           no management fee, nothing charged for claiming.
         </p>
         <p>
-          Rebalancing also pays ordinary swap fees to the pool itself. That is a
-          cost of the strategy, not an IBEX charge, and on an active position it
-          is usually the larger number. It is included in the recommender's
-          estimates.
+          A band move does not swap, so it pays no fee to the pool — see{' '}
+          <Jump to="snuggle">Not a rebalancer</Jump>. Its only cost is the gas
+          charged to your tank.
         </p>
 
         <h2 id="risk">What this does not protect you from</h2>
@@ -715,10 +778,11 @@ export default function Docs({ onHome, scrollTo = null }: {
           </p>
         </div>
         <p>
-          That is impermanent loss on a strongly trending pair, plus the swap
-          fees every rebalance pays. Rebalancing more often makes it worse, not
-          better, because each re-centring realises a little more of the same
-          loss. No manager can repeal this. What automation can do is keep you in
+          That is impermanent loss on a strongly trending pair. Snuggling does
+          not sell into the trend — see <Jump to="snuggle">Not a rebalancer</Jump>{' '}
+          — but each new band still sells through as the move continues, so a
+          narrower band hands over the rising token sooner. No manager can
+          repeal this. What automation can do is keep you in
           range while a pair trades around a level, and widen your band when a
           trend starts so that less of the move is realised.
         </p>
