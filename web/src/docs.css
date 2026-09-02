@@ -31,19 +31,18 @@
   background: none; border: none; padding: 0; cursor: pointer;
 }
 /* The marks are black line art on transparent, painted as masks over a solid
-   fill — exact colour, line work intact. Head and feather in text colour,
-   the wordmark in the accent, exactly as the app nav. Widths are the
-   artwork's own ratios (520x520, 2466x600, 1600x1773). */
+   fill — exact colour, line work intact. All three in the accent: the docs
+   lockup is all-green (decision 2026-09-02). Widths are the artwork's own
+   ratios (520x520, 2466x600, 1600x1773). */
 .dmark {
   display: block;
-  background-color: var(--ib-text, #e8efe9);
+  background-color: var(--ib-green, #B9F511);
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   -webkit-mask-position: center; mask-position: center;
   -webkit-mask-size: contain; mask-size: contain;
-  transition: background-color 120ms ease;
+  transition: filter 120ms ease;
 }
-.dword { background-color: var(--ib-green, #B9F511); }
-.dbrand:hover .dmark { background-color: var(--ib-green, #B9F511); }
+.dbrand:hover .dmark { filter: brightness(1.08); }
 .dhead    { width: 56px; height: 56px; }
 .dword    { width: 168px; height: 41px; }
 .dfeather { width: 46px; height: 51px; }
