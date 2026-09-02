@@ -367,16 +367,17 @@ export default function Docs({ onHome, scrollTo = null }: {
           <strong>How to place one.</strong> On the deposit screen, enter an
           amount in <em>one</em> token only and leave the other at zero — put in
           the token you want to <em>spend</em>: WETH or USDG to buy the coin, the
-          coin itself to sell it. Then untick <em>balance for this band</em>;
-          ticked, the app would swap half straight away and build an ordinary
-          centred position instead. The vault works out which side of the
-          price the band belongs on from the token you brought. Finally, turn{' '}
-          <em>auto-rebalance off</em> for this position: the keeper does not
-          know a band is meant as an order, and once price has passed through
-          it — your token fully converted, the band now behind the price — it
-          would re-centre the band, swapping part of your fill back. With it
-          off, the fill stays. Close the position to take the proceeds; leave
-          it and, should price return, it converts back the other way, which is
+          coin itself to sell it. Two buttons appear. <em>Balance &amp; deposit</em>{' '}
+          swaps half straight away and builds an ordinary centred position;{' '}
+          <em>Deposit one-sided</em> places your token as a range order. The
+          vault works out which side of the price the band belongs on from the
+          token you brought, and the app tells you which before you sign.
+          Auto-rebalance is kept off for a one-sided position: the keeper does
+          not know a band is meant as an order, and once price has passed
+          through it — your token fully converted, the band now behind the
+          price — it would otherwise re-centre the band and swap part of your
+          fill back. Close the position to take the proceeds; leave it and,
+          should price return, it converts back the other way, which is
           sometimes exactly what you want.
         </p>
         <p>

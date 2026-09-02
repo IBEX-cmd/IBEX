@@ -276,3 +276,8 @@ button.act.newpos { margin-left: 12px; }
 .suggest button.act { align-self: flex-start; }
 .suggestdone { margin-top: 22px; font-size: 15px; }
 @media (max-width: 640px) { .suggestlink { text-align: left; } }
+/* one token entered: two explicit deposit choices, one line of explanation each */
+.deprow.onesided { flex-direction: column; align-items: stretch; gap: 12px; }
+.depchoice { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.depchoice button.act { flex: none; min-width: 170px; }
+.depchoice .depnote { flex: 1 1 320px; max-width: 640px; line-height: 1.5; }

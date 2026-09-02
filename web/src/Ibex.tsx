@@ -254,13 +254,16 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     return p.sellToken0 ? [a0 - p.amountIn, a1 + got] : [a0 + got, a1 - p.amountIn]
   }
 
-  const submit = () => run(zapping ? 'zapping' : 'depositing', async () => {
+  /** 'zap' sells the slice the band doesn't need and deposits both sides;
+   *  'single' places the one token as a range order (auto-rebalance forced
+   *  off, or the keeper would re-centre the fill); 'both' deposits as typed. */
+  const submit = (mode: 'zap' | 'single' | 'both') => run(mode === 'zap' ? 'zapping' : 'depositing', async () => {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
     let [d0, d1] = [a0, a1]
-    if (zapped.current?.key === planKey) {
+    if (mode === 'zap' && zapped.current?.key === planKey) {
       // the swap already happened; this click is only retrying the deposit
       ;({ d0, d1 } = zapped.current)
-    } else if (zapping && plan) {
+    } else if (mode === 'zap' && plan) {
       // Re-price against the live tick. The displayed quote can be minutes or
       // hours old, and a stale tick sets a slippage floor that is loose in
       // exactly the direction an attacker wants.
@@ -294,7 +297,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       const tok = d0 > 0n ? vp.token0 : vp.token1
       await sendTx({
         address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'depositSingleSided',
-        args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, effWidth, BigInt(delay), auto, comp, deadline, zeroAddress],
+        args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, effWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, zeroAddress],
       })
     }
     zapped.current = null
@@ -353,7 +356,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           this deposit will use {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%.
         </span>
       )}
-      {plan && zapTok && zapGet && (
+      {plan && zapTok && zapGet && a0 > 0n && a1 > 0n && (
         <div className="zapnote">
           <label className="check">
             <input type="checkbox" checked={zapOn} onChange={(e) => setZapOn(e.target.checked)} />
@@ -363,12 +366,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             {zapOn
               ? <>swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol}
                   {' '}→ {zapGet.symbol} first, so both sides fit. one extra signature.</>
-              : (a0 > 0n) !== (a1 > 0n)
-                ? <>one-sided: your {zapTok.symbol} sits just {zapTok === vp.token0 ? 'above' : 'below'} the
-                    price and converts to {zapGet.symbol} as the price moves into the band — a
-                    range order that earns fees while it fills.
-                    {auto && <> <span className="warn">turn auto-rebalance off</span> to keep the fill; on, the keeper re-centres it afterwards.</>}</>
-                : <>your amounts don't match this band — the vault will refund what it can't use.</>}
+              : <>your amounts don't match this band — the vault will refund what it can't use.</>}
           </span>
         </div>
       )}
@@ -396,16 +394,48 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-rebalance</label>
         <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
       </div>
-      <div className="deprow">
-        <button className="act primaryact" disabled={bad || !!busy} onClick={submit}>
-          {zapping ? 'Balance & deposit' : a0 > 0n && a1 > 0n ? 'Deposit both tokens' : 'Deposit single-sided'}
-        </button>
-        <span className="dim depnote">
-          {zapping
-            ? 'swaps first, then deposits both sides — two signatures plus approvals'
-            : ((a0 > 0n && a1 === 0n) || (a1 > 0n && a0 === 0n)) && 'one token only — the vault places it as a single-sided band'}
-        </span>
-      </div>
+      {(a0 > 0n) !== (a1 > 0n) ? (
+        // One token entered: two explicit choices instead of a checkbox whose
+        // meaning had to be inferred (user feedback 2026-09-02).
+        <div className="deprow onesided">
+          <div className="depchoice">
+            {plan && (
+              <button className="act primaryact" disabled={bad || !!busy} onClick={() => submit('zap')}>
+                Balance &amp; deposit
+              </button>
+            )}
+            <span className="dim depnote">
+              {plan
+                ? <>swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol} → {zapGet.symbol} first
+                    and deposits both sides in a centred band — a normal, keeper-managed position.</>
+                : null}
+            </span>
+          </div>
+          <div className="depchoice">
+            <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || !!busy} onClick={() => submit('single')}>
+              Deposit one-sided
+            </button>
+            <span className="dim depnote">
+              {(() => {
+                const tok = a0 > 0n ? vp.token0 : vp.token1
+                const other = a0 > 0n ? vp.token1 : vp.token0
+                return <>your {tok.symbol} sits just {a0 > 0n ? 'above' : 'below'} the price and converts
+                  to {other.symbol} as the price moves into the band — a range order that earns fees while
+                  it fills. auto-rebalance stays off for this position so the fill is kept.</>
+              })()}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="deprow">
+          <button className="act primaryact" disabled={bad || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
+            {zapping ? 'Balance & deposit' : 'Deposit both tokens'}
+          </button>
+          <span className="dim depnote">
+            {zapping && 'swaps first, then deposits both sides — two signatures plus approvals'}
+          </span>
+        </div>
+      )}
     </div>
   )
 }
