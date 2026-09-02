@@ -67,7 +67,7 @@ export default function Pools({ onOpen, onHome }: {
           </p>
           {recs && (
             <p className="dim recstamp">
-              band data updated {ago(recs.generated)} · {recs.samples.toLocaleString()} samples over {Math.round(recs.window_h)}h
+              band data updated {ago(recs.generated)} · {(recs.samples ?? 0).toLocaleString()} samples over {Math.round(recs.window_h ?? 0)}h
             </p>
           )}
         </div>

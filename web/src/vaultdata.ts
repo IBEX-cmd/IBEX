@@ -646,24 +646,29 @@ export interface BandRecs {
  *  rewritten every 6h by deploy/publish_recs.sh). Unset = bundled file only. */
 const RECS_URL: string | undefined = import.meta.env.VITE_RECS_URL || undefined
 
+async function fetchRecsFrom(url: string): Promise<BandRecs | null> {
+  try {
+    const r = await fetch(url, { cache: 'no-store' })
+    if (!r.ok) return null
+    const d = await r.json() as BandRecs
+    return d && d.pools && d.generated ? d : null
+  } catch { return null }
+}
+
 let recsOnce: Promise<BandRecs | null> | undefined
 export function fetchBandRecs(): Promise<BandRecs | null> {
   return recsOnce ??= (async () => {
-    // live copy first; the bundled file is the fallback so a blob outage
-    // degrades to "older data" rather than blank cards
-    if (RECS_URL) {
-      try {
-        const r = await fetch(`${RECS_URL}?t=${Date.now()}`, { cache: 'no-store' })
-        if (r.ok) {
-          const live = await r.json() as BandRecs
-          if (live && live.pools && live.generated) return live
-        }
-      } catch { /* fall through to the bundled copy */ }
-    }
-    try {
-      const r = await fetch('/band_recommendations.json', { cache: 'no-store' })
-      return r.ok ? await r.json() as BandRecs : null
-    } catch { return null }
+    // Live copy and bundled copy, newest `generated` wins: a blob outage
+    // degrades to older data rather than blank cards, and a box that stops
+    // publishing can never pin the board to a stale blob past a newer
+    // bundled file — the "updated X ago" stamp stays honest either way.
+    const bust = RECS_URL ? `${RECS_URL}${RECS_URL.includes('?') ? '&' : '?'}t=${Date.now()}` : null
+    const [live, bundled] = await Promise.all([
+      bust ? fetchRecsFrom(bust) : Promise.resolve(null),
+      fetchRecsFrom('/band_recommendations.json'),
+    ])
+    if (live && bundled) return live.generated >= bundled.generated ? live : bundled
+    return live ?? bundled
   })()
 }
 
