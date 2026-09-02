@@ -143,7 +143,7 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <h1>upkeeper</h1>
+        <h1>IBEX</h1>
         <span className="sub">concentrated liquidity, kept in range — Robinhood Chain</span>
         <input placeholder="bot wallet 0x…" value={wallet} onChange={(e) => setWallet(e.target.value.trim())} />
       </header>
