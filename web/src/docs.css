@@ -1,26 +1,12 @@
-/* The inverse of the landing: a document, meant to be read rather than
-   admired. White ground, black text, one column, generous measure. */
+/* The docs on the product surface (decision 2026-09-02: one surface, dark,
+   lime-accented — docs/design-system.md §1.3). Still a document meant to be
+   read: one column, generous measure, the five-step type ladder. Only the
+   colours changed; every value here is a product token. */
 
 .docs {
-  /* Five sizes on one ratio, and nothing may invent a sixth. The page had
-     grown twelve — 11, 11.5, 12, 12.5, 13, 13.5, 14, 14.5, 16, 20 and two
-     clamps — each picked for an element in isolation.
-
-     Collapsing those to six fixed the consistency but not the look, because
-     the hierarchy was still lumpy: 42 / 22 / 18 / 16 steps by 1.91x, then
-     1.22x, then 1.13x. One enormous jump to the title and three levels
-     crammed together reads as flat no matter how tidy the numbers are.
-     These step by a consistent ~1.25x — 16 / 20 / 25 / 31 — so each level is
-     visibly a level and none of them is an outlier. An h1 clamping to 40 was
-     1.6x its h2 while every other gap was 1.25x, which reads as a stray size
-     rather than the top of a ladder.
-     Weight and colour carry anything finer.
-
-     The ratio governs the heading ladder, where hierarchy is the job. It does
-     NOT govern the bottom step: below body size legibility decides, and 13px
-     beside 16px prose was simply too small to read comfortably. Prose that
-     happens to be secondary — a footnote sentence, an aside — stays at body
-     size and goes quiet through colour instead of shrinking. */
+  /* Five sizes on one ~1.25 ratio, and nothing may invent a sixth:
+     16 / 20 / 25 / 31, with 14 as the legibility floor for captions,
+     tables, chips and nav. Weight and colour carry anything finer. */
   --t-sm: 14px;    /* captions, tables, chips, addresses, nav, footer */
   --t-md: 16px;    /* body */
   --t-lg: 20px;    /* lede, h3 */
@@ -28,8 +14,8 @@
   --t-2xl: clamp(26px, 2.5vw, 31px);   /* h1 */
 
   min-height: 100vh;
-  background: #ffffff;
-  color: #14181a;
+  background: var(--ib-bg-app, #0b0f0d);
+  color: var(--ib-text, #e8efe9);
   font: var(--t-md)/1.68 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -44,19 +30,20 @@
   display: inline-flex; align-items: center; gap: 13px;
   background: none; border: none; padding: 0; cursor: pointer;
 }
-/* The marks are pure black on transparent, so each is painted as a mask over a
-   solid fill — exact colour, and the line work survives intact. Widths are the
-   artwork's own aspect ratios (520x520, 2466x600, 1600x1773); a mask has no
-   intrinsic size, so they have to be stated. */
+/* The marks are black line art on transparent, painted as masks over a solid
+   fill — exact colour, line work intact. Head and feather in text colour,
+   the wordmark in the accent, exactly as the app nav. Widths are the
+   artwork's own ratios (520x520, 2466x600, 1600x1773). */
 .dmark {
   display: block;
-  background-color: #16553a;
+  background-color: var(--ib-text, #e8efe9);
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   -webkit-mask-position: center; mask-position: center;
   -webkit-mask-size: contain; mask-size: contain;
   transition: background-color 120ms ease;
 }
-.dbrand:hover .dmark { background-color: #0f3d29; }
+.dword { background-color: var(--ib-green, #B9F511); }
+.dbrand:hover .dmark { background-color: var(--ib-green, #B9F511); }
 .dhead    { width: 56px; height: 56px; }
 .dword    { width: 168px; height: 41px; }
 .dfeather { width: 46px; height: 51px; }
@@ -66,13 +53,14 @@
   .dword    { width: 119px; height: 29px; }
   .dfeather { width: 33px; height: 36px; }
 }
+/* the product's primary button */
 .dlaunch {
-  color: #fff; background: #1f7a4c; text-decoration: none;
-  font-size: var(--t-sm); font-weight: 560;
-  border: 1px solid #1f7a4c; border-radius: 8px; padding: 8px 15px;
+  color: #08120a; background: var(--ib-green, #B9F511); text-decoration: none;
+  font-size: var(--t-sm); font-weight: 650;
+  border: 1px solid var(--ib-green, #B9F511); border-radius: 9px; padding: 8px 15px;
   white-space: nowrap; transition: 120ms ease;
 }
-.dlaunch:hover { background: #186340; border-color: #186340; }
+.dlaunch:hover { filter: brightness(1.08); }
 
 .dbody {
   max-width: 720px;
@@ -88,7 +76,7 @@
 .dlede {
   font-size: var(--t-lg);
   line-height: 1.6;
-  color: #3d4744;
+  color: var(--ib-dim, #8b9a92);
   margin: 0 0 8px;
 }
 .dbody h2 {
@@ -96,35 +84,35 @@
   margin: 48px 0 12px;
   scroll-margin-top: 20px;
   padding-top: 26px;
-  border-top: 1px solid #e9ecea;
+  border-top: 1px solid var(--ib-line, #1e2b25);
 }
 .dbody p { margin: 0 0 16px; }
 .dbody strong { font-weight: 640; }
 
 /* the measured-loss box: the point of the page, so it gets weight */
 .callout {
-  background: #f6f8f7;
-  border-left: 3px solid #14181a;
+  background: var(--ib-panel, #111714);
+  border-left: 3px solid var(--ib-green, #B9F511);
   border-radius: 0 8px 8px 0;
   padding: 18px 22px;
   margin: 22px 0;
 }
-.callout p { margin: 0; color: #23292b; }
+.callout p { margin: 0; color: var(--ib-text, #e8efe9); }
 
 .dlinks { list-style: none; padding: 0; margin: 0 0 18px; }
 .dlinks li {
   display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
-  padding: 11px 0; border-bottom: 1px solid #eef1ef;
+  padding: 11px 0; border-bottom: 1px solid var(--ib-line, #1e2b25);
 }
-.dlinks a { color: #14181a; font-weight: 560; text-decoration: none; border-bottom: 1px solid #c9d0cc; }
-.dlinks a:hover { border-color: #14181a; }
+.dlinks a { color: var(--ib-text, #e8efe9); font-weight: 560; text-decoration: none; border-bottom: 1px solid var(--ib-line, #1e2b25); }
+.dlinks a:hover { border-color: var(--ib-green, #B9F511); }
 .dlinks code {
   font: var(--t-sm) ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #6b7570; word-break: break-all;
+  color: var(--ib-dim, #8b9a92); word-break: break-all;
 }
-.dsmall { color: #6b7570; }
-.dbody a { color: #14181a; text-decoration: none; border-bottom: 1px solid #c9d0cc; }
-.dbody a:hover { border-color: #14181a; }
+.dsmall { color: var(--ib-dim, #8b9a92); }
+.dbody a { color: var(--ib-text, #e8efe9); text-decoration: none; border-bottom: 1px solid var(--ib-line, #1e2b25); }
+.dbody a:hover { border-color: var(--ib-green, #B9F511); }
 
 .dbody h3 {
   /* lighter than the h2 above it: a smaller heading that is also bolder
@@ -137,8 +125,8 @@
 .chip-ish {
   display: inline-block;
   font: 500 var(--t-sm)/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #1f7a4c; background: #eef5f1;
-  border: 1px solid #cfe3d8; border-radius: 5px;
+  color: var(--ib-green, #B9F511); background: #10201766;
+  border: 1px solid var(--ib-green-dim, #1f7a4c); border-radius: 5px;
   padding: 0 6px; white-space: nowrap;
 }
 
@@ -147,14 +135,14 @@
 .fig { margin: 24px 0 26px; }
 .fig svg { display: block; width: 100%; height: auto; }
 .figcap {
-  font-size: var(--t-sm); line-height: 1.55; color: #6b7570;
+  font-size: var(--t-sm); line-height: 1.55; color: var(--ib-dim, #8b9a92);
   margin: 10px 2px 0;
 }
 .fig text { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
 
 .dtable { width: 100%; border-collapse: collapse; margin: 6px 0 18px; font-size: var(--t-sm); }
-.dtable th, .dtable td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #eef1ef; }
-.dtable th { font-weight: 620; color: #3d4744; font-size: var(--t-sm); letter-spacing: 0.01em; }
+.dtable th, .dtable td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--ib-line, #1e2b25); }
+.dtable th { font-weight: 620; color: var(--ib-dim, #8b9a92); font-size: var(--t-sm); letter-spacing: 0.01em; }
 .dtable td.num {
   font: var(--t-sm) ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: nowrap;
@@ -166,12 +154,39 @@
   padding: 54px clamp(20px, 5vw, 32px) 46px;
   display: flex; justify-content: space-between; align-items: center;
   gap: 16px; flex-wrap: wrap;
-  font-size: var(--t-sm); color: #6b7570;
-  border-top: 1px solid #e9ecea;
+  font-size: var(--t-sm); color: var(--ib-dim, #8b9a92);
+  border-top: 1px solid var(--ib-line, #1e2b25);
   margin-top: 54px;
 }
 .dback {
   font: inherit; background: none; border: none; padding: 0; cursor: pointer;
-  color: #14181a; font-weight: 560;
+  color: var(--ib-text, #e8efe9); font-weight: 560;
 }
-.dback:hover { text-decoration: underline; }
+.dback:hover { color: var(--ib-green, #B9F511); }
+
+/* quick links: a sticky column to the left of the text on wide screens.
+   Body keeps its 720px measure; the pair is centred as one 960px block. */
+.dlayout {
+  display: grid; grid-template-columns: 200px 720px; gap: 40px;
+  justify-content: center; align-items: start;
+  padding: 0 clamp(20px, 5vw, 32px);
+}
+.dlayout .dbody { max-width: none; margin: 0; padding-left: 0; padding-right: 0; }
+.dtoc {
+  position: sticky; top: 24px;
+  display: flex; flex-direction: column; gap: 2px;
+  padding-top: clamp(38px, 7vh, 68px);
+  font-size: var(--t-sm); line-height: 1.4;
+}
+.dtoc a {
+  color: var(--ib-dim, #8b9a92); text-decoration: none; border: none;
+  padding: 5px 10px 5px 12px; border-left: 2px solid transparent; border-radius: 0 6px 6px 0;
+  transition: color 100ms ease, border-color 100ms ease;
+}
+.dtoc a:hover { color: var(--ib-text, #e8efe9); }
+.dtoc a.on { color: var(--ib-green, #B9F511); border-left-color: var(--ib-green, #B9F511); }
+@media (max-width: 1040px) {
+  .dlayout { grid-template-columns: minmax(0, 720px); }
+  .dtoc { display: none; }
+  .dlayout .dbody { max-width: 720px; margin: 0 auto; }
+}

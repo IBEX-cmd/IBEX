@@ -1,5 +1,5 @@
 import './docs.css'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import head from './assets/ibex-head-dark.png'
 import wordmark from './assets/ibex-wordmark-dark.png'
 import feather from './assets/feather-dark.png'
@@ -11,6 +11,50 @@ const scan = (a: string) => `https://robinhoodchain.blockscout.com/address/${a}`
 
 const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
   + 'liquidity-providers/concentrated-liquidity'
+
+/** Quick links, in page order. The ids are the h2 ids below. */
+const SECTIONS: [string, string][] = [
+  ['what', 'What IBEX does'],
+  ['mm', 'Liquidity is market making'],
+  ['bands', 'Bands and width'],
+  ['pools', 'The pools'],
+  ['emissions', 'Emissions'],
+  ['deposit', 'Ways to get in'],
+  ['guide', 'Using IBEX'],
+  ['keeping', 'Keeping'],
+  ['compound', 'Compounding and claiming'],
+  ['gas', 'Gas'],
+  ['fees', 'Fees'],
+  ['risk', 'What it does not protect you from'],
+  ['custody', 'Custody'],
+  ['contracts', 'Contracts'],
+]
+
+/** Left-hand quick links with a scroll spy: the section currently under the
+ *  reader is lit. Uses the same scroll-instead-of-hash trick as Jump. */
+function Toc() {
+  const [active, setActive] = useState<string>(SECTIONS[0][0])
+  useEffect(() => {
+    const heads = SECTIONS.map(([id]) => document.getElementById(id)).filter(Boolean) as HTMLElement[]
+    const io = new IntersectionObserver((entries) => {
+      // the topmost heading that has scrolled into the upper part of the view
+      const hit = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
+      if (hit) setActive(hit.target.id)
+    }, { rootMargin: '-10% 0px -70% 0px', threshold: 0 })
+    heads.forEach((h) => io.observe(h))
+    return () => io.disconnect()
+  }, [])
+  return (
+    <nav className="dtoc" aria-label="Sections">
+      {SECTIONS.map(([id, label]) => (
+        <a key={id} href="#/docs" className={active === id ? 'on' : ''} onClick={(e) => {
+          e.preventDefault()
+          document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
+        }}>{label}</a>
+      ))}
+    </nav>
+  )
+}
 
 const maskOf = (url: string) => ({ WebkitMaskImage: `url(${url})`, maskImage: `url(${url})` })
 
@@ -27,8 +71,12 @@ function Jump({ to, children }: { to: string, children: ReactNode }) {
   )
 }
 
-const INK = '#14181a', DIM = '#6b7570', LINE = '#d7ddd9'
-const GREEN = '#1f7a4c', GREENFILL = '#e6f1ea', GREY = '#c9d0cc'
+// figure colours = the product tokens (design-system.md §1.3): text, dim,
+// hairline, the lime accent, the band fill the app's range bar uses
+const INK = '#e8efe9', DIM = '#8b9a92', LINE = '#1e2b25'
+const GREEN = '#B9F511', GREENFILL = '#1f7a4c8c', GREY = '#4d5a54'
+// the page ground, for the outline that separates a marker from what it sits on
+const GROUND = '#0b0f0d'
 // the second token needs a colour of its own: against a single green, an empty
 // bar reads as "you hold nothing" rather than "you hold all of the other one"
 const SLATE = '#8fa0a8'
@@ -63,7 +111,7 @@ function FigBand() {
             )}
             {f > 0 && f < 1 && (
               <line x1={x - 26} y1={TOP + H * (1 - f)} x2={x + 26} y2={TOP + H * (1 - f)}
-                    stroke="#fff" strokeWidth={1.5} />
+                    stroke={GROUND} strokeWidth={1.5} />
             )}
           </g>
         ))}
@@ -89,7 +137,7 @@ function FigBand() {
           <g key={label}>
             <line x1={x} y1={TOP + H + 8} x2={x} y2={158} stroke={GREY} strokeDasharray="3 3" />
             <circle cx={x} cy={173} r={4.5} fill={x === 360 ? GREEN : INK}
-                    stroke="#fff" strokeWidth={1.5} />
+                    stroke={GROUND} strokeWidth={1.5} />
             <text x={x} y={238} fontSize="14" fill={x === 360 ? INK : DIM} textAnchor="middle"
                   fontWeight={x === 360 ? 600 : 400}>{label}</text>
             <text x={x} y={256} fontSize="14" fill={x === 360 ? GREEN : DIM} textAnchor="middle">
@@ -169,6 +217,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         <a className="dlaunch" href="#/pools">Launch App →</a>
       </header>
 
+      <div className="dlayout">
+      <Toc />
       <main className="dbody">
         <h1>How IBEX works</h1>
         <p className="dlede">
@@ -215,11 +265,46 @@ export default function Docs({ onHome, scrollTo = null }: {
           it is why the band is the only decision that really matters.
         </p>
         <FigConcentration />
+        <h3>The mechanism, in brief</h3>
+        <p>
+          Uniswap's own primer on concentrated liquidity is the clearest
+          description of the machinery IBEX runs on, and it applies here
+          unchanged. The short version of what it says:
+        </p>
+        <p>
+          <strong>Positions replace the flat curve.</strong> Earlier pools
+          spread every deposit evenly across all prices from zero to infinity,
+          so most of the capital sat where trading never happened — in a
+          stablecoin pair, a fraction of a percent of the pool did nearly all
+          the work. Concentrated liquidity lets a provider choose a price
+          interval instead. Capital placed inside that interval is a{' '}
+          <em>position</em>; traders get deeper liquidity around the current
+          price, and the provider earns more fees from the same money. One
+          wallet may hold many positions in one pool, each with its own band.
+        </p>
+        <p>
+          <strong>Liquidity is only "active" while price is inside the band.</strong>{' '}
+          As price moves through a position, the pool sells the provider the
+          asset that is falling and takes the one that is rising, until at the
+          band's edge the position holds a single asset and stops earning.
+          It earns again the moment price re-enters. Because providers are
+          rewarded for keeping liquidity both concentrated and in range, the
+          market as a whole ends up deciding where liquidity should sit.
+        </p>
+        <p>
+          <strong>Ticks are the grid.</strong> Price space is divided into
+          ticks, each one a 0.01% step, and a position's edges must land on
+          them. Swaps consume the liquidity inside the current tick interval,
+          then cross into the next and wake whatever positions begin there —
+          which is why crossing a tick costs a little more gas. Each fee tier
+          allows a different tick spacing: low-fee pools can place ticks
+          close together for finer control, high-fee pools space them wider.
+          IBEX's "spacing" on every pool card is exactly this number.
+        </p>
         <p className="dsmall">
-          Uniswap wrote the clearest primer on the mechanism itself, and it
-          applies here unchanged:{' '}
+          Read the original:{' '}
           <a href={CL_PRIMER} target="_blank" rel="noreferrer">
-            Concentrated Liquidity
+            Concentrated Liquidity — Uniswap developer docs
           </a>.
         </p>
 
@@ -661,6 +746,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
       </main>
 
+      </div>
       <footer className="dfoot">
         <button className="dback" onClick={onHome}>← IBEX</button>
         <span>Non-custodial · Chain 4663</span>
