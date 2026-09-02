@@ -92,6 +92,7 @@ const CBBTC = '0xCEC185eB182c47d1bA1EFc84e6959e18cd620Be4' as const
 const IF = '0x232CDFc415D10b673845D83Dc02ba2eaBe7e30d1' as const
 const JUGGERNAUT = '0xD7321801CAae694090694Ff55A9323139F043B88' as const
 const POOLS_T = '0x385b36Ff682Ab4C76E7c37A66b96aABC466471d5' as const
+const RVH = '0x96765066f6a040a21EB027167D2315B707c82633' as const   // Ravenhood (user-added 2026-09-02)
 
 /** Pools the vault has approved. poolId = keccak256 of the label used at
  *  addPoolDirect; the phantom fee-helper entry is deliberately excluded.
@@ -326,6 +327,13 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'CASHCAT / WETH · 1%', venue: 'uni',
     pool: '0xA70fc67C9F69da90B63a0e4C05D229954574E313',
     token0: { symbol: 'CASHCAT', decimals: 18, addr: CASHCAT }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
+    tickSpacing: 200, gauged: false,
+  },
+  {
+    poolId: pid('uni:WETH/RVH:f10000'),
+    label: 'WETH / RVH · 1%', venue: 'uni',
+    pool: '0xfBd1b5e73760B59b65c63Cf8214BFd96EB4f4870',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'RVH', decimals: 18, addr: RVH },
     tickSpacing: 200, gauged: false,
   },
 ]

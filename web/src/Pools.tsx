@@ -58,14 +58,16 @@ export default function Pools({ onOpen, onHome }: {
       </nav>
 
       <header className="boardhead">
-        <h1>Pick a pool</h1>
-        <p className="dim">
-          Capacity is how much a pool can absorb before your deposit becomes
-          the book — it matters more than any yield figure. Band shapes come
-          from recorded pool behaviour, not promises.
-        </p>
+        <div>
+          <h1>Pick a pool</h1>
+          <p className="dim">
+            Capacity is how much a pool can absorb before your deposit becomes
+            the book — it matters more than any yield figure. Band shapes come
+            from recorded pool behaviour, not promises.
+          </p>
+        </div>
         <p className="suggestlink">
-          Know a pool we should list? <a href="#/suggest">Suggest a pool →</a>
+          Know a pool we should list?<br /><a href="#/suggest">Suggest a pool →</a>
         </p>
       </header>
 
