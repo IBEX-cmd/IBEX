@@ -642,9 +642,13 @@ export interface BandRecs {
  *  session shared by every consumer (board + dashboard both mount-fetch), and
  *  `no-store` because the file lives un-hashed in public/ — a browser-cached
  *  pre-listing copy silently blanked every new card's capacity. */
-/** Where the box publishes fresh recommendations (Vercel Blob, public URL,
- *  rewritten every 6h by deploy/publish_recs.sh). Unset = bundled file only. */
-const RECS_URL: string | undefined = import.meta.env.VITE_RECS_URL || undefined
+/** Where the box publishes fresh recommendations: a public Vercel Blob URL
+ *  rewritten every 6h by deploy/publish_recs.sh (store ibex-data-public).
+ *  Not a secret. Testnet builds have no live feed — bundled file only —
+ *  and VITE_RECS_URL can override the default for either build. */
+const LIVE_RECS_URL = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/band_recommendations.json'
+const RECS_URL: string | undefined =
+  import.meta.env.VITE_RECS_URL || (IS_TESTNET ? undefined : LIVE_RECS_URL)
 
 async function fetchRecsFrom(url: string): Promise<BandRecs | null> {
   try {
