@@ -285,3 +285,4 @@ button.act.newpos { margin-left: 12px; }
 .depchoice .depnote { flex: 1 1 320px; max-width: 640px; line-height: 1.5; }
 /* pool header: name · gauged · + new position on the left, price on the right */
 .pooltitle { display: flex; align-items: center; flex-wrap: wrap; }
+.recstamp { margin: 8px 0 0; font-size: 12px; }

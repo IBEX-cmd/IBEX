@@ -12,7 +12,7 @@ import {
 import { planZap, snapWidth } from './zap'
 import { connect, disconnect, errText, sendTx, useAccount } from './wallet'
 import './ibex.css'
-import { Brand } from './ui'
+import { ago, Brand } from './ui'
 
 /** Slippage floor on the zap's swap leg. 1% is loose enough to survive a
  *  block of drift on these books and tight enough to stop a sandwich. */
@@ -28,14 +28,6 @@ const DELAYS = [
 
 const fmt = (v: bigint, dec: number, places = 4) =>
   Number(formatUnits(v, dec)).toLocaleString(undefined, { maximumFractionDigits: places })
-
-const ago = (sec: number) => {
-  if (!sec) return '—'
-  const d = Math.floor(Date.now() / 1000) - sec
-  if (d < 3600) return `${Math.floor(d / 60)}m ago`
-  if (d < 86400) return `${Math.floor(d / 3600)}h ago`
-  return `${Math.floor(d / 86400)}d ago`
-}
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 

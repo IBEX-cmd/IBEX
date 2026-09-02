@@ -642,9 +642,24 @@ export interface BandRecs {
  *  session shared by every consumer (board + dashboard both mount-fetch), and
  *  `no-store` because the file lives un-hashed in public/ — a browser-cached
  *  pre-listing copy silently blanked every new card's capacity. */
+/** Where the box publishes fresh recommendations (Vercel Blob, public URL,
+ *  rewritten every 6h by deploy/publish_recs.sh). Unset = bundled file only. */
+const RECS_URL: string | undefined = import.meta.env.VITE_RECS_URL || undefined
+
 let recsOnce: Promise<BandRecs | null> | undefined
 export function fetchBandRecs(): Promise<BandRecs | null> {
   return recsOnce ??= (async () => {
+    // live copy first; the bundled file is the fallback so a blob outage
+    // degrades to "older data" rather than blank cards
+    if (RECS_URL) {
+      try {
+        const r = await fetch(`${RECS_URL}?t=${Date.now()}`, { cache: 'no-store' })
+        if (r.ok) {
+          const live = await r.json() as BandRecs
+          if (live && live.pools && live.generated) return live
+        }
+      } catch { /* fall through to the bundled copy */ }
+    }
     try {
       const r = await fetch('/band_recommendations.json', { cache: 'no-store' })
       return r.ok ? await r.json() as BandRecs : null

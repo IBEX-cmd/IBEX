@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import './ibex.css'
 import upMark from './assets/up-mark.svg'
 import uniMark from './assets/uniswap-mark.png'
-import { Brand } from './ui'
+import { ago, Brand } from './ui'
 import { VAULT_POOLS, fetchBandRecs, type BandRecs, type Venue } from './vaultdata'
 
 /** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
@@ -65,6 +65,11 @@ export default function Pools({ onOpen, onHome }: {
             the book — it matters more than any yield figure. Band shapes come
             from recorded pool behaviour, not promises.
           </p>
+          {recs && (
+            <p className="dim recstamp">
+              band data updated {ago(recs.generated)} · {recs.samples.toLocaleString()} samples over {Math.round(recs.window_h)}h
+            </p>
+          )}
         </div>
         <p className="suggestlink">
           Know a pool we should list?<br /><a href="#/suggest">Suggest a pool →</a>
