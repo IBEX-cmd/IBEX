@@ -7,6 +7,7 @@ import feather from './assets/feather-dark.png'
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
 const ZAP = '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f'
+const ADMIN = '0xAC3D2017Aa5d94D0230f6A519cB129AE4FEc5567'   // IbexAdminSatellite v4 (2026-09-03)
 const scan = (a: string) => `https://robinhoodchain.blockscout.com/address/${a}`
 
 const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
@@ -844,9 +845,20 @@ export default function Docs({ onHome, scrollTo = null }: {
             <code>{GAS_BANK}</code></li>
           <li><a href={scan(ZAP)} target="_blank" rel="noreferrer">Zap</a>
             <code>{ZAP}</code></li>
+          <li><a href={scan(ADMIN)} target="_blank" rel="noreferrer">Admin timelock</a>
+            <code>{ADMIN}</code></li>
         </ul>
         <p className="dsmall">
           Chain 4663. Read the source on the explorer before you deposit.
+        </p>
+        <p>
+          The admin timelock is the only thing that can change the vault. It
+          owns the vault and the upgrade path, and every change that could
+          touch your position — a new pool, a new keeper, a treasury or code
+          change — has to be queued there and sits in public view for an hour
+          before it can run. Anyone watching the contract sees it coming. The
+          only instant admin powers are the brakes: pause, removing a pool,
+          revoking a keeper, revoking an approval.
         </p>
       </main>
 
