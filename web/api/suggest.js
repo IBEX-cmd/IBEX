@@ -1,14 +1,17 @@
 // Vercel serverless relay for the "suggest a pool" form (#/suggest).
-// The Telegram bot token must never reach the browser bundle, so the page
-// POSTs here and this function forwards to the operator's Telegram chat.
+// Each valid suggestion is stored as one small JSON object in the project's
+// Blob store under suggestions/<utc-timestamp>-<pool>.json. Nothing is sent
+// to Telegram any more (2026-09-03): every message that lands in a chat the
+// operator's assistant reads costs real money, so suggestions are pulled —
+// list them with `vercel blob list --prefix suggestions/` (after
+// `vercel env pull` for the token) and read the objects.
 //
-// Env (Vercel project settings): TELEGRAM_BOT_TOKEN (required),
-// TG_CHAT_ID (optional, defaults to the operator's chat).
+// Env (Vercel project settings): BLOB_READ_WRITE_TOKEN (required; the store
+// is public, so a suggestion is readable by anyone who guesses its path —
+// it only ever holds two contract addresses and a short note).
 
-const CHAT_ID_DEFAULT = '-1004402558634'   // IBEX Ops channel (never the OpenClaw agent chat)
 const ADDR = /^0x[0-9a-fA-F]{40}$/
 const NOTE_MAX = 280
-const EXPLORER = 'https://robinhoodchain.blockscout.com/address/'
 
 // best-effort per-instance throttle; instances are ephemeral so this is a
 // speed bump, not a guarantee — the honeypot + validation do the real work
@@ -28,7 +31,7 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'POST')
     return res.status(405).json({ error: 'POST only' })
   }
-  const token = process.env.TELEGRAM_BOT_TOKEN
+  const token = process.env.BLOB_READ_WRITE_TOKEN
   if (!token) return res.status(503).json({ error: 'relay not configured' })
 
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown'
@@ -43,24 +46,19 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'token and pool must be 0x addresses' })
   }
 
-  const text = [
-    'IBEX pool suggestion',
-    `token: ${tokenCa}`,
-    `  ${EXPLORER}${tokenCa}`,
-    `pool:  ${poolCa}`,
-    `  ${EXPLORER}${poolCa}`,
-    note ? `note:  ${note}` : null,
-  ].filter(Boolean).join('\n')
-
-  const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      chat_id: process.env.TG_CHAT_ID || CHAT_ID_DEFAULT,
-      text,
-      disable_web_page_preview: true,
-    }),
+  const ts = new Date().toISOString().replace(/[:.]/g, '-')
+  const pathname = `suggestions/${ts}-${poolCa.toLowerCase()}.json`
+  const r = await fetch(`https://blob.vercel-storage.com/${pathname}`, {
+    method: 'PUT',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'x-api-version': '7',
+      'x-content-type': 'application/json',
+      'x-add-random-suffix': '0',
+      'x-allow-overwrite': '0',
+    },
+    body: JSON.stringify({ at: new Date().toISOString(), token: tokenCa, pool: poolCa, note }),
   })
-  if (!r.ok) return res.status(502).json({ error: 'telegram rejected the message' })
+  if (!r.ok) return res.status(502).json({ error: 'could not store the suggestion' })
   return res.status(200).json({ ok: true })
 }
