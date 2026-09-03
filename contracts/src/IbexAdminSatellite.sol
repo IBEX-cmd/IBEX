@@ -35,7 +35,7 @@ interface IVaultAdmin {
         IPositionAdapter positionAdapter, IRewardAdapter rewardAdapter);
 }
 
-/// @title IbexAdminSatellite v3 — validated, timelocked admin plane
+/// @title IbexAdminSatellite v4 — validated, timelocked admin plane
 /// @notice v1 was the owner EOA (every vault-side "validated by the satellite"
 ///         comment was vacuous), v2 added the validation layer, v3 adds the
 ///         teeth: the vault's OWNERSHIP moves into this contract, and the
@@ -47,11 +47,15 @@ interface IVaultAdmin {
 ///         revokes) and the vault-bounded setters stay instant. Without the
 ///         ownership migration a timelock is decorative: vault.setAdminSatellite
 ///         is onlyOwner, so a bare owner EOA could simply repoint the satellite.
-/// @dev What this does NOT cover, stated honestly: the PROXY_ADMIN key can
-///      still upgrade the vault implementation instantly — that key is the
-///      remaining fast path and moves behind its own lock at public launch.
-///      Recovery if this contract ever bricks: PROXY_ADMIN upgrades the
-///      implementation to regain control of storage.
+///         v4 closes the last instant grant: AUTHORISING a keeper — the only
+///         address class that can move user positions — is queued like the
+///         other grants, while REVOKING one stays instant (the emergency path
+///         must never wait). Rotating a keeper is therefore an hour of notice.
+/// @dev Since 2026-09-02 the ProxyAdmin is owned by this contract too, so
+///      implementation upgrades queue here (QueueVaultUpgrade.s.sol); there is
+///      no instant path to the vault's code. Recovery if this contract ever
+///      bricks: queue transferOwnership / changeProxyAdmin out (1h) — both
+///      exits are exercised in AdminSatellite.t.sol.
 contract IbexAdminSatellite {
     IVaultAdmin public immutable vault;
     address public owner;
@@ -74,6 +78,7 @@ contract IbexAdminSatellite {
     error AlreadyQueued();
     error NotQueued();
     error TooEarly();
+    error KeeperGrantMustBeQueued();
 
     event Queued(bytes32 indexed id, address indexed target, bytes data, uint256 eta);
     event Cancelled(bytes32 indexed id);
@@ -95,17 +100,20 @@ contract IbexAdminSatellite {
     // ---------- the timelock ----------
 
     /// @notice Queue a privileged call for execution DELAY from now. For the
-    ///         vault, only the six dangerous selectors are queueable — every
+    ///         vault, only the seven dangerous selectors are queueable — every
     ///         instant operation has its own function below, so the queue can
     ///         never be used to sidestep their validation, and selectors with
     ///         neither path (renounceOwnership) are unreachable by design.
+    ///         setKeeper is the one selector with BOTH paths, split by value:
+    ///         a grant (authorized=true) queues here, a revoke goes through the
+    ///         instant setKeeper() below and is refused by the queue.
     ///         Other targets (reward adapter, StakingManager, ReferralTracker
     ///         — anything gated on vault.owner()) queue freely: after the
     ///         ownership migration this contract IS the vault owner, so those
     ///         contracts' admin knobs are reachable only through here.
     function queue(address target, bytes calldata data) external onlyOwner returns (bytes32 id) {
         if (target == address(0)) revert ZeroAddress();
-        if (target == address(vault)) _requireQueueableVaultSelector(bytes4(data));
+        if (target == address(vault)) _requireQueueableVaultCall(data);
         id = keccak256(abi.encode(target, data));
         if (eta[id] != 0) revert AlreadyQueued();
         eta[id] = block.timestamp + DELAY;
@@ -137,7 +145,16 @@ contract IbexAdminSatellite {
         return ret;
     }
 
-    function _requireQueueableVaultSelector(bytes4 sel) internal pure {
+    function _requireQueueableVaultCall(bytes calldata data) internal pure {
+        bytes4 sel = bytes4(data);
+        if (sel == IVaultAdmin.setKeeper.selector) {
+            // only a GRANT is queueable; a revoke has the instant path and
+            // must not be parked in the queue where it would wait an hour
+            (address keeper, bool authorized) = abi.decode(data[4:], (address, bool));
+            if (keeper == address(0)) revert ZeroAddress();
+            if (!authorized) revert NotQueueable();
+            return;
+        }
         if (sel != IVaultAdmin.addPoolDirect.selector
             && sel != IVaultAdmin.updatePoolRewardAdapter.selector
             && sel != IVaultAdmin.setTreasury.selector
@@ -170,6 +187,11 @@ contract IbexAdminSatellite {
             if (abi.decode(data[4:], (address)) == address(0)) revert ZeroAddress();
         } else if (sel == IVaultAdmin.setStakingManager.selector) {
             if (abi.decode(data[4:], (address)).code.length == 0) revert NotAContract();
+        } else if (sel == IVaultAdmin.setKeeper.selector) {
+            // re-checked at execute: the queue only ever admits (nonzero, true)
+            (address keeper, bool authorized) = abi.decode(data[4:], (address, bool));
+            if (keeper == address(0)) revert ZeroAddress();
+            if (!authorized) revert NotQueueable();
         }
         // queue() already rejected every other vault selector
     }
@@ -214,11 +236,15 @@ contract IbexAdminSatellite {
         vault.setMaxTotalPositions(newMax);
     }
 
-    /// @dev Instant deliberately: a keeper cannot misplace funds (the vault
-    ///      re-checks every gate), and keeper rotation is routine ops.
+    /// @dev v4: REVOKE is instant (a misbehaving keeper must be stoppable in
+    ///      one block); a GRANT must be queued — a keeper is the only address
+    ///      class that can move user positions, so adding one gets the same
+    ///      hour of public notice as adding a pool. Rotation = queue the new
+    ///      keeper, execute after DELAY, then revoke the old one.
     function setKeeper(address keeper, bool authorized) external onlyOwner {
         if (keeper == address(0)) revert ZeroAddress();
-        vault.setKeeper(keeper, authorized);
+        if (authorized) revert KeeperGrantMustBeQueued();
+        vault.setKeeper(keeper, false);
     }
 
     // ---------- instant: kill switches and benign ops ----------
