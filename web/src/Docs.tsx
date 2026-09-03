@@ -798,14 +798,16 @@ export default function Docs({ onHome, scrollTo = null }: {
           those hours nothing anchors the on-chain price to the share: thin
           supply can be pushed well above or below it, and at the next open the
           makers mint into the gap and it closes within minutes. A band moved
-          during that window would be built on a price that was never real. So
-          on stock pools the keeper does not move bands outside US trading
-          hours — from the 16:00 ET close until 10:00 ET on the next trading
-          day, weekends and exchange holidays included. Price can still cross
-          your band in that window; the position simply waits, and is
-          rebalanced once the real market is open. For the same reason a stock
-          token is only ever listed against a hub asset, never as the other
-          side of a meme pool. That is a listing rule, not a suggestion.
+          during that window would be built on a price that was never real.
+          We measured our listed stock pools minute by minute and, so far, they
+          do not behave that way: after hours and at weekends they are calmer
+          than during the session, with equal or deeper liquidity and steady
+          trading. So the keeper keeps them around the clock like any other
+          pool, and we re-measure after every long weekend; the day the data
+          shows the squeeze, keeping on those pools pauses outside US hours.
+          What the data did show it on was a thin meme-crowd wrapper we have
+          not listed. Hence the rule: a stock token is only ever listed
+          against a hub asset, never as the other side of a meme pool.
         </p>
         <p>
           Other things that can go wrong: a smart contract can have bugs, ours
