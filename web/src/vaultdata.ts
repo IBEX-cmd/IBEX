@@ -643,7 +643,11 @@ export interface BandProfile {
   // present since the capacity model (2026-08-30); optional for older files
   capacity_usd?: number; book_share_pct?: number
 }
-export interface PoolRecs { name: string; tick_spacing: number; profiles: Record<string, BandProfile> }
+/** How far token0 moved against token1 over the recorded window (price =
+ *  token1 per token0, so positive = token0 rose) and the pair's daily
+ *  realised volatility. Present since 2026-09-03; optional for older files. */
+export interface PoolTrend { move_pct: number; hours: number; dvol_pct: number }
+export interface PoolRecs { name: string; tick_spacing: number; trend?: PoolTrend; profiles: Record<string, BandProfile> }
 export interface BandRecs {
   generated: number; samples: number; window_h: number; size_usd: number
   pools: Record<string, PoolRecs>

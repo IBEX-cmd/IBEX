@@ -21,6 +21,9 @@ const TG_URL: string | null = 'https://t.me/IBEX_Portal'
 
 /** Below this, a deposit of ordinary size IS the book. Said out loud. */
 const THIN_USD = 1000
+/** Quote-side assets: when one of these is token0 the trend chip is shown
+ *  for the other token, which is the one that actually moved. */
+const QUOTE = new Set(['USDG', 'WETH', 'UP', 'aUSD'])
 
 const fmtUsd = (v: number | undefined) =>
   v == null ? '—'
@@ -63,7 +66,9 @@ export default function Pools({ onOpen, onHome }: {
           <p className="dim">
             Capacity is how much a pool can absorb before your deposit becomes
             the book — it matters more than any yield figure. Band shapes come
-            from recorded pool behaviour, not promises.
+            from recorded pool behaviour, not promises. The move figure is how
+            far the pair ran over that window; a pair that just ran hard is
+            the worst moment to enter, however good the rest looks.
           </p>
           {recs && (
             <p className="dim recstamp">
@@ -88,6 +93,20 @@ export default function Pools({ onOpen, onHome }: {
           const bal = pr?.balanced ?? pr?.conservative ?? pr?.aggressive
           const unmeasured = !loading && !bal
           const thin = bal?.capacity_usd != null && bal.capacity_usd < THIN_USD
+          // How far token0 ran against token1 over the recorded window. A pair
+          // that just moved 25%+ is flagged: the yield shape still reads fine
+          // because the band kept re-placing itself, but entering after a run
+          // is the impermanent-loss trade the docs warn about.
+          // The file measures token0 against token1. Show the move of the
+          // token people actually think of as "the coin": when token0 is the
+          // quote asset (USDG/GME, USDG/NVDA…) invert it so "+51%" does not
+          // read as GME up when GME fell a third.
+          const tr = recs?.pools[vp.pool]?.trend
+          const flip = tr != null && QUOTE.has(vp.token0.symbol) && !QUOTE.has(vp.token1.symbol)
+          const subject = flip ? vp.token1.symbol : vp.token0.symbol
+          const move = tr == null ? 0 : flip ? (1 / (1 + tr.move_pct / 100) - 1) * 100 : tr.move_pct
+          const hot = tr != null && Math.abs(move) >= 25
+          const days = tr ? Math.max(1, Math.round(tr.hours / 24)) : 0
           return (
             <button key={vp.poolId} className="poolcard" onClick={() => onOpen(vp.poolId)}>
               <div className="pcname">
@@ -101,6 +120,11 @@ export default function Pools({ onOpen, onHome }: {
               <div className="pcstats">
                 <span><em>{loading ? '…' : bal ? `${Math.round(bal.in_range_pct)}%` : '—'}</em> in range</span>
                 <span><em>{loading ? '…' : bal ? `${(bal.width_bps / 100).toFixed(bal.width_bps >= 1000 ? 0 : 1)}%` : '—'}</em> band</span>
+                {tr && (
+                  <span className={hot ? 'trendhot' : ''} title={`${subject} against ${flip ? vp.token0.symbol : vp.token1.symbol} over the recorded window · daily volatility ${tr.dvol_pct}%`}>
+                    <em>{move > 0 ? '+' : ''}{Math.round(move)}%</em> {subject} / {days}d
+                  </span>
+                )}
               </div>
               <div className="pcfoot dim">
                 {loading ? 'loading recorded behaviour…'

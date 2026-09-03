@@ -257,6 +257,7 @@ button.act.newpos { margin-left: 12px; }
 .pccap.thin .pcnum { color: var(--ib-dim, #8b9a92); }
 .pcstats { display: flex; gap: 16px; color: var(--ib-dim, #8b9a92); font-size: 13px; }
 .pcstats em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pcstats .trendhot em { color: var(--ib-warn, #e0b341); }
 .pcfoot { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; border-top: 1px solid var(--ib-line, #1e2b25); padding-top: 10px; }
 .pcgo { color: var(--ib-green, #3ddc84); white-space: nowrap; }
 @media (max-width: 640px) {
