@@ -792,6 +792,22 @@ export default function Docs({ onHome, scrollTo = null }: {
           expect one token to run, hold it — do not provide liquidity with it.
         </p>
         <p>
+          <strong>Tokenized stocks are a special case.</strong> NVDA, TSLA, SPY
+          and the other stock tokens on the board are IOUs that approved market
+          makers mint and redeem only while the US market is open. Outside
+          those hours nothing anchors the on-chain price to the share: thin
+          supply can be pushed well above or below it, and at the next open the
+          makers mint into the gap and it closes within minutes. A band moved
+          during that window would be built on a price that was never real. So
+          on stock pools the keeper does not move bands outside US trading
+          hours — from the 16:00 ET close until 10:00 ET on the next trading
+          day, weekends and exchange holidays included. Price can still cross
+          your band in that window; the position simply waits, and is
+          rebalanced once the real market is open. For the same reason a stock
+          token is only ever listed against a hub asset, never as the other
+          side of a meme pool. That is a listing rule, not a suggestion.
+        </p>
+        <p>
           Other things that can go wrong: a smart contract can have bugs, ours
           included; a pool's gauge can stop emitting; a token can behave
           unexpectedly, including taking a cut of every transfer; and a keeper
