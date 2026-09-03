@@ -824,6 +824,17 @@ export default function Docs({ onHome, scrollTo = null }: {
           You can withdraw in full at any time without asking anyone, and the gas
           tank is withdrawable on the same terms.
         </p>
+        <p>
+          <strong>IBEX is software, not an adviser.</strong> It runs the rules
+          you set on positions you own, and it never holds your funds. The band
+          figures it shows are statistics from recorded pool behaviour, not a
+          recommendation to anyone in particular, and nothing on this site is
+          an offer of anything to anyone anywhere. Whether to provide liquidity,
+          in which pool, at what width and for how long is your decision. If a
+          version of IBEX ever makes those decisions for you and charges for
+          it, it will say so plainly and it will not appear before we have
+          taken proper advice on how it may be offered.
+        </p>
 
         <h2 id="contracts">Contracts</h2>
         <ul className="dlinks">
