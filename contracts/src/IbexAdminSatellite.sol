@@ -54,14 +54,20 @@ interface IVaultAdmin {
 /// @dev Since 2026-09-02 the ProxyAdmin is owned by this contract too, so
 ///      implementation upgrades queue here (QueueVaultUpgrade.s.sol); there is
 ///      no instant path to the vault's code. Recovery if this contract ever
-///      bricks: queue transferOwnership / changeProxyAdmin out (1h) — both
-///      exits are exercised in AdminSatellite.t.sol.
+///      bricks: queue vault.transferOwnership out and ProxyAdmin.transferOwnership
+///      out (1h each) — the vault exit and the full v3->v4 handover including
+///      the ProxyAdmin leg are exercised in AdminSatellite.t.sol.
 contract IbexAdminSatellite {
     IVaultAdmin public immutable vault;
     address public owner;
     address public pendingOwner;
 
     uint256 public constant DELAY = 1 hours;
+    /// v4: a matured entry that nobody executed must not sit there as a
+    /// permanent zero-notice button (a parked keeper grant would be exactly
+    /// the instant grant v4 removes). After DELAY + GRACE it can only be
+    /// re-queued, which restarts the public notice.
+    uint256 public constant GRACE = 3 days;
     /// queue id (keccak of target+calldata) -> earliest execution time
     mapping(bytes32 => uint256) public eta;
 
@@ -78,6 +84,7 @@ contract IbexAdminSatellite {
     error AlreadyQueued();
     error NotQueued();
     error TooEarly();
+    error Expired();
     error KeeperGrantMustBeQueued();
 
     event Queued(bytes32 indexed id, address indexed target, bytes data, uint256 eta);
@@ -135,6 +142,7 @@ contract IbexAdminSatellite {
         uint256 t = eta[id];
         if (t == 0) revert NotQueued();
         if (block.timestamp < t) revert TooEarly();
+        if (block.timestamp > t + GRACE) revert Expired();
         delete eta[id];
         if (target == address(vault)) _validateVaultCall(data);
         (bool ok, bytes memory ret) = target.call(data);
