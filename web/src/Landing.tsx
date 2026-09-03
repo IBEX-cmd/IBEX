@@ -34,6 +34,7 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
           <a href="https://robinhoodchain.blockscout.com/address/0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed"
             target="_blank" rel="noreferrer">Contracts</a>
           <a href="https://x.com/IBEX_Robinhood" target="_blank" rel="noreferrer">X</a>
+          <a href="https://t.me/IBEX_Portal" target="_blank" rel="noreferrer">Telegram</a>
         </nav>
         {/* Accurate as of now: Claude proposes bands, the deterministic keeper
             executes. Revisit once the manager clears its validation gate. */}

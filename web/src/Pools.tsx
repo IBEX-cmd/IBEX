@@ -17,7 +17,7 @@ const VENUES: { id: Venue; label: string; mark: string }[] = [
 
 /** Set when the accounts go live; each link hides until its URL is real. */
 const X_URL: string | null = 'https://x.com/IBEX_Robinhood'
-const TG_URL: string | null = null
+const TG_URL: string | null = 'https://t.me/IBEX_Portal'
 
 /** Below this, a deposit of ordinary size IS the book. Said out loud. */
 const THIN_USD = 1000
