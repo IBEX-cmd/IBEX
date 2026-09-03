@@ -94,6 +94,7 @@ const JUGGERNAUT = '0xD7321801CAae694090694Ff55A9323139F043B88' as const
 const POOLS_T = '0x385b36Ff682Ab4C76E7c37A66b96aABC466471d5' as const
 const RVH = '0x96765066f6a040a21EB027167D2315B707c82633' as const   // Ravenhood (user-added 2026-09-02)
 const AUSD = '0x4f11d7603D1B0D0f021Db552D8A6d88d7fa38ecf' as const  // Arrow USD, 18 decimals (user-added 2026-09-02)
+const STRIKE = '0x5aeD379A72BD2533371d153135c47d5EB61BaBc8' as const  // Strike (OAKToken, fixed supply; scout candidate, user-added 2026-09-03)
 
 /** Pools the vault has approved. poolId = keccak256 of the label used at
  *  addPoolDirect; the phantom fee-helper entry is deliberately excluded.
@@ -128,6 +129,16 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     pool: '0x29e3F3d9891cAcF213361Bcbcb7728970D53BaA8',
     token0: { symbol: 'aUSD', decimals: 18, addr: AUSD }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: true,
+  },
+  // Scout candidate 2026-09-03: emissions-driven (fees ~$10/d, UP ~$750/d
+  // pool-wide), capacity ~$2.6k. Token vetted: plain fixed-supply ERC-20,
+  // no owner/tax/pause; pool carries 3000 observation slots.
+  {
+    poolId: pid('up:STRIKE/USDG:ts2000'),
+    label: 'STRIKE / USDG', venue: 'up',
+    pool: '0x97Cf6A6271FF5CabdF3A6698E218a47Fb65a15d7',
+    token0: { symbol: 'STRIKE', decimals: 18, addr: STRIKE }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 2000, gauged: true,
   },
   // Curated 2026-08-31 (scored over 13 days of telemetry; capacity-ranked).
   // poolId = keccak256("up:<T0>/<T1>:ts<N>") — the ts suffix keeps ids unique
