@@ -95,6 +95,8 @@ const POOLS_T = '0x385b36Ff682Ab4C76E7c37A66b96aABC466471d5' as const
 const RVH = '0x96765066f6a040a21EB027167D2315B707c82633' as const   // Ravenhood (user-added 2026-09-02)
 const AUSD = '0x4f11d7603D1B0D0f021Db552D8A6d88d7fa38ecf' as const  // Arrow USD, 18 decimals (user-added 2026-09-02)
 const STRIKE = '0x5aeD379A72BD2533371d153135c47d5EB61BaBc8' as const  // Strike (OAKToken, fixed supply; scout candidate, user-added 2026-09-03)
+const DJT = '0x1D11f0496982706C5e14A514D4E79F2e6BdE4516' as const    // Trump Media wrapper (scout candidate, listed 2026-09-04)
+const RBLX = '0xF0C4BF4C582cb3836e98394b1d4e7B7281101bE8' as const   // Roblox wrapper (scout candidate, listed 2026-09-04)
 
 /** Pools the vault has approved. poolId = keccak256 of the label used at
  *  addPoolDirect; the phantom fee-helper entry is deliberately excluded.
@@ -239,6 +241,22 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     pool: '0x69BfaF19C9f377BB306a89aEd9F6B07e2c1a8d9a',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: false,
+  },
+  // Scout candidates 2026-09-04: deep books with real arbitrage flow against
+  // the underlying stocks (DJT $2.8M/24h on $540k, RBLX $5.5M on $950k).
+  {
+    poolId: pid('uni:DJT/USDG:f10000'),
+    label: 'DJT / USDG · 1%', venue: 'uni',
+    pool: '0x31a89afd92F9397465649AD03226c52292fc1ae5',
+    token0: { symbol: 'DJT', decimals: 18, addr: DJT }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 200, gauged: false,
+  },
+  {
+    poolId: pid('uni:USDG/RBLX:f3000'),
+    label: 'USDG / RBLX · 0.3%', venue: 'uni',
+    pool: '0x1BDB8e3A79Cb1a7F228808739311E23098D33d43',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'RBLX', decimals: 18, addr: RBLX },
+    tickSpacing: 60, gauged: false,
   },
   {
     poolId: pid('uni:USDG/NVDA:f500'),
