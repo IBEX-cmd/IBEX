@@ -128,6 +128,7 @@ function ProfileCards({ recs, sel, onSel }: {
             <span className="dim pmeta">
               {(pr.width_bps / 100).toFixed(1)}% wide · {d ? d.label : `${pr.delay_s}s`} delay ·{' '}
               {pr.rebal_per_day.toFixed(1)} rebal/day · {pr.in_range_pct.toFixed(0)}% in range
+              {pr.gas_usd_day != null && <> · ≈${pr.gas_usd_day < 0.01 ? '0' : pr.gas_usd_day.toFixed(pr.gas_usd_day >= 10 ? 0 : 2)}/day gas</>}
             </span>
           </button>
         )

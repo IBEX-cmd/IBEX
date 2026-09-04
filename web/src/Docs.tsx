@@ -744,6 +744,29 @@ export default function Docs({ onHome, scrollTo = null }: {
           is an on-chain event you can audit.
         </p>
         <p>
+          <strong>What it costs, in numbers.</strong> A rebalance is heavy:
+          it unstakes, withdraws, re-mints and re-stakes the position, and on
+          this chain that meters between about 1.3 and 2.1 million gas
+          depending on the pool — wider tick spacings and gauge rewards cost
+          more. The tracking calls around it are small, about 190 thousand
+          each. The price per unit floats with how busy the chain is: normally
+          a third of a gwei, three times that during a frenzy. So one
+          rebalance runs from under a dollar to several dollars, and a busy
+          pool at a tight band can rebalance many times a day. Because the
+          cost is fixed per action, it weighs far more on a small position
+          than a large one. Every pool card shows the estimate for its
+          balanced band at today&apos;s prices, and the conservative profile,
+          which rebalances at most a couple of times a day, is the setting
+          that keeps gas below income for small deposits.
+        </p>
+        <p>
+          One detail worth knowing: the meter reads gas before the network
+          refunds part of it at the end of the transaction, and adds a fixed
+          overhead, so a rebalance is charged roughly a quarter more than the
+          keeper ends up paying. The difference accumulates as keeper credit.
+          We state it here rather than hide it in the contract.
+        </p>
+        <p>
           If the tank falls below its floor, keeping pauses for your positions.
           Nothing is lost and nothing is liquidated; it simply stops rebalancing
           until you refill. The app shows the balance and the state.

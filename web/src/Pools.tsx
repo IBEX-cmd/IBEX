@@ -71,7 +71,9 @@ export default function Pools({ onOpen, onHome }: {
             the book — it matters more than any yield figure. Band shapes come
             from recorded pool behaviour, not promises. The move figure is how
             far the pair ran over that window; a pair that just ran hard is
-            the worst moment to enter, however good the rest looks.
+            the worst moment to enter, however good the rest looks. The gas
+            figure is what keeping would cost your tank per day at today&apos;s
+            prices — a fixed cost, so it weighs far more on a small position.
           </p>
           {recs && (
             <p className="dim recstamp">
@@ -94,6 +96,7 @@ export default function Pools({ onOpen, onHome }: {
           const loading = recs === null
           const pr = recs?.pools[vp.pool]?.profiles
           const bal = pr?.balanced ?? pr?.conservative ?? pr?.aggressive
+          const balName = pr?.balanced ? 'balanced' : pr?.conservative ? 'conservative' : 'aggressive'
           const unmeasured = !loading && !bal
           const thin = bal?.capacity_usd != null && bal.capacity_usd < THIN_USD
           // How far token0 ran against token1 over the recorded window. A pair
@@ -105,6 +108,7 @@ export default function Pools({ onOpen, onHome }: {
           // quote asset (USDG/GME, USDG/NVDA…) invert it so "+51%" does not
           // read as GME up when GME fell a third.
           const tr = recs?.pools[vp.pool]?.trend
+          const gas = recs?.pools[vp.pool]?.gas
           // subject = the non-quote token; when both are quote assets, the
           // non-stable one (WETH/UP), whichever side the address sort put it on
           const t0q = QUOTE.has(vp.token0.symbol), t1q = QUOTE.has(vp.token1.symbol)
@@ -131,6 +135,11 @@ export default function Pools({ onOpen, onHome }: {
               <div className="pcstats">
                 <span><em>{loading ? '…' : bal ? `${Math.round(bal.in_range_pct)}%` : '—'}</em> in range</span>
                 <span><em>{loading ? '…' : bal ? `${(bal.width_bps / 100).toFixed(bal.width_bps >= 1000 ? 0 : 1)}%` : '—'}</em> band</span>
+                {bal?.gas_usd_day != null && gas && (
+                  <span title={`Keeper gas at the ${balName} band: ${bal.rebal_per_day.toFixed(1)} rebalances/day × ~${(gas.rebalance_gas / 1e6).toFixed(1)}M gas${gas.measured ? ' (measured on this pool)' : ' (estimate for this tick spacing)'} at ${gas.gwei} gwei, ETH $${Math.round(gas.eth_usd)} — charged to your tank, the same whatever your size`}>
+                    <em>{bal.gas_usd_day < 0.01 ? '$0' : `$${bal.gas_usd_day.toFixed(bal.gas_usd_day >= 10 ? 0 : 2)}`}/d</em> gas
+                  </span>
+                )}
                 {tr && (
                   <span className={hot ? 'trendhot' : ''} title={`${subject} against ${flip ? vp.token0.symbol : vp.token1.symbol} over the recorded window · daily volatility ${tr.dvol_pct}%`}>
                     <em>{move > 0 ? '+' : ''}{Math.round(move)}%</em> {subject} / {days}d

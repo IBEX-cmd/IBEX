@@ -660,12 +660,19 @@ export interface BandProfile {
   est_net_pct_day: number; rebal_per_day: number; in_range_pct: number
   // present since the capacity model (2026-08-30); optional for older files
   capacity_usd?: number; book_share_pct?: number
+  // keeper gas this profile burns per day at generation-time prices, from the
+  // gas bank's own ledger (2026-09-04); absolute dollars, not a % — the same
+  // rebalance costs the same whether the position is $200 or $20k
+  gas_usd_day?: number
 }
+/** Per-pool gas facts behind gas_usd_day: metered gas per rebalance and per
+ *  tracking call (what the tank is actually charged), and the price basis. */
+export interface PoolGas { rebalance_gas: number; track_gas: number; gwei: number; eth_usd: number; measured: boolean }
 /** How far token0 moved against token1 over the recorded window (price =
  *  token1 per token0, so positive = token0 rose) and the pair's daily
  *  realised volatility. Present since 2026-09-03; optional for older files. */
 export interface PoolTrend { move_pct: number; hours: number; dvol_pct: number }
-export interface PoolRecs { name: string; tick_spacing: number; trend?: PoolTrend; profiles: Record<string, BandProfile> }
+export interface PoolRecs { name: string; tick_spacing: number; trend?: PoolTrend; gas?: PoolGas; profiles: Record<string, BandProfile> }
 export interface BandRecs {
   generated: number; samples: number; window_h: number; size_usd: number
   pools: Record<string, PoolRecs>
