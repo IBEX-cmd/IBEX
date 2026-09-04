@@ -423,7 +423,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           cosmetic — it decides where your income comes from.
         </p>
         <p>
-          <strong>up.</strong> is Robinhood Chain's own exchange. Its pools can
+          <strong>up.</strong> is the native exchange on Robinhood Chain. Its pools can
           have a <em>gauge</em> attached, and liquidity staked in that gauge is
           paid UP emissions on top of the swap fees it earns. Pools with one are
           marked <span className="chip-ish">GAUGED</span> in the app. IBEX stakes
@@ -457,10 +457,11 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="emissions">Emissions</h2>
         <p>
-          UP is Robinhood Chain's incentive token. Pools the chain wants
-          liquidity in are given a gauge, and that gauge receives UP to hand out
-          to whoever has staked liquidity in it. It is a subsidy: the chain is
-          paying you to make its markets deeper.
+          UP is the native token of up., the exchange, and its incentive
+          currency. Pools up. wants liquidity in are given a gauge, and that
+          gauge receives UP to hand out to whoever has staked liquidity in it.
+          It is a subsidy: the exchange is paying you to make its markets
+          deeper.
         </p>
         <p>
           Four things follow from how it works, and they matter more than the
