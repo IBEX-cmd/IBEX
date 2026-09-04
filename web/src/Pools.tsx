@@ -21,6 +21,8 @@ const TG_URL: string | null = 'https://t.me/IBEX_Portal'
 
 /** Below this, a deposit of ordinary size IS the book. Said out loud. */
 const THIN_USD = 1000
+/** Pair chart per pool address; DexScreener's chain slug for 4663 is "robinhood". */
+const DEXSCREENER = 'https://dexscreener.com/robinhood'
 /** Quote-side assets: when one of these is token0 the trend chip is shown
  *  for the other token, which is the one that actually moved. */
 const QUOTE = new Set(['USDG', 'WETH', 'UP', 'aUSD'])
@@ -108,7 +110,12 @@ export default function Pools({ onOpen, onHome }: {
           const hot = tr != null && Math.abs(move) >= 25
           const days = tr ? Math.max(1, Math.round(tr.hours / 24)) : 0
           return (
-            <button key={vp.poolId} className="poolcard" onClick={() => onOpen(vp.poolId)}>
+            <div key={vp.poolId} className="pcwrap">
+            {/* the chart link sits OUTSIDE the card button, above it: an <a>
+                inside a <button> is invalid HTML and its click would open the pool */}
+            <a className="pcchart" href={`${DEXSCREENER}/${vp.pool}`} target="_blank" rel="noreferrer"
+               title="Price chart on DexScreener">chart ↗</a>
+            <button className="poolcard" onClick={() => onOpen(vp.poolId)}>
               <div className="pcname">
                 <strong>{vp.label}</strong>
                 {vp.gauged && <span className="chip-ish">GAUGED</span>}
@@ -134,6 +141,7 @@ export default function Pools({ onOpen, onHome }: {
                 <span className="pcgo">open →</span>
               </div>
             </button>
+            </div>
           )
         })}
       </div>

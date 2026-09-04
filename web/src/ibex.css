@@ -249,6 +249,17 @@ button.act.newpos { margin-left: 12px; }
   transition: border-color 120ms ease, transform 120ms ease;
 }
 .poolcard:hover { border-color: var(--ib-green, #3ddc84); transform: translateY(-1px); }
+/* wrapper: the chart link sits OUTSIDE the card, right-aligned just above it,
+   so it never competes with the GAUGED chip and never lives inside the button */
+.pcwrap { display: grid; grid-template-rows: auto 1fr; gap: 6px; }
+.pcwrap .poolcard { width: 100%; }
+.pcchart {
+  justify-self: end; margin-right: 4px;
+  font-size: 11px; letter-spacing: 0.04em; text-decoration: none; white-space: nowrap;
+  color: var(--ib-green, #3ddc84);
+  border: 1px solid var(--ib-line, #1e2b25); border-radius: 999px; padding: 2px 9px;
+}
+.pcchart:hover { border-color: var(--ib-green, #3ddc84); }
 .pcname { font-size: 14px; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 64px; }
 .pcname .chip-ish { position: absolute; top: 14px; right: 14px; }
 .pccap { display: flex; align-items: baseline; gap: 8px; }
