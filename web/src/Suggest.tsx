@@ -3,17 +3,23 @@ import { isAddress } from 'viem'
 import './ibex.css'
 import { Brand } from './ui'
 
-/** "Suggest a pool" — two addresses and an optional note, relayed to the
+const TG_HANDLE = /^@?[A-Za-z0-9_]{5,32}$/
+
+/** "Suggest a pool" — two addresses, a Telegram handle and an optional note, relayed to the
  *  operator's Telegram by /api/suggest (the bot token lives server-side). */
 export default function Suggest({ onHome, onBoard }: { onHome: () => void; onBoard: () => void }) {
   const [token, setToken] = useState('')
   const [pool, setPool] = useState('')
+  const [tg, setTg] = useState('')
   const [note, setNote] = useState('')
   const [website, setWebsite] = useState('')   // honeypot, hidden from people
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
   const [err, setErr] = useState('')
 
-  const ready = isAddress(token) && isAddress(pool) && state !== 'sending'
+  // a Telegram handle so the operator can answer: 5-32 letters, digits or
+  // underscores, with or without the @ (the relay stores it with one)
+  const tgOk = TG_HANDLE.test(tg)
+  const ready = isAddress(token) && isAddress(pool) && tgOk && state !== 'sending'
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -23,7 +29,7 @@ export default function Suggest({ onHome, onBoard }: { onHome: () => void; onBoa
       const r = await fetch('/api/suggest', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token, pool, note, website }),
+        body: JSON.stringify({ token, pool, tg, note, website }),
       })
       if (!r.ok) {
         const j = await r.json().catch(() => ({}))
@@ -69,6 +75,12 @@ export default function Suggest({ onHome, onBoard }: { onHome: () => void; onBoa
             <input className="addr" value={pool} onChange={(e) => setPool(e.target.value.trim())}
               placeholder="0x…" spellCheck={false} autoComplete="off" />
             {pool && !isAddress(pool) && <small className="warn">not a valid address</small>}
+          </label>
+          <label>
+            <span>Your Telegram handle <em className="dim">(so we can get back to you)</em></span>
+            <input className="addr" value={tg} maxLength={33} onChange={(e) => setTg(e.target.value.trim())}
+              placeholder="@handle" spellCheck={false} autoComplete="off" />
+            {tg && !tgOk && <small className="warn">5 to 32 letters, digits or underscores</small>}
           </label>
           <label>
             <span>Anything else? <em className="dim">(optional)</em></span>

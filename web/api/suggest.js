@@ -1,16 +1,20 @@
 // Vercel serverless relay for the "suggest a pool" form (#/suggest).
-// Each valid suggestion is stored as one small JSON object in the project's
-// Blob store under suggestions/<utc-timestamp>-<pool>.json. Nothing is sent
-// to Telegram any more (2026-09-03): every message that lands in a chat the
-// operator's assistant reads costs real money, so suggestions are pulled —
-// list them with `vercel blob list --prefix suggestions/` (after
-// `vercel env pull` for the token) and read the objects.
+// Each valid suggestion is stored as one small JSON object in the PRIVATE
+// Blob store `ibex-suggestions` under suggestions/<utc-timestamp>-<pool>.json.
+// Nothing is sent to Telegram (2026-09-03): every message that lands in a
+// chat the operator's assistant reads costs real money, so suggestions are
+// pulled. The store is private because a suggestion carries the sender's
+// Telegram handle (2026-09-04): only the store's token can list or read it.
+//   read:  cd web && vercel env pull .env.local --environment production
+//          vercel blob list --prefix suggestions/ --rw-token "$SUGGEST_READ_WRITE_TOKEN"
+//          vercel blob get <pathname> --rw-token "$SUGGEST_READ_WRITE_TOKEN"
 //
-// Env (Vercel project settings): BLOB_READ_WRITE_TOKEN (required; the store
-// is public, so a suggestion is readable by anyone who guesses its path —
-// it only ever holds two contract addresses and a short note).
+// Env (Vercel project settings): SUGGEST_READ_WRITE_TOKEN (required — the
+// private store's token; BLOB_READ_WRITE_TOKEN is the PUBLIC data store used
+// for band recommendations and must not be used here).
 
 const ADDR = /^0x[0-9a-fA-F]{40}$/
+const TG_HANDLE = /^@?[A-Za-z0-9_]{5,32}$/   // Telegram usernames: 5-32 [A-Za-z0-9_]
 const NOTE_MAX = 280
 
 // best-effort per-instance throttle; instances are ephemeral so this is a
@@ -31,7 +35,7 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'POST')
     return res.status(405).json({ error: 'POST only' })
   }
-  const token = process.env.BLOB_READ_WRITE_TOKEN
+  const token = process.env.SUGGEST_READ_WRITE_TOKEN
   if (!token) return res.status(503).json({ error: 'relay not configured' })
 
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown'
@@ -41,10 +45,15 @@ export default async function handler(req, res) {
   const tokenCa = String(body.token || '').trim()
   const poolCa = String(body.pool || '').trim()
   const note = String(body.note || '').trim().slice(0, NOTE_MAX)
+  const tgRaw = String(body.tg || '').trim()
   if (body.website) return res.status(200).json({ ok: true })   // honeypot: pretend success
   if (!ADDR.test(tokenCa) || !ADDR.test(poolCa)) {
     return res.status(400).json({ error: 'token and pool must be 0x addresses' })
   }
+  if (!TG_HANDLE.test(tgRaw)) {
+    return res.status(400).json({ error: 'a Telegram handle is required (5-32 letters, digits or underscores)' })
+  }
+  const tg = '@' + tgRaw.replace(/^@/, '')
 
   const ts = new Date().toISOString().replace(/[:.]/g, '-')
   const pathname = `suggestions/${ts}-${poolCa.toLowerCase()}.json`
@@ -57,7 +66,7 @@ export default async function handler(req, res) {
       'x-add-random-suffix': '0',
       'x-allow-overwrite': '0',
     },
-    body: JSON.stringify({ at: new Date().toISOString(), token: tokenCa, pool: poolCa, note }),
+    body: JSON.stringify({ at: new Date().toISOString(), token: tokenCa, pool: poolCa, tg, note }),
   })
   if (!r.ok) return res.status(502).json({ error: 'could not store the suggestion' })
   return res.status(200).json({ ok: true })
