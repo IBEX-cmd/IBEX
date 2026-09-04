@@ -26,6 +26,7 @@ const DEXSCREENER = 'https://dexscreener.com/robinhood'
 /** Quote-side assets: when one of these is token0 the trend chip is shown
  *  for the other token, which is the one that actually moved. */
 const QUOTE = new Set(['USDG', 'WETH', 'UP', 'aUSD'])
+const STABLE = new Set(['USDG', 'aUSD'])
 
 const fmtUsd = (v: number | undefined) =>
   v == null ? '—'
@@ -104,7 +105,10 @@ export default function Pools({ onOpen, onHome }: {
           // quote asset (USDG/GME, USDG/NVDA…) invert it so "+51%" does not
           // read as GME up when GME fell a third.
           const tr = recs?.pools[vp.pool]?.trend
-          const flip = tr != null && QUOTE.has(vp.token0.symbol) && !QUOTE.has(vp.token1.symbol)
+          // subject = the non-quote token; when both are quote assets, the
+          // non-stable one (WETH/UP), whichever side the address sort put it on
+          const t0q = QUOTE.has(vp.token0.symbol), t1q = QUOTE.has(vp.token1.symbol)
+          const flip = tr != null && ((t0q && !t1q) || (t0q && t1q && STABLE.has(vp.token0.symbol) && !STABLE.has(vp.token1.symbol)))
           const subject = flip ? vp.token1.symbol : vp.token0.symbol
           const move = tr == null ? 0 : flip ? (1 / (1 + tr.move_pct / 100) - 1) * 100 : tr.move_pct
           const hot = tr != null && Math.abs(move) >= 25
