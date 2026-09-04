@@ -423,7 +423,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           cosmetic — it decides where your income comes from.
         </p>
         <p>
-          <strong>up.</strong> is the native exchange on Robinhood Chain. Its pools can
+          <strong>up.</strong> is a native exchange on Robinhood Chain. Its pools can
           have a <em>gauge</em> attached, and liquidity staked in that gauge is
           paid UP emissions on top of the swap fees it earns. Pools with one are
           marked <span className="chip-ish">GAUGED</span> in the app. IBEX stakes
