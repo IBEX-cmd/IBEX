@@ -62,6 +62,7 @@ export default async function handler(req, res) {
     headers: {
       authorization: `Bearer ${token}`,
       'x-api-version': '7',
+      'x-vercel-blob-access': 'private',   // the store refuses public-access writes
       'x-content-type': 'application/json',
       'x-add-random-suffix': '0',
       'x-allow-overwrite': '0',
