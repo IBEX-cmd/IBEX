@@ -564,6 +564,19 @@ export async function fetchUpPrice(): Promise<number | null> {
   return (Number(r1) / 1e6) / (Number(r0) / 1e18)
 }
 
+/** USDG per WETH from the live tick of the first listed WETH/USDG pool, in
+ *  either token order — prices WETH-quoted positions in dollars. Null when no
+ *  such pool is listed or its read failed. */
+export async function fetchEthPrice(): Promise<number | null> {
+  const isPair = (a: string, b: string) => (p: VaultPool) => p.token0.symbol === a && p.token1.symbol === b
+  const vp = VAULT_POOLS.find(isPair('WETH', 'USDG')) ?? VAULT_POOLS.find(isPair('USDG', 'WETH'))
+  if (!vp) return null
+  const s = await fetchZapPoolState(vp)
+  if (!s) return null
+  const price = tickToPrice(s.tick, vp.token0.decimals, vp.token1.decimals)   // token1 per token0
+  return vp.token0.symbol === 'WETH' ? price : price > 0 ? 1 / price : null
+}
+
 const REBALANCED_EVT = {
   name: 'SnuggleRebalanced', type: 'event',
   inputs: [

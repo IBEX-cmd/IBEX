@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, parseUnits, toEventSelector, zeroAddress } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
-  ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchTank, fetchUpPrice,
+  ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, GAS_BANK, GAS_BANK_WRITE_ABI,
   positionAmounts, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
   ZAP, ZAP_ABI, ZAP_ROUTER,
@@ -744,6 +744,21 @@ function PnlPanel({ p, vp, tick, upPrice }: {
   )
 }
 
+/** Dollars per one token1 of a pool, or null when neither side is a hub asset
+ *  we can price (USDG = 1, WETH and UP from their live USDG pools). `price` is
+ *  token1 per token0, so a hub on the token0 side prices token1 as hub / price.
+ *  Null when a hub price read failed, or for the odd listed pair with no hub
+ *  side at all (YARD/STONKBROKER) — either way no dollar figure is shown. */
+function quoteUsd(vp: VaultPool, price: number, upPrice: number | null, ethUsd: number | null): number | null {
+  const hub = (s: string) => s === 'USDG' ? 1 : s === 'WETH' ? ethUsd : s === 'UP' ? upPrice : null
+  const q = hub(vp.token1.symbol)
+  if (q != null) return q
+  const b = hub(vp.token0.symbol)
+  return b != null && price > 0 ? b / price : null
+}
+const fmtUsd = (v: number) => '$' + v.toLocaleString(undefined,
+  { minimumFractionDigits: v < 100 ? 2 : 0, maximumFractionDigits: v < 100 ? 2 : 0 })
+
 // sqrtP alongside the tick: the tick is a floor, so at tick === tickLower the
 // price is almost always strictly INSIDE the band while a tick-based branch
 // calls the band one-sided. AddFunds decides whether a mint is possible, and
@@ -773,6 +788,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [poolState, setPoolState] = useState<Record<string, PoolState>>({})
   const [recs, setRecs] = useState<BandRecs | null>(null)
   const [upPrice, setUpPrice] = useState<number | null>(null)
+  const [ethUsd, setEthUsd] = useState<number | null>(null)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState('')
   const [loading, setLoading] = useState(false)
@@ -802,6 +818,24 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     [positions])
 
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
+
+  // dollar total across the address's positions at each pool's current price;
+  // a position whose price read failed is counted as unpriced, never dropped
+  const totalUsd = useMemo(() => {
+    let sum = 0, priced = 0, unpriced = 0
+    for (const p of positions) {
+      const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === p.poolId.toLowerCase())
+      const st = vp ? poolState[vp.pool] : undefined
+      if (!vp || !st || !p.liquidity) { unpriced++; continue }   // same guard as the card
+      const price = tickToPrice(st.tick, vp.token0.decimals, vp.token1.decimals)
+      const usd1 = quoteUsd(vp, price, upPrice, ethUsd)
+      if (usd1 == null) { unpriced++; continue }
+      const amt = positionAmounts(p.liquidity, st.tick, p.tickLower, p.tickUpper)
+      sum += ((amt.amount0 / 10 ** vp.token0.decimals) * price + amt.amount1 / 10 ** vp.token1.decimals) * usd1
+      priced++
+    }
+    return { sum, priced, unpriced }
+  }, [positions, poolState, upPrice, ethUsd])
 
   const refreshSeq = useRef(0)
   /** Audit 2026-09-01 rewrite. Phases run in dependency order and each has
@@ -854,6 +888,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       } catch (e) { firstErr ??= e }
     }
     fetchUpPrice().then((v) => { if (fresh()) setUpPrice(v) }).catch(() => {})
+    fetchEthPrice().then((v) => { if (fresh()) setEthUsd(v) }).catch(() => {})
 
     // 3. wallet balances, only for the tokens of rendered pools
     if (account && active.length > 0) {
@@ -975,6 +1010,13 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               )}
           </div>
         )}
+        {!focusPool && totalUsd.priced > 1 && (
+          <div className="totalusd">
+            all positions ≈ <b>{fmtUsd(totalUsd.sum)}</b>
+            <span className="dim"> · at current pool prices</span>
+            {totalUsd.unpriced > 0 && <span className="dim"> · {totalUsd.unpriced} not priced</span>}
+          </div>
+        )}
         {pools.map((vp: VaultPool) => {
           const st = poolState[vp.pool]
           const mine = byPool[vp.pool] ?? []
@@ -1024,6 +1066,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                 const v0 = amt ? (amt.amount0 / 10 ** vp.token0.decimals) * price : 0
                 const v1 = amt ? amt.amount1 / 10 ** vp.token1.decimals : 0
                 const ratio0 = v0 + v1 > 0 ? (v0 / (v0 + v1)) * 100 : 0
+                const usd1 = st ? quoteUsd(vp, price, upPrice, ethUsd) : null
+                const usd = amt && usd1 != null ? (v0 + v1) * usd1 : null
                 return (
                   <article className="poscard" key={String(p.tokenId)}>
                     <div className="posrow">
@@ -1046,6 +1090,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           {fmtN(amt.amount0 / 10 ** vp.token0.decimals, vp.token0.decimals)} {vp.token0.symbol}
                           <span className="dim"> + </span>
                           {fmtN(amt.amount1 / 10 ** vp.token1.decimals, vp.token1.decimals)} {vp.token1.symbol}
+                          {usd != null && (
+                            <span className="usdv" title="both tokens at the pool's current price, in dollars">≈ {fmtUsd(usd)}</span>
+                          )}
                           <span className="ratio" title={`${ratio0.toFixed(0)}% ${vp.token0.symbol} / ${(100 - ratio0).toFixed(0)}% ${vp.token1.symbol} by value`}>
                             <span className="r0" style={{ width: `${ratio0}%` }} />
                           </span>

@@ -209,7 +209,10 @@ button.act.newpos { margin-left: 12px; }
   display: grid; gap: 3px; font-size: 13px;
 }
 
-.hold { display: inline-flex; align-items: center; gap: 8px; }
+.hold { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.usdv { color: var(--ib-green, #3ddc84); font-weight: 600; white-space: nowrap; }
+.totalusd { font-size: 13px; margin: 0 0 10px; }
+.totalusd b { color: var(--ib-green, #3ddc84); }
 .ratio {
   display: inline-block; width: 54px; height: 6px; border-radius: 3px;
   background: #24313a; overflow: hidden; vertical-align: middle;
