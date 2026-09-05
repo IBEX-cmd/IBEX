@@ -177,7 +177,7 @@ function FigConcentration() {
         <rect x={0} y={27} width={650} height={12} fill={GREEN} opacity={0.35} rx={2} />
         <line x1={0} y1={42} x2={660} y2={42} stroke={LINE} />
         <path d="M660 42 l-7 -4 v8 z" fill={LINE} />
-        <text x={666} y={62} fontSize="14" fill={DIM}>price</text>
+        <text x={666} y={47} fontSize="14" fill={DIM}>price</text>
         <text x={345} y={62} fontSize="14" fill={DIM} textAnchor="middle">
           almost all of it sits at prices that never trade
         </text>
