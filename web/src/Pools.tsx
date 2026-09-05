@@ -100,18 +100,24 @@ export default function Pools({ onOpen, onHome }: {
       <header className="boardhead">
         <div>
           <h1>Pick a pool</h1>
-          <p className="dim">
-            Capacity is how much a pool can absorb before your deposit becomes
-            the book — it matters more than any yield figure. The APR is what
-            the balanced band earned over the recorded window, fees plus
-            emissions, annualised: gross income before impermanent loss and
-            gas, today&apos;s rate rather than a promise. Band shapes come from
-            recorded pool behaviour. What keeping costs your tank per day is on
-            each pool&apos;s dashboard. The order is the recommendation: pools
-            that clear the same thresholds the scout applies come first, best net
-            income after impermanent loss on top; thin and unmeasured pools sit
-            at the bottom.
-          </p>
+          {/* two short columns instead of one tall block (2026-09-06): the
+              cards should start above the fold */}
+          <div className="boardblurb">
+            <p className="dim">
+              Capacity is how much a pool can absorb before your deposit becomes
+              the book — it matters more than any yield figure. The APR is what
+              the balanced band earned over the recorded window, fees plus
+              emissions, annualised: gross income before impermanent loss and
+              gas, today&apos;s rate rather than a promise.
+            </p>
+            <p className="dim">
+              The order is the recommendation: pools that clear the same
+              thresholds the scout applies come first, best net income after
+              impermanent loss on top; thin and unmeasured pools sit at the
+              bottom. Band shapes come from recorded pool behaviour; what
+              keeping costs your tank per day is on each pool&apos;s dashboard.
+            </p>
+          </div>
           {recs && (
             <p className="sortbar dim">
               order:{' '}
