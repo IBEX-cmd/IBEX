@@ -661,11 +661,14 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
       const m = (e as { shortMessage?: string })?.shortMessage ?? ''
       // The two the vault raises that a depositor can actually act on. Now that
       // the ABI names them, a bare "PoolInactive()" would read as jargon for a
-      // transient when it means the opposite.
-      if (m.includes('PoolInactive')) throw new Error(
+      // transient when it means the opposite. The name is read from the decoded
+      // cause (2026-09-06): shortMessage never carried it, so these two branches
+      // had silently fallen into the generic "pool moved" text below.
+      const name = revertName(e)
+      if (name === 'PoolInactive') throw new Error(
         'This pool has been delisted, so adds are switched off. Your position and '
         + 'withdrawals are unaffected.')
-      if (m.includes('TWAPDivergence')) throw new Error(
+      if (name === 'TWAPDivergence') throw new Error(
         'The pool price has moved sharply away from its recent average. Adds are held '
         + 'until it settles — try again in a few minutes.')
       if (m.endsWith('reverted.')) {
@@ -722,6 +725,27 @@ const NET = 0.96 // 4% performance fee: the cumulative counters accrue gross
 interface DepositTrace { base: PnlBase | null; real: RealPnlInputs | null }
 // keeper gas keeps accruing on a live position, so a trace is reused for ten
 // minutes, not the whole session; a rebalance changes the tokenId and so the key
+/** manualSnuggle's two refusals in plain words (2026-09-06). The vault only
+ *  moves a band the price has left, and only to a band that differs from the
+ *  current one after snapping to the pool's tick spacing — so on a coarse pool
+ *  the price must clear a whole grid step before either the keeper or this
+ *  button can act. Anything else passes through as viem's own text. */
+function rebalanceRefusal(e: unknown): string {
+  const name = revertName(e)
+  if (name === 'PositionInRange') return 'In range — nothing to rebalance. The band only moves once the price has left it.'
+  if (name === 'RebalanceWouldNotChangeRange') return 'The new band would be the same as the current one: the price has not yet moved a full tick-spacing step past the edge. The keeper will rebalance as soon as it has.'
+  return errText(e)
+}
+
+/** The name of a custom error viem decoded from the ABI. It lives in the
+ *  cause (and the long message), NOT in shortMessage, which for a decoded
+ *  error is only 'The contract function "x" reverted.' (verified 2026-09-06). */
+function revertName(e: unknown): string {
+  const c = (e as { cause?: { data?: { errorName?: string } } })?.cause
+  return c?.data?.errorName
+    ?? ((e as { message?: string })?.message?.match(/Error: ([A-Za-z0-9_]+)\(/)?.[1] ?? '')
+}
+
 const TRACE_TTL_MS = 10 * 60_000
 const traceCache = new Map<string, { at: number; t: Promise<DepositTrace> }>()
 function loadTrace(p: VaultPosition, vp: VaultPool): Promise<DepositTrace> {
@@ -1289,7 +1313,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         <button className="act" disabled={!!busy}
                           onClick={() => run(`rebalancing #${p.tokenId}`, () => sendTx({
                             address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'manualSnuggle', args: [p.tokenId],
-                          }))}>Rebalance now</button>
+                          }).catch((e) => { throw new Error(rebalanceRefusal(e)) }))}>Rebalance now</button>
                         <button className="act" disabled={!!busy}
                           onClick={() => setEditing(editing === p.tokenId ? null : p.tokenId)}>
                           {editing === p.tokenId ? 'close' : 'Edit band'}

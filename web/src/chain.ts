@@ -27,7 +27,15 @@ export const client = createPublicClient({
 // token" (measured 2026-09-05), so with it in front each history load paid a
 // wasted round trip before the fallback reached the official RPC. State reads
 // and reverts keep the order above.
-const LOG_RPCS = [...NET.rpcs].sort((a, b) => +a.includes('publicnode') - +b.includes('publicnode'))
+// In production the same-origin relay (web/api/rpc.js, Dwellir behind it) goes
+// FIRST: the official RPC rate-limits eth_getLogs so tightly that a page's
+// ~10 history queries drew 429s at random (2026-09-06). Relay unconfigured or
+// throttled -> it answers 503/429 and the fallback moves on to the public pair.
+// Dev has no relay (Vite would answer index.html), so it starts at the publics.
+const LOG_RPCS = [
+  ...(import.meta.env.PROD && typeof location !== 'undefined' ? [`${location.origin}/api/rpc`] : []),
+  ...[...NET.rpcs].sort((a, b) => +a.includes('publicnode') - +b.includes('publicnode')),
+]
 export const logClient = createPublicClient({
   chain: robinhoodChain,
   transport: fallback(LOG_RPCS.map((u) => http(u)), { rank: false }),

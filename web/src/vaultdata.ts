@@ -520,7 +520,10 @@ export const VAULT_WRITE_ABI = [
   // "PoolInactive" — a delisted pool — is not something to leave looking like a
   // transient failure.
   ...(['RestakeFailed', 'NotOwner', 'Expired', 'NoGauge', 'PoolInactive',
-       'TWAPDivergence', 'NoSuchPosition', 'AlreadyInGauge'] as const)
+       'TWAPDivergence', 'NoSuchPosition', 'AlreadyInGauge',
+       // manualSnuggle's two refusals (2026-09-06): named here so the
+       // dashboard can say what they mean instead of showing 0x010f32d0
+       'PositionInRange', 'RebalanceWouldNotChangeRange'] as const)
     // `as const` must sit INSIDE the callback: the outer one cannot reach
     // through .map(), so `type` widens to string and fails abitype's Abi union.
     .map((name) => ({ name, type: 'error', inputs: [] } as const)),
