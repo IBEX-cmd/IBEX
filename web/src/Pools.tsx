@@ -130,16 +130,21 @@ export default function Pools({ onOpen, onHome }: {
                 <strong>{vp.label}</strong>
                 {vp.gauged && <span className="chip-ish">GAUGED</span>}
               </div>
+              {/* two headline numbers: capacity (the decision) left, income APR right */}
               <div className={`pccap ${thin || unmeasured ? 'thin' : ''}`}>
-                <span className="pcnum">{loading ? '…' : unmeasured ? '?' : fmtUsd(bal?.capacity_usd)}</span>
-                <span className="pclbl">capacity</span>
-              </div>
-              <div className="pcstats">
+                <span className="pcbig">
+                  <span className="pcnum">{loading ? '…' : unmeasured ? '?' : fmtUsd(bal?.capacity_usd)}</span>
+                  <span className="pclbl">capacity</span>
+                </span>
                 {bal && incomeApr(bal) != null && (
-                  <span title={`Income at the ${balName} band, annualised: swap fees ${fmtApr((bal.fees_pct_day ?? 0) * 365)} (estimated from the pool's fee growth) + UP emissions ${fmtApr((bal.emis_pct_day ?? 0) * 365)} (measured from the gauge rate and staked share), for a $${recs?.size_usd ?? 1000} position over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days. Before impermanent loss and gas — today's rate, not a forecast.`}>
-                    <em>{fmtApr(incomeApr(bal)!)}</em> APR
+                  <span className="pcbig apr"
+                    title={`Income at the ${balName} band, annualised: swap fees ${fmtApr((bal.fees_pct_day ?? 0) * 365)} (estimated from the pool's fee growth) + UP emissions ${fmtApr((bal.emis_pct_day ?? 0) * 365)} (measured from the gauge rate and staked share), for a $${recs?.size_usd ?? 1000} position over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days. Before impermanent loss and gas — today's rate, not a forecast.`}>
+                    <span className="pcnum">{fmtApr(incomeApr(bal)!)}</span>
+                    <span className="pclbl">APR</span>
                   </span>
                 )}
+              </div>
+              <div className="pcstats">
                 <span><em>{loading ? '…' : bal ? `${Math.round(bal.in_range_pct)}%` : '—'}</em> in range</span>
                 <span><em>{loading ? '…' : bal ? `${(bal.width_bps / 100).toFixed(bal.width_bps >= 1000 ? 0 : 1)}%` : '—'}</em> band</span>
                 {bal?.gas_usd_day != null && gas && (
