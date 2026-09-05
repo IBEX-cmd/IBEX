@@ -30,6 +30,7 @@ const SECTIONS: [string, string][] = [
   ['risk', 'What it does not protect you from'],
   ['custody', 'Custody'],
   ['contracts', 'Contracts'],
+  ['disclaimer', 'Disclaimer'],
 ]
 
 /** Left-hand quick links with a scroll spy: the section currently under the
@@ -906,6 +907,49 @@ export default function Docs({ onHome, scrollTo = null }: {
           before it can run. Anyone watching the contract sees it coming. The
           only instant admin powers are the brakes: pause, removing a pool,
           revoking a keeper, revoking an approval.
+        </p>
+
+        <h2 id="disclaimer">Disclaimer</h2>
+        <p>
+          <strong>Nothing here is advice.</strong> This site and the IBEX
+          software describe and operate a tool. Nothing on it is investment,
+          financial, legal or tax advice, an offer to sell or a solicitation to
+          buy any asset, or a recommendation to anyone in particular. The
+          figures shown — capacity, band shapes, APR, PnL — are statistics
+          computed from recorded on-chain behaviour and from prices at the
+          moment they are read. They describe the past and the present, not
+          the future, and they can be wrong.
+        </p>
+        <p>
+          <strong>You can lose everything you deposit.</strong> Providing
+          concentrated liquidity carries impermanent loss, which on a trending
+          pair can exceed all income; the tokens themselves can fall to zero;
+          gauge emissions can be cut or stop; a pool can become too thin to
+          exit at a fair price. IBEX cannot prevent any of this — see{' '}
+          <Jump to="risk">What it does not protect you from</Jump>.
+        </p>
+        <p>
+          <strong>The software is provided as is.</strong> IBEX is a set of
+          smart contracts and a keeper. Smart contracts can contain bugs, ours
+          included, and audits reduce that risk without removing it. IBEX also
+          depends on systems it does not control: Robinhood Chain and its RPC
+          nodes, the up. and Uniswap contracts, the gauges, the tokenized-stock
+          issuer, price feeds and the internet. Any of them can fail, pause,
+          change or be attacked, and the keeper can stop keeping when its tank
+          is empty or the chain is unreachable. No warranty of any kind is
+          given, and to the fullest extent the law allows, the people who
+          build and run IBEX accept no liability for any loss arising from its
+          use.
+        </p>
+        <p>
+          <strong>You are responsible for your own decisions and your own
+          compliance.</strong> IBEX never takes custody of your funds and never
+          decides for you: what to deposit, in which pool, at what width and
+          for how long is your choice, made with your own keys. It is your
+          responsibility to determine whether using IBEX is lawful for you
+          where you are, and it must not be used where that is prohibited.
+          These pages change as the software does; the contracts on chain,
+          not this text, are what binds.
         </p>
       </main>
 
