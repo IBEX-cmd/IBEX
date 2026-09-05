@@ -313,7 +313,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           which is why crossing a tick costs a little more gas. Each fee tier
           allows a different tick spacing: low-fee pools can place ticks
           close together for finer control, high-fee pools space them wider.
-          IBEX's "spacing" on every pool card is exactly this number.
+          IBEX's "spacing" on every pool's dashboard is exactly this number.
         </p>
         <p className="dsmall">
           Read the original:{' '}
@@ -354,8 +354,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           today&apos;s rate: these pools are young and thin, the rates move
           daily, and nothing about them is promised for a year. Read it as
           &quot;what this band is earning right now, gross&quot;, refreshed with
-          the band file, and read the capacity and the trend beside it before
-          the rate.
+          the band file, and read the capacity beside it before the rate.
         </p>
         <p>
           If you would rather set width yourself, expert mode exposes the raw
@@ -772,8 +771,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           rebalance runs from under a dollar to several dollars, and a busy
           pool at a tight band can rebalance many times a day. Because the
           cost is fixed per action, it weighs far more on a small position
-          than a large one. Every pool card shows the estimate for its
-          balanced band at today&apos;s prices, and the conservative profile,
+          than a large one. Each pool&apos;s dashboard shows the estimate for
+          its balanced band at today&apos;s prices, the profile cards show it
+          per band, and the conservative profile,
           which rebalances at most a couple of times a day, is the setting
           that keeps gas below income for small deposits.
         </p>
