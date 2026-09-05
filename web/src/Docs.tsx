@@ -495,10 +495,12 @@ export default function Docs({ onHome, scrollTo = null }: {
           trade. They do not replace it.
         </p>
         <p>
-          The vault collects emissions as part of ordinary keeping. With
-          auto-compound on they are folded back into the position; with it off
-          they are paid out and you claim when you like. Either way the 4%
-          performance fee applies to them, as it does to trading fees.
+          The vault collects emissions as part of ordinary keeping, at each
+          rebalance and whenever you claim. They are paid to your wallet in UP,
+          net of the 4% performance fee, whatever your auto-compound setting:
+          emissions are handled apart from trading fees and are never re-added
+          as liquidity. Auto-compound acts on trading fees, which the same fee
+          applies to.
         </p>
 
         <h2 id="deposit">Ways to get in</h2>
@@ -606,9 +608,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           moves the band for you; without it the card says{' '}
           <span className="chip-ish">manual</span> and the band stays where you
           put it.{' '}
-          <span className="chip-ish">auto-compound</span> means fees and
-          emissions are folded back in rather than paid out. They are two
-          independent settings.
+          <span className="chip-ish">auto-compound</span> means trading fees
+          are folded back in at each rebalance rather than paid out; emissions
+          are paid out in UP either way. They are two independent settings.
         </p>
         <p>
           The bar underneath is your band, with a marker for the current price.
@@ -725,10 +727,18 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="compound">Compounding and claiming</h2>
         <p>
-          Trading fees and gauge emissions accrue to the position. With
-          auto-compound on, they are folded back in at each rebalance, so the
-          position grows itself. With it off, they are paid out and you claim
-          whenever you want — as often as you like, at no charge beyond gas.
+          Trading fees accrue to the position, and gauge emissions accrue to
+          it in UP. With auto-compound on, the fees collected at each rebalance
+          in the token the new band is minted with are folded back in, net of
+          the performance fee, so the position grows itself; the fees in the
+          other token are paid to your wallet at that same rebalance, since a
+          single-sided band cannot hold them. Nothing compounds between
+          rebalances, and the card&apos;s <i>earned</i> figures are what has
+          been collected so far. Emissions
+          are paid out in UP at each rebalance and whenever you claim,
+          whichever way the setting is. With auto-compound off, the fees are
+          paid out too, and you claim whenever you want — as often as you like,
+          at no charge beyond gas.
         </p>
         <p>
           Worth knowing: compounding into a position that is losing to
