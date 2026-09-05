@@ -256,8 +256,8 @@ button.act.newpos { margin-left: 12px; }
 .poolcard:hover { border-color: var(--ib-green, #3ddc84); transform: translateY(-1px); }
 /* wrapper: the chart link sits OUTSIDE the card, right-aligned just above it,
    so it never competes with the GAUGED chip and never lives inside the button */
-.pcwrap { display: grid; grid-template-rows: auto 1fr; gap: 6px; }
-.pcwrap .poolcard { width: 100%; }
+.pcwrap { display: grid; grid-template-rows: auto 1fr; gap: 6px; min-width: 0; }
+.pcwrap .poolcard { width: 100%; min-width: 0; }
 .pcchart {
   justify-self: end; margin-right: 4px;
   font-size: 11px; letter-spacing: 0.04em; text-decoration: none; white-space: nowrap;
@@ -271,7 +271,8 @@ button.act.newpos { margin-left: 12px; }
 .pcnum { font-size: 26px; font-weight: 600; color: var(--ib-green, #3ddc84); font-variant-numeric: tabular-nums; }
 .pclbl { font-size: 12px; color: var(--ib-dim, #8b9a92); letter-spacing: 0.04em; }
 .pccap.thin .pcnum { color: var(--ib-dim, #8b9a92); }
-.pcstats { display: flex; gap: 16px; color: var(--ib-dim, #8b9a92); font-size: 13px; }
+.pcstats { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ib-dim, #8b9a92); font-size: 13px; min-width: 0; }
+.pcstats > span { white-space: nowrap; }
 .pcstats em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .pcstats .trendhot em { color: var(--ib-warn, #e0b341); }
 .pcfoot { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; border-top: 1px solid var(--ib-line, #1e2b25); padding-top: 10px; }
