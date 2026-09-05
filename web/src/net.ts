@@ -27,7 +27,10 @@ export const NET = IS_TESTNET ? {
 } : {
   chainId: 4663,
   name: 'Robinhood Chain',
-  rpcs: ['https://rpc.mainnet.chain.robinhood.com', 'https://robinhood-rpc.publicnode.com'],
+  // publicnode first (2026-09-05): reverts never fall through, and the official
+  // RPC intermittently strips revert data, which the deposit form needs to name
+  // PoolInactive / TWAPDivergence. A rate-limit hit falls through to official.
+  rpcs: ['https://robinhood-rpc.publicnode.com', 'https://rpc.mainnet.chain.robinhood.com'],
   explorer: 'https://robinhoodchain.blockscout.com',
   vault: '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed' as `0x${string}`,
   gasBank: '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1' as `0x${string}`,
