@@ -1,7 +1,7 @@
 // IBEX product layer — vault-side config, ABIs and read helpers.
 // The ops dashboard (App.tsx) reads engine data; this reads the product:
 // user positions inside the vault, their gas tank, and pool metadata.
-import { client, POOL_ABI, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, WETH, USDG } from './chain'
+import { client, logClient, POOL_ABI, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, WETH, USDG } from './chain'
 import { IS_TESTNET, NET, TESTNET_POOL } from './net'
 
 import { keccak256, toBytes } from 'viem'
@@ -618,7 +618,7 @@ const CREATED_TOPIC = '0x122df793e932991c659ba0d9c044844fa40f9e9d8ef31c49a72f20e
 export async function fetchDepositBase(
   tokenId: bigint, owner: `0x${string}`, expectPoolId?: `0x${string}`,
 ): Promise<PnlBase | null> {
-  const rebals = await client.getLogs({
+  const rebals = await logClient.getLogs({
     address: VAULT, event: REBALANCED_EVT, args: { owner },
     fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest',
   })
@@ -631,7 +631,7 @@ export async function fetchDepositBase(
   const lineage = [tokenId]
   for (let i = 0; i < 100000 && oldByNew.has(root); i++) { root = oldByNew.get(root)!; lineage.push(root) }
 
-  const created = await client.getLogs({
+  const created = await logClient.getLogs({
     address: VAULT, event: CREATED_EVT, args: { tokenId: root },
     fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest',
   })
@@ -710,7 +710,7 @@ export async function fetchPoolPriceAt(
 ): Promise<number | null> {
   for (const span of LOOKBACK) {
     try {
-      const logs = await client.getLogs({
+      const logs = await logClient.getLogs({
         address: pool, event: SWAP_V3_EVT, fromBlock: block > span ? block - span : 0n, toBlock: block,
       })
       if (logs.length) {
@@ -739,7 +739,7 @@ export async function fetchHubUsdAt(symbol: string, block: bigint): Promise<numb
     if (IS_TESTNET) return null
     for (const span of LOOKBACK) {
       try {
-        const logs = await client.getLogs({
+        const logs = await logClient.getLogs({
           address: UP_USDG_V2, event: SYNC_V2_EVT, fromBlock: block > span ? block - span : 0n, toBlock: block,
         })
         if (logs.length) {
@@ -772,7 +772,7 @@ export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0
     // this is the first of the file's full-history reads that could one day
     // need chunking under the RPC's 10k-log cap; a failed read yields null,
     // never a partial sum
-    client.getLogs({
+    logClient.getLogs({
       address: GAS_BANK, event: ACTION_CHARGED_EVT, args: { posOwner: owner },
       fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest',
     }).catch(() => null),
