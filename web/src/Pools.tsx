@@ -3,7 +3,7 @@ import './ibex.css'
 import upMark from './assets/up-mark.svg'
 import uniMark from './assets/uniswap-mark.png'
 import { ago, Brand } from './ui'
-import { VAULT_POOLS, fetchBandRecs, fmtApr, incomeApr, type BandRecs, type Venue } from './vaultdata'
+import { VAULT_POOLS, fetchBandRecs, fmtApr, incomeApr, type BandRecs, type VaultPool, type Venue } from './vaultdata'
 
 /** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
  *  landing → pools → per-pool dashboard). The content decision is settled:
@@ -23,6 +23,17 @@ const TG_URL: string | null = 'https://t.me/IBEX_Portal'
 
 /** Below this, a deposit of ordinary size IS the book. Said out loud. */
 const THIN_USD = 1000
+/** The scout's candidate screens, mirrored (scripts/pool_scout.py MIN_*): a pool
+ *  whose balanced band clears all three is a "pick". The board's ORDER is the
+ *  recommendation (user decision 2026-09-05): picks first, best net income
+ *  after impermanent loss on top (keeper gas is NOT in that figure — it is the
+ *  separate gas/day line), the first three labelled; thin and unmeasured pools
+ *  sink to the bottom. The net figure itself stays unshown. */
+const PICK_MIN_NET_PCT_DAY = 0.5
+const PICK_MIN_CAPACITY_USD = 2_000
+const PICK_MIN_IN_RANGE = 80
+const PICK_TOP = 3
+type Sort = 'picks' | 'deepest'
 /** Pair chart per pool address; DexScreener's chain slug for 4663 is "robinhood". */
 const DEXSCREENER = 'https://dexscreener.com/robinhood'
 
@@ -36,9 +47,34 @@ export default function Pools({ onOpen, onHome }: {
 }) {
   const [venue, setVenue] = useState<Venue>('up')
   const [recs, setRecs] = useState<BandRecs | null>(null)
+  const [sort, setSort] = useState<Sort>('picks')
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
 
-  const pools = VAULT_POOLS.filter((p) => p.venue === venue)
+  const balOf = (vp: VaultPool) => {
+    const pr = recs?.pools[vp.pool]?.profiles
+    return pr?.balanced ?? pr?.conservative ?? pr?.aggressive
+  }
+  const isPick = (vp: VaultPool) => {
+    const b = balOf(vp)
+    return !!b && (b.capacity_usd ?? 0) >= PICK_MIN_CAPACITY_USD
+      && b.in_range_pct >= PICK_MIN_IN_RANGE && b.est_net_pct_day >= PICK_MIN_NET_PCT_DAY
+  }
+  const lane = VAULT_POOLS.filter((p) => p.venue === venue)
+  const byNet = (a: VaultPool, b: VaultPool) => (balOf(b)?.est_net_pct_day ?? -Infinity) - (balOf(a)?.est_net_pct_day ?? -Infinity)
+  const thinOf = (vp: VaultPool) => { const c = balOf(vp)?.capacity_usd; return c != null && c < THIN_USD }
+  // four tiers, each by net: picks, other measured pools, thin books, then the
+  // unmeasured in listing order — so "thin and unmeasured at the bottom" is true
+  const picks = recs ? lane.filter(isPick).sort(byNet) : []
+  const tiers = [
+    picks,
+    lane.filter((p) => !isPick(p) && balOf(p) && !thinOf(p)).sort(byNet),
+    lane.filter((p) => !isPick(p) && balOf(p) && thinOf(p)).sort(byNet),
+    lane.filter((p) => !balOf(p)),
+  ]
+  const pools = !recs ? lane
+    : sort === 'deepest' ? [...lane].sort((a, b) => (balOf(b)?.capacity_usd ?? -1) - (balOf(a)?.capacity_usd ?? -1))
+    : tiers.flat()
+  const pickRank = new Map(picks.slice(0, PICK_TOP).map((p, i) => [p.poolId, i + 1] as const))
 
   return (
     <div className="ibex">
@@ -71,8 +107,19 @@ export default function Pools({ onOpen, onHome }: {
             emissions, annualised: gross income before impermanent loss and
             gas, today&apos;s rate rather than a promise. Band shapes come from
             recorded pool behaviour. What keeping costs your tank per day is on
-            each pool&apos;s dashboard.
+            each pool&apos;s dashboard. The order is the recommendation: pools
+            that clear the same thresholds the scout applies come first, best net
+            income after impermanent loss on top; thin and unmeasured pools sit
+            at the bottom.
           </p>
+          {recs && (
+            <p className="sortbar dim">
+              order:{' '}
+              <button className={`linkbtn ${sort === 'picks' ? 'on' : ''}`} onClick={() => setSort('picks')}>picks first</button>
+              {' · '}
+              <button className={`linkbtn ${sort === 'deepest' ? 'on' : ''}`} onClick={() => setSort('deepest')}>deepest first</button>
+            </p>
+          )}
           {recs && (
             <p className="dim recstamp">
               band data updated {ago(recs.generated)} · {(recs.samples ?? 0).toLocaleString()} samples over {Math.round(recs.window_h ?? 0)}h
@@ -97,6 +144,7 @@ export default function Pools({ onOpen, onHome }: {
           const balName = pr?.balanced ? 'balanced' : pr?.conservative ? 'conservative' : 'aggressive'
           const unmeasured = !loading && !bal
           const thin = bal?.capacity_usd != null && bal.capacity_usd < THIN_USD
+          const rank = pickRank.get(vp.poolId)
           // The trend chip and the gas/day figure left the card 2026-09-05
           // (user: not relevant here); gas per day lives on the dashboard's
           // pool header and profile cards, the trend stays in the band file.
@@ -133,6 +181,11 @@ export default function Pools({ onOpen, onHome }: {
                 {loading ? 'loading recorded behaviour…'
                   : unmeasured ? 'young pool — no recorded history yet, size unknown'
                   : thin ? 'thin book — a small deposit is most of it'
+                  : rank ? (
+                    <span className="pick" title={`Clears the same thresholds the scout applies (capacity ≥ $${PICK_MIN_CAPACITY_USD.toLocaleString()}, in range ≥ ${PICK_MIN_IN_RANGE}%, net ≥ ${PICK_MIN_NET_PCT_DAY}%/day after impermanent loss over the recorded window; keeper gas is separate) and ranks #${rank} by that net figure. Still a statistic, not a promise.`}>
+                      IBEX pick #{rank} · {vp.gauged ? 'fees + emissions' : 'fees only'}
+                    </span>
+                  )
                   : vp.gauged ? 'swap fees + UP emissions' : 'swap fees only'}
                 <span className="pcgo">open →</span>
               </div>
