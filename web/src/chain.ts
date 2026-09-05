@@ -1,5 +1,5 @@
 // Robinhood Chain + up-keeper contract config (network via ./net)
-import { createPublicClient, defineChain, http } from 'viem'
+import { createPublicClient, defineChain, fallback, http } from 'viem'
 import { NET } from './net'
 
 export const robinhoodChain = defineChain({
@@ -12,7 +12,15 @@ export const robinhoodChain = defineChain({
   contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
 })
 
-export const client = createPublicClient({ chain: robinhoodChain, transport: http() })
+// fallback over the whole list: bare http() only ever used rpcs[0], so a 429 or
+// outage on the official RPC left every visitor stuck (found 2026-09-05).
+// rank:false keeps the listed order. A failed call moves to the next URL at
+// once (inner transports have no retries); viem's retries wrap the whole chain.
+// Reverts do not fall through — the first URL's revert is final.
+export const client = createPublicClient({
+  chain: robinhoodChain,
+  transport: fallback(NET.rpcs.map((u) => http(u)), { rank: false }),
+})
 
 export const UP_TOKEN = NET.upToken
 export const WETH = NET.weth
