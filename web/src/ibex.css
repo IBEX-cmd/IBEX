@@ -267,13 +267,15 @@ button.act.newpos { margin-left: 12px; }
 .pcchart:hover { border-color: var(--ib-green, #3ddc84); }
 .pcname { font-size: 14px; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 64px; }
 .pcname .chip-ish { position: absolute; top: 14px; right: 14px; }
-.pccap { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 14px; flex-wrap: wrap; min-width: 0; }
-.pcbig { display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; }
-.pcnum { font-size: 26px; font-weight: 600; color: var(--ib-green, #3ddc84); font-variant-numeric: tabular-nums; }
-.pclbl { font-size: 12px; color: var(--ib-dim, #8b9a92); letter-spacing: 0.04em; }
+/* headline: two number blocks, label under each — capacity left, APR right.
+   A fixed two-column grid so every card has the same shape at any width */
+.pccap { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 12px; min-width: 0; }
+.pcbig { display: flex; flex-direction: column; gap: 1px; min-width: 0; white-space: nowrap; }
+.pcnum { font-size: 26px; font-weight: 600; line-height: 1.1; color: var(--ib-green, #3ddc84); font-variant-numeric: tabular-nums; }
+.pclbl { font-size: 11px; color: var(--ib-dim, #8b9a92); letter-spacing: 0.06em; text-transform: uppercase; }
 .pccap.thin .pcbig:first-child .pcnum { color: var(--ib-dim, #8b9a92); }
-/* APR is the secondary headline: same weight, text colour, a size down */
-.pcbig.apr { margin-left: auto; }   /* stays right-aligned when the row wraps on a narrow card */
+/* APR is the secondary headline: same weight, text colour, a size down, right-aligned */
+.pcbig.apr { align-items: flex-end; text-align: right; }
 .pcbig.apr .pcnum { font-size: 22px; color: var(--ib-text, #dfe7e2); }
 .pcstats { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ib-dim, #8b9a92); font-size: 13px; min-width: 0; }
 .pcstats > span { white-space: nowrap; }
