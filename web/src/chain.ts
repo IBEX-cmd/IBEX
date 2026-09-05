@@ -22,6 +22,17 @@ export const client = createPublicClient({
   transport: fallback(NET.rpcs.map((u) => http(u)), { rank: false }),
 })
 
+// Log queries put publicnode LAST (today: official first): publicnode answers
+// every eth_getLogs, any range, with 403 "archive requests require a personal
+// token" (measured 2026-09-05), so with it in front each history load paid a
+// wasted round trip before the fallback reached the official RPC. State reads
+// and reverts keep the order above.
+const LOG_RPCS = [...NET.rpcs].sort((a, b) => +a.includes('publicnode') - +b.includes('publicnode'))
+export const logClient = createPublicClient({
+  chain: robinhoodChain,
+  transport: fallback(LOG_RPCS.map((u) => http(u)), { rank: false }),
+})
+
 export const UP_TOKEN = NET.upToken
 export const WETH = NET.weth
 export const USDG = NET.usdg
