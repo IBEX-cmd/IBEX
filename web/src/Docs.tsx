@@ -174,7 +174,7 @@ function FigConcentration() {
            aria-label="The same capital spread across all prices is shallow everywhere; concentrated into a band between a lower and an upper price it is five times deeper where price actually trades.">
         <text x={0} y={12} fontSize="14" fill={DIM}>the same money, spread across every price</text>
         {/* stops where the arrowhead starts, so the axis arrow reads the same as the band figure's */}
-        <rect x={0} y={30} width={650} height={12} fill={GREEN} opacity={0.35} rx={2} />
+        <rect x={0} y={27} width={650} height={12} fill={GREEN} opacity={0.35} rx={2} />
         <line x1={0} y1={42} x2={660} y2={42} stroke={LINE} />
         <path d="M660 42 l-7 -4 v8 z" fill={LINE} />
         <text x={666} y={62} fontSize="14" fill={DIM}>price</text>
