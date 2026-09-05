@@ -3,13 +3,15 @@ import './ibex.css'
 import upMark from './assets/up-mark.svg'
 import uniMark from './assets/uniswap-mark.png'
 import { ago, Brand } from './ui'
-import { VAULT_POOLS, fetchBandRecs, type BandRecs, type Venue } from './vaultdata'
+import { VAULT_POOLS, fetchBandRecs, fmtApr, incomeApr, type BandRecs, type Venue } from './vaultdata'
 
 /** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
  *  landing → pools → per-pool dashboard). The content decision is settled:
  *  capacity is the headline ("a pool is good up to a size"), band shape and
- *  in-range time support it, and no %/day is shown. A thin book is said
- *  plainly rather than styled away. */
+ *  in-range time support it. Since 2026-09-05 a gross-income APR (fees +
+ *  emissions, before IL and gas) sits beside them as a secondary figure; the
+ *  net-of-IL estimate is still not shown. A thin book is said plainly rather
+ *  than styled away. */
 const VENUES: { id: Venue; label: string; mark: string }[] = [
   { id: 'up', label: 'up.', mark: upMark },
   { id: 'uni', label: 'Uniswap V3', mark: uniMark },
@@ -133,6 +135,11 @@ export default function Pools({ onOpen, onHome }: {
                 <span className="pclbl">capacity</span>
               </div>
               <div className="pcstats">
+                {bal && incomeApr(bal) != null && (
+                  <span title={`Income at the ${balName} band, annualised: swap fees ${fmtApr((bal.fees_pct_day ?? 0) * 365)} (estimated from the pool's fee growth) + UP emissions ${fmtApr((bal.emis_pct_day ?? 0) * 365)} (measured from the gauge rate and staked share), for a $${recs?.size_usd ?? 1000} position over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days. Before impermanent loss and gas — today's rate, not a forecast.`}>
+                    <em>{fmtApr(incomeApr(bal)!)}</em> APR
+                  </span>
+                )}
                 <span><em>{loading ? '…' : bal ? `${Math.round(bal.in_range_pct)}%` : '—'}</em> in range</span>
                 <span><em>{loading ? '…' : bal ? `${(bal.width_bps / 100).toFixed(bal.width_bps >= 1000 ? 0 : 1)}%` : '—'}</em> band</span>
                 {bal?.gas_usd_day != null && gas && (

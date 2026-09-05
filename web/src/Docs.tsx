@@ -341,15 +341,21 @@ export default function Docs({ onHome, scrollTo = null }: {
           much of the time it stayed in range.
         </p>
         <p>
-          <strong>It deliberately does not show a percent per day.</strong> We
-          had one, and took it down. It was fitted to a few hours of data, which
-          is far too short to contain any meaningful impermanent loss — the term
-          that turns out to dominate — and it read several times too high as a
-          result. Measuring the same pool over twelve days put it near zero. A
-          number that looks like a promised return has to earn that status, and
-          ours had not. The band shapes above come from how prices actually
-          moved and are worth something on their own; the yield figure will come
-          back when it can be stood behind.
+          <strong>The APR figure is income, not return.</strong> Each pool card
+          shows an annualised percentage: the swap fees and UP emissions the
+          recorder measured for the balanced band over the recorded window,
+          expressed per year. Emissions are measured exactly, from the
+          gauge&apos;s rate and the share of staked liquidity a deposit of that
+          size would hold. Fees are an estimate, from the pool&apos;s fee growth
+          and the band&apos;s share of the in-range book. Two things are left
+          out on purpose. It is before impermanent loss, which on a trending
+          pair can exceed the whole figure — our own positions have earned
+          four-digit rates and still finished behind holding. And it is
+          today&apos;s rate: these pools are young and thin, the rates move
+          daily, and nothing about them is promised for a year. Read it as
+          &quot;what this band is earning right now, gross&quot;, refreshed with
+          the band file, and read the capacity and the trend beside it before
+          the rate.
         </p>
         <p>
           If you would rather set width yourself, expert mode exposes the raw

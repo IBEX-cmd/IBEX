@@ -802,7 +802,20 @@ export interface BandProfile {
   // gas bank's own ledger (2026-09-04); absolute dollars, not a % — the same
   // rebalance costs the same whether the position is $200 or $20k
   gas_usd_day?: number
+  // income the recorder measured for a size_usd position at this band over the
+  // window, per day: swap fees (from the pool's fee growth and this band's
+  // share of the in-range book — an estimate) and UP emissions (gauge rate ×
+  // this band's share of staked liquidity — measured). Present since 2026-08-30.
+  fees_pct_day?: number; emis_pct_day?: number
 }
+/** Annualised income of a band profile, fees + emissions, before impermanent
+ *  loss and gas: the APR shown on the board and dashboard (user decision
+ *  2026-09-05, annualised headline). Null where the file predates the fields. */
+export function incomeApr(pr: BandProfile): number | null {
+  if (pr.fees_pct_day == null || pr.emis_pct_day == null) return null
+  return (pr.fees_pct_day + pr.emis_pct_day) * 365
+}
+export const fmtApr = (v: number) => `${Math.round(v).toLocaleString()}%`
 /** Per-pool gas facts behind gas_usd_day: metered gas per rebalance and per
  *  tracking call (what the tank is actually charged), and the price basis. */
 export interface PoolGas { rebalance_gas: number; track_gas: number; gwei: number; eth_usd: number; measured: boolean }

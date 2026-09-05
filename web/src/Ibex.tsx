@@ -3,7 +3,7 @@ import { formatUnits, parseUnits, toEventSelector, zeroAddress } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchRealPnlInputs, fetchTank, fetchUpPrice,
-  fetchVaultPositions, fetchZapPoolState, GAS_BANK, GAS_BANK_WRITE_ABI,
+  fetchVaultPositions, fetchZapPoolState, fmtApr, GAS_BANK, GAS_BANK_WRITE_ABI, incomeApr,
   positionAmounts, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
   ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
@@ -119,16 +119,16 @@ function ProfileCards({ recs, sel, onSel }: {
         return (
           <button key={k} type="button" className={`profile ${sel === k ? 'sel' : ''}`} onClick={() => onSel(k, pr)}>
             <span className="pname">{k}</span>
-            {/* No yield figure. The model behind est_net_pct_day measures fees
-                from global fee growth — a proxy that cannot tell which ticks
-                earned them — and a short sample barely contains any impermanent
-                loss, which made it read several times too high. The band shape
-                below is measured behaviour and stands on its own; a number that
-                looks like a promised return does not, until the model earns it. */}
+            {/* The APR is gross income (fees + emissions) the recorder measured
+                for this band, annualised — before impermanent loss and gas, and
+                today's rate rather than a forecast (docs: Bands and width).
+                est_net_pct_day, which folds in a short-window IL estimate, is
+                still not shown: the sample is too short for that term. */}
             <span className="dim pmeta">
               {(pr.width_bps / 100).toFixed(1)}% wide · {d ? d.label : `${pr.delay_s}s`} delay ·{' '}
               {pr.rebal_per_day.toFixed(1)} rebal/day · {pr.in_range_pct.toFixed(0)}% in range
               {pr.gas_usd_day != null && <> · ≈${pr.gas_usd_day < 0.01 ? '0' : pr.gas_usd_day.toFixed(pr.gas_usd_day >= 10 ? 0 : 2)}/day gas</>}
+              {incomeApr(pr) != null && <> · ≈{fmtApr(incomeApr(pr)!)} APR income</>}
             </span>
           </button>
         )
@@ -1115,6 +1115,15 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                 <div className="poolprice">
                   {st ? <>{price.toLocaleString(undefined, { maximumFractionDigits: 2 })} {vp.token1.symbol} / {vp.token0.symbol}</> : '…'}
                   <span className="dim"> · spacing {vp.tickSpacing}</span>
+                  {(() => {
+                    const bal = recs?.pools[vp.pool]?.profiles.balanced
+                    const apr = bal ? incomeApr(bal) : null
+                    return apr != null && (
+                      <span className="dim" title="Fees + UP emissions the recorder measured for the balanced band, annualised. Before impermanent loss and gas; today's rate, not a forecast.">
+                        {' '}· ≈{fmtApr(apr)} APR income
+                      </span>
+                    )
+                  })()}
                 </div>
               </header>
 
@@ -1186,6 +1195,21 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             {p.pendingUp > 0n && <span className="dim"> (accruing)</span>}
                           </span>
                         )}
+                        {(() => {
+                          // realised: UP earned so far, net of fee, annualised on the
+                          // position's current value — a fact, not a model; needs an hour
+                          // of age and a priced position to mean anything
+                          const ageDays = (Date.now() / 1000 - p.depositedAt) / 86400
+                          if (!upPrice || !usd || ageDays < 1 / 24) return null
+                          const upUsd = Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * NET
+                          if (upUsd <= 0) return null
+                          const apr = (upUsd / usd) / ageDays * 365 * 100   // fmtApr takes a percentage
+                          return (
+                            <span title={`${fmtUsd(upUsd)} of UP net of fee in ${ageDays < 2 ? `${Math.round(ageDays * 24)}h` : `${ageDays.toFixed(1)}d`}, on today's ${fmtUsd(usd)} — annualised. Emissions only; swap fees are collected at rebalances.`}>
+                              {' '}· ≈{fmtApr(apr)} APR
+                            </span>
+                          )
+                        })()}
                         {/* only where a dollar figure is possible: the trace behind it is a
                             handful of full-history log reads, not worth running for an
                             unpriceable pool */}
