@@ -1118,10 +1118,20 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   {(() => {
                     const bal = recs?.pools[vp.pool]?.profiles.balanced
                     const apr = bal ? incomeApr(bal) : null
-                    return apr != null && (
-                      <span className="dim" title="Fees + UP emissions the recorder measured for the balanced band, annualised. Before impermanent loss and gas; today's rate, not a forecast.">
-                        {' '}· ≈{fmtApr(apr)} APR income
-                      </span>
+                    const g = bal?.gas_usd_day
+                    return (
+                      <>
+                        {apr != null && (
+                          <span className="dim" title="Fees + UP emissions the recorder measured for the balanced band, annualised. Before impermanent loss and gas; today's rate, not a forecast.">
+                            {' '}· ≈{fmtApr(apr)} APR income
+                          </span>
+                        )}
+                        {g != null && (
+                          <span className="dim" title={`Keeper gas at the balanced band: ${bal!.rebal_per_day.toFixed(1)} rebalances/day at today's gas price and ETH price — charged to your tank, the same whatever your size`}>
+                            {' '}· ≈${g < 0.01 ? '0' : g.toFixed(g >= 10 ? 0 : 2)}/day gas
+                          </span>
+                        )}
+                      </>
                     )
                   })()}
                 </div>

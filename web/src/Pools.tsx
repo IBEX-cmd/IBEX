@@ -25,10 +25,6 @@ const TG_URL: string | null = 'https://t.me/IBEX_Portal'
 const THIN_USD = 1000
 /** Pair chart per pool address; DexScreener's chain slug for 4663 is "robinhood". */
 const DEXSCREENER = 'https://dexscreener.com/robinhood'
-/** Quote-side assets: when one of these is token0 the trend chip is shown
- *  for the other token, which is the one that actually moved. */
-const QUOTE = new Set(['USDG', 'WETH', 'UP', 'aUSD'])
-const STABLE = new Set(['USDG', 'aUSD'])
 
 const fmtUsd = (v: number | undefined) =>
   v == null ? '—'
@@ -70,12 +66,12 @@ export default function Pools({ onOpen, onHome }: {
           <h1>Pick a pool</h1>
           <p className="dim">
             Capacity is how much a pool can absorb before your deposit becomes
-            the book — it matters more than any yield figure. Band shapes come
-            from recorded pool behaviour, not promises. The move figure is how
-            far the pair ran over that window; a pair that just ran hard is
-            the worst moment to enter, however good the rest looks. The gas
-            figure is what keeping would cost your tank per day at today&apos;s
-            prices — a fixed cost, so it weighs far more on a small position.
+            the book — it matters more than any yield figure. The APR is what
+            the balanced band earned over the recorded window, fees plus
+            emissions, annualised: gross income before impermanent loss and
+            gas, today&apos;s rate rather than a promise. Band shapes come from
+            recorded pool behaviour. What keeping costs your tank per day is on
+            each pool&apos;s dashboard.
           </p>
           {recs && (
             <p className="dim recstamp">
@@ -101,24 +97,9 @@ export default function Pools({ onOpen, onHome }: {
           const balName = pr?.balanced ? 'balanced' : pr?.conservative ? 'conservative' : 'aggressive'
           const unmeasured = !loading && !bal
           const thin = bal?.capacity_usd != null && bal.capacity_usd < THIN_USD
-          // How far token0 ran against token1 over the recorded window. A pair
-          // that just moved 25%+ is flagged: the yield shape still reads fine
-          // because the band kept re-placing itself, but entering after a run
-          // is the impermanent-loss trade the docs warn about.
-          // The file measures token0 against token1. Show the move of the
-          // token people actually think of as "the coin": when token0 is the
-          // quote asset (USDG/GME, USDG/NVDA…) invert it so "+51%" does not
-          // read as GME up when GME fell a third.
-          const tr = recs?.pools[vp.pool]?.trend
-          const gas = recs?.pools[vp.pool]?.gas
-          // subject = the non-quote token; when both are quote assets, the
-          // non-stable one (WETH/UP), whichever side the address sort put it on
-          const t0q = QUOTE.has(vp.token0.symbol), t1q = QUOTE.has(vp.token1.symbol)
-          const flip = tr != null && ((t0q && !t1q) || (t0q && t1q && STABLE.has(vp.token0.symbol) && !STABLE.has(vp.token1.symbol)))
-          const subject = flip ? vp.token1.symbol : vp.token0.symbol
-          const move = tr == null ? 0 : flip ? (1 / (1 + tr.move_pct / 100) - 1) * 100 : tr.move_pct
-          const hot = tr != null && Math.abs(move) >= 25
-          const days = tr ? Math.max(1, Math.round(tr.hours / 24)) : 0
+          // The trend chip and the gas/day figure left the card 2026-09-05
+          // (user: not relevant here); gas per day lives on the dashboard's
+          // pool header and profile cards, the trend stays in the band file.
           return (
             <div key={vp.poolId} className="pcwrap">
             {/* the chart link sits OUTSIDE the card button, above it: an <a>
@@ -147,16 +128,6 @@ export default function Pools({ onOpen, onHome }: {
               <div className="pcstats">
                 <span><em>{loading ? '…' : bal ? `${Math.round(bal.in_range_pct)}%` : '—'}</em> in range</span>
                 <span><em>{loading ? '…' : bal ? `${(bal.width_bps / 100).toFixed(bal.width_bps >= 1000 ? 0 : 1)}%` : '—'}</em> band</span>
-                {bal?.gas_usd_day != null && gas && (
-                  <span title={`Keeper gas at the ${balName} band: ${bal.rebal_per_day.toFixed(1)} rebalances/day × ~${(gas.rebalance_gas / 1e6).toFixed(1)}M gas${gas.measured ? ' (measured on this pool)' : ' (estimate for this tick spacing)'} at ${gas.gwei} gwei, ETH $${Math.round(gas.eth_usd)} — charged to your tank, the same whatever your size`}>
-                    <em>{bal.gas_usd_day < 0.01 ? '$0' : `$${bal.gas_usd_day.toFixed(bal.gas_usd_day >= 10 ? 0 : 2)}`}/d</em> gas
-                  </span>
-                )}
-                {tr && (
-                  <span className={hot ? 'trendhot' : ''} title={`${subject} against ${flip ? vp.token0.symbol : vp.token1.symbol} over the recorded window · daily volatility ${tr.dvol_pct}%`}>
-                    <em>{move > 0 ? '+' : ''}{Math.round(move)}%</em> {subject} / {days}d
-                  </span>
-                )}
               </div>
               <div className="pcfoot dim">
                 {loading ? 'loading recorded behaviour…'
