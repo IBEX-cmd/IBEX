@@ -671,8 +671,10 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
 /** Lifetime PnL vs simply holding the deposited tokens, at today's prices.
  *  The baseline comes from the deposit transaction's own transfers, traced
  *  back through the rebalance lineage — no server, pure event reads. */
-function PnlPanel({ p, vp, tick, upPrice }: {
+function PnlPanel({ p, vp, tick, upPrice, usd1 }: {
   p: VaultPosition; vp: VaultPool; tick: number; upPrice: number | null
+  /** dollars per token1 (see quoteUsd), null when unpriced — the panel then stays in token1 */
+  usd1: number | null
 }) {
   const [state, setState] = useState<'loading' | 'error' | 'done'>('loading')
   const [base, setBase] = useState<PnlBase | null>(null)
@@ -695,41 +697,48 @@ function PnlPanel({ p, vp, tick, upPrice }: {
   const amt = positionAmounts(p.liquidity, tick, p.tickLower, p.tickUpper)
   const held = (Number(base.amount0) / d0) * price + Number(base.amount1) / d1
   const now = (amt.amount0 / d0) * price + amt.amount1 / d1
-  // upPrice is USDG-per-UP, so rewards can only be FOLDED into the total when
-  // this panel is denominated in USDG (audit 2026-09-01: pasting a USDG value
-  // into a WETH- or UP-denominated sum printed 100x phantom gains). On other
-  // pools the claimed UP is shown as its own line instead.
+  // UP emissions are income the position earned, not something that was held,
+  // so they stay OUT of the holding comparison on every pool (user decision
+  // 2026-09-05; before that USDG-quoted pools folded them in) and are shown as
+  // their own line in USDG. That also keeps the 2026-09-01 audit rule: a USDG
+  // value is never pasted into a WETH- or UP-denominated sum.
   // claimed (cumulativeRewards) plus what's still accruing unclaimed in the
   // gauge — without the pending part a staked position reads 0 UP until the
   // final withdraw claims everything at once
   const rewardsUsdg = upPrice ? Number(formatUnits(p.cumulativeRewards + pending, 18)) * upPrice * NET : 0
-  const usdgQuoted = vp.token1.symbol === 'USDG'
-  const rewards = usdgQuoted ? rewardsUsdg : 0
   // fees are NOT added to the total: compounded fees already live inside the
   // position's liquidity, and the compounded-vs-paid-out split is unknowable
   // once auto-compound has been toggled — shown as an info line instead
   const feesInfo = (Number(p.cumulativeFees0) / d0) * price + Number(p.cumulativeFees1) / d1
-  const total = now + rewards
-  const diff = total - held
+  const diff = now - held
   const pct = held > 0 ? (diff / held) * 100 : 0
   const s1 = vp.token1.symbol
   const f1 = (v: number) => fmtN(v, vp.token1.decimals)
+  // the same figures in dollars: the token1 amounts times dollars-per-token1,
+  // so each dollar figure says exactly what the token1 figure beside it says
+  // (skipped on a USDG-quoted pool, where the token1 figures already are dollars)
+  const dollars = vp.token1.symbol === 'USDG' ? null : usd1
+  const heldUsd = dollars != null ? held * dollars : null
+  const nowUsd = dollars != null ? now * dollars : null
+  const diffUsd = heldUsd != null && nowUsd != null ? nowUsd - heldUsd : null
+  const signed = (v: number) => `${v >= 0 ? '+' : '-'}${fmtUsd(Math.abs(v))}`
+  const usd = (v: number | null) => v != null ? <span className="dim"> ≈ {fmtUsd(v)}</span> : null
   return (
     <div className="pnl">
       <div>
         <span className="dim">deposited</span> {fmtN(Number(base.amount0) / d0, vp.token0.decimals)} {vp.token0.symbol} + {f1(Number(base.amount1) / d1)} {s1}
-        <span className="dim"> · worth {f1(held)} {s1} if simply held</span>
+        <span className="dim"> · worth {f1(held)} {s1} if simply held</span>{usd(heldUsd)}
       </div>
       <div>
-        <span className="dim">position now</span> {f1(now)} {s1}
-        {rewards > 0 && <><span className="dim"> · UP earned ≈</span> {f1(rewards)} {s1} <span className="dim">net of fee</span></>}
+        <span className="dim">position now</span> {f1(now)} {s1}{usd(nowUsd)}
       </div>
       <div className={diff >= 0 ? 'ok' : 'warn'}>
         {diff >= 0 ? '+' : ''}{f1(diff)} {s1} ({pct >= 0 ? '+' : ''}{pct.toFixed(2)}%) vs holding, at today's prices
+        {diffUsd != null && <span className="dim"> ≈ {signed(diffUsd)}</span>}
       </div>
-      {!usdgQuoted && rewardsUsdg > 0 && (
+      {rewardsUsdg > 0 && (
         <div className="dim">
-          plus ≈{rewardsUsdg.toFixed(2)} USDG of UP emissions net of fee — a different unit, so not folded into the {s1} totals
+          earned on top: ≈{rewardsUsdg.toFixed(2)} USDG of UP emissions net of fee — income, not part of the holding comparison
         </div>
       )}
       {feesInfo > 0 && (
@@ -1114,7 +1123,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       </span>
                     </div>
                     {pnlOpen === p.tokenId && st && (
-                      <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} />
+                      <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} />
                     )}
                     {isOwner && (
                       <div className="posact">
