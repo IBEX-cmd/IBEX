@@ -605,6 +605,9 @@ const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a
 export interface PnlBase {
   amount0: bigint; amount1: bigint
   rootId: bigint; txHash: `0x${string}`; poolId: `0x${string}`
+  /** block of the original deposit, and every tokenId the position has had
+   *  since (current first, original last) — the real-PnL trace keys off both */
+  block: bigint; lineage: bigint[]
 }
 
 /** Trace a live tokenId back through its rebalance lineage to the original
@@ -625,7 +628,8 @@ export async function fetchDepositBase(
       oldByNew.set(l.args.newTokenId, l.args.oldTokenId)
   }
   let root = tokenId
-  for (let i = 0; i < 100000 && oldByNew.has(root); i++) root = oldByNew.get(root)!
+  const lineage = [tokenId]
+  for (let i = 0; i < 100000 && oldByNew.has(root); i++) { root = oldByNew.get(root)!; lineage.push(root) }
 
   const created = await client.getLogs({
     address: VAULT, event: CREATED_EVT, args: { tokenId: root },
@@ -665,7 +669,128 @@ export async function fetchDepositBase(
     else if (l.address.toLowerCase() === vp.token1.addr.toLowerCase()) amount1 += sign * amt
   }
   if (amount0 < 0n || amount1 < 0n) return null
-  return { amount0, amount1, rootId: root, txHash: created[0].transactionHash, poolId }
+  return { amount0, amount1, rootId: root, txHash: created[0].transactionHash, poolId,
+    block: created[0].blockNumber, lineage }
+}
+
+// ── real PnL: what the deposit was worth when it was made ───────────────────
+
+const SWAP_V3_EVT = {
+  name: 'Swap', type: 'event',
+  inputs: [
+    { name: 'sender', type: 'address', indexed: true }, { name: 'recipient', type: 'address', indexed: true },
+    { name: 'amount0', type: 'int256' }, { name: 'amount1', type: 'int256' },
+    { name: 'sqrtPriceX96', type: 'uint160' }, { name: 'liquidity', type: 'uint128' }, { name: 'tick', type: 'int24' },
+  ],
+} as const
+// the UP/USDG pair is a Velodrome-style V2: Sync carries uint256 reserves
+const SYNC_V2_EVT = {
+  name: 'Sync', type: 'event',
+  inputs: [{ name: 'reserve0', type: 'uint256' }, { name: 'reserve1', type: 'uint256' }],
+} as const
+const ACTION_CHARGED_EVT = {
+  name: 'ActionCharged', type: 'event',
+  inputs: [
+    { name: 'tokenId', type: 'uint256', indexed: true }, { name: 'posOwner', type: 'address', indexed: true },
+    { name: 'action', type: 'uint8' }, { name: 'gasUsed', type: 'uint256' }, { name: 'price', type: 'uint256' },
+    { name: 'charge', type: 'uint256' },
+  ],
+} as const
+/** Search windows for "the last trade at or before block B": a busy pool answers
+ *  in the first, a quiet one may need a day (~860k blocks). The public RPC caps
+ *  a query at 10k logs, so a window that errors is simply skipped — a pool that
+ *  busy has already answered from a smaller one. */
+const LOOKBACK = [2_000n, 20_000n, 200_000n, 900_000n]
+
+/** Pool price (token1 per token0, human units) at `block`: the sqrt price of
+ *  the last Swap at or before it. Null when the pool had no trade in the day
+ *  before, or every read failed. Both venues' pools emit the V3 Swap event. */
+export async function fetchPoolPriceAt(
+  pool: `0x${string}`, dec0: number, dec1: number, block: bigint,
+): Promise<number | null> {
+  for (const span of LOOKBACK) {
+    try {
+      const logs = await client.getLogs({
+        address: pool, event: SWAP_V3_EVT, fromBlock: block > span ? block - span : 0n, toBlock: block,
+      })
+      if (logs.length) {
+        const sp = Number(logs[logs.length - 1].args.sqrtPriceX96) / 2 ** 96
+        return sp * sp * 10 ** (dec0 - dec1)
+      }
+    } catch { /* window too busy or transient — try the next */ }
+  }
+  return null
+}
+
+/** Dollars per one hub token (USDG, WETH or UP) at `block`, or null. */
+export async function fetchHubUsdAt(symbol: string, block: bigint): Promise<number | null> {
+  if (symbol === 'USDG') return 1
+  if (symbol === 'WETH') {
+    // any listed WETH/USDG pool, either token order — the first that traded answers
+    for (const vp of VAULT_POOLS) {
+      const s0 = vp.token0.symbol, s1 = vp.token1.symbol
+      if (!((s0 === 'WETH' && s1 === 'USDG') || (s0 === 'USDG' && s1 === 'WETH'))) continue
+      const px = await fetchPoolPriceAt(vp.pool, vp.token0.decimals, vp.token1.decimals, block)
+      if (px && px > 0) return s0 === 'WETH' ? px : 1 / px
+    }
+    return null
+  }
+  if (symbol === 'UP') {
+    if (IS_TESTNET) return null
+    for (const span of LOOKBACK) {
+      try {
+        const logs = await client.getLogs({
+          address: UP_USDG_V2, event: SYNC_V2_EVT, fromBlock: block > span ? block - span : 0n, toBlock: block,
+        })
+        if (logs.length) {
+          const { reserve0, reserve1 } = logs[logs.length - 1].args   // UP = token0 (18), USDG = token1 (6)
+          if (reserve0 && reserve1) return (Number(reserve1) / 1e6) / (Number(reserve0) / 1e18)
+        }
+      } catch { /* next window */ }
+    }
+  }
+  return null
+}
+
+export interface RealPnlInputs {
+  /** dollars the deposited tokens were worth at the deposit block */
+  depositUsd: number
+  depositTs: number
+  /** keeper gas charged to the tank for this position and every tokenId before it, wei */
+  gasWei: bigint
+}
+
+/** The deposit valued at its own moment, plus the keeper gas it has cost since.
+ *  Pure event reads. Null when the pool's or the hub's price at that block
+ *  cannot be read — the panel then says so rather than guessing. */
+export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0x${string}`): Promise<RealPnlInputs | null> {
+  const HUBS = new Set(['USDG', 'WETH', 'UP'])
+  const [priceAt, blk, charged] = await Promise.all([
+    fetchPoolPriceAt(vp.pool, vp.token0.decimals, vp.token1.decimals, base.block),
+    client.getBlock({ blockNumber: base.block }),
+    // one owner's charges since deploy — capped at 24 a day by the gas bank, so
+    // this is the first of the file's full-history reads that could one day
+    // need chunking under the RPC's 10k-log cap; a failed read yields null,
+    // never a partial sum
+    client.getLogs({
+      address: GAS_BANK, event: ACTION_CHARGED_EVT, args: { posOwner: owner },
+      fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest',
+    }).catch(() => null),
+  ])
+  if (priceAt === null || !(priceAt > 0) || charged === null) return null
+  // dollars per token1 at that block, through whichever side is a hub
+  let usd1: number | null = null
+  if (HUBS.has(vp.token1.symbol)) usd1 = await fetchHubUsdAt(vp.token1.symbol, base.block)
+  else if (HUBS.has(vp.token0.symbol)) {
+    const h = await fetchHubUsdAt(vp.token0.symbol, base.block)
+    usd1 = h != null ? h / priceAt : null
+  }
+  if (usd1 == null) return null
+  const d0 = 10 ** vp.token0.decimals, d1 = 10 ** vp.token1.decimals
+  const heldAt = (Number(base.amount0) / d0) * priceAt + Number(base.amount1) / d1
+  const ids = new Set(base.lineage.map(String))
+  const gasWei = charged.reduce((s, l) => ids.has(String(l.args.tokenId)) ? s + (l.args.charge ?? 0n) : s, 0n)
+  return { depositUsd: heldAt * usd1, depositTs: Number(blk.timestamp), gasWei }
 }
 
 export interface BandProfile {

@@ -130,7 +130,7 @@ function FigBand() {
         <rect x={240} y={158} width={240} height={30} fill={GREENFILL} stroke={GREEN} strokeWidth={1} rx={3} />
         <line x1={40} y1={173} x2={660} y2={173} stroke={LINE} strokeWidth={1} />
         <path d="M660 173 l-7 -4 v8 z" fill={LINE} />
-        <text x={666} y={177} fontSize="14" fill={DIM}>price</text>
+        <text x={666} y={178} fontSize="14" fill={DIM}>price</text>
         <line x1={240} y1={152} x2={240} y2={194} stroke={GREEN} strokeWidth={1.5} />
         <line x1={480} y1={152} x2={480} y2={194} stroke={GREEN} strokeWidth={1.5} />
         <text x={240} y={208} fontSize="14" fill={DIM} textAnchor="middle">lower</text>
@@ -176,7 +176,7 @@ function FigConcentration() {
         <rect x={0} y={30} width={690} height={12} fill={GREEN} opacity={0.35} rx={2} />
         <line x1={0} y1={42} x2={660} y2={42} stroke={LINE} />
         <path d="M660 42 l-7 -4 v8 z" fill={LINE} />
-        <text x={666} y={46} fontSize="14" fill={DIM}>price</text>
+        <text x={666} y={47} fontSize="14" fill={DIM}>price</text>
         <text x={345} y={62} fontSize="14" fill={DIM} textAnchor="middle">
           almost all of it sits at prices that never trade
         </text>
@@ -185,7 +185,7 @@ function FigConcentration() {
         <rect x={LO} y={122} width={HI - LO} height={60} fill={GREEN} opacity={0.85} rx={2} />
         <line x1={0} y1={182} x2={660} y2={182} stroke={LINE} />
         <path d="M660 182 l-7 -4 v8 z" fill={LINE} />
-        <text x={666} y={186} fontSize="14" fill={DIM}>price</text>
+        <text x={666} y={187} fontSize="14" fill={DIM}>price</text>
         {/* the band's edges, drawn through the axis so they read as bounds */}
         <line x1={LO} y1={116} x2={LO} y2={200} stroke={GREEN} strokeWidth={1.5} />
         <line x1={HI} y1={116} x2={HI} y2={200} stroke={GREEN} strokeWidth={1.5} />

@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, parseUnits, toEventSelector, zeroAddress } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
-  ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchTank, fetchUpPrice,
+  ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, GAS_BANK, GAS_BANK_WRITE_ABI,
   positionAmounts, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
   ZAP, ZAP_ABI, ZAP_ROUTER,
-  type BandProfile, type BandRecs, type PnlBase, type PoolRecs,
+  type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
 } from './vaultdata'
 import { planZap, snapWidth } from './zap'
@@ -671,13 +671,18 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
 /** Lifetime PnL vs simply holding the deposited tokens, at today's prices.
  *  The baseline comes from the deposit transaction's own transfers, traced
  *  back through the rebalance lineage — no server, pure event reads. */
-function PnlPanel({ p, vp, tick, upPrice, usd1 }: {
+function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd }: {
   p: VaultPosition; vp: VaultPool; tick: number; upPrice: number | null
   /** dollars per token1 (see quoteUsd), null when unpriced — the panel then stays in token1 */
   usd1: number | null
+  /** dollars per ETH, prices the keeper gas in the real-PnL line */
+  ethUsd: number | null
 }) {
   const [state, setState] = useState<'loading' | 'error' | 'done'>('loading')
   const [base, setBase] = useState<PnlBase | null>(null)
+  // the deposit at its own moment (pool + hub price at the deposit block) and
+  // the gas it has cost since; fetched once the lineage trace is in
+  const [real, setReal] = useState<RealPnlInputs | null | 'loading'>('loading')
   useEffect(() => {
     let dead = false
     fetchDepositBase(p.tokenId, p.owner, p.poolId)
@@ -685,6 +690,15 @@ function PnlPanel({ p, vp, tick, upPrice, usd1 }: {
       .catch(() => { if (!dead) setState('error') })
     return () => { dead = true }
   }, [p.tokenId, p.owner])
+  useEffect(() => {
+    if (!base) return
+    let dead = false
+    setReal('loading')
+    fetchRealPnlInputs(base, vp, p.owner)
+      .then((r) => { if (!dead) setReal(r) })
+      .catch(() => { if (!dead) setReal(null) })
+    return () => { dead = true }
+  }, [base, vp, p.owner])
   const pending = p.pendingUp   // read with the position on every refresh cycle
 
   if (state === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
@@ -741,6 +755,28 @@ function PnlPanel({ p, vp, tick, upPrice, usd1 }: {
           earned on top: ≈{rewardsUsdg.toFixed(2)} USDG of UP emissions net of fee — income, not part of the holding comparison
         </div>
       )}
+      {(() => {
+        // real PnL in dollars: today's position + UP earned − keeper gas, against
+        // what the deposit was worth on the day it was made (not at today's prices)
+        if (real === 'loading') return <div className="dim">valuing the deposit at its own date…</div>
+        if (real === null || usd1 == null) return <div className="dim">real PnL unavailable: the price on the deposit day could not be read.</div>
+        const gasUsd = ethUsd != null ? Number(formatUnits(real.gasWei, 18)) * ethUsd : null
+        const value = now * usd1 + rewardsUsdg
+        const pnl = value - real.depositUsd - (gasUsd ?? 0)
+        const pnlPct = real.depositUsd > 0 ? (pnl / real.depositUsd) * 100 : 0
+        const when = new Date(real.depositTs * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+        return (
+          <div className={`realpnl ${pnl >= 0 ? 'ok' : 'warn'}`}>
+            <span className="dim">real PnL</span> {signed(pnl)} ({pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(2)}%)
+            <span className="dim"> · deposit worth {fmtUsd(real.depositUsd)} on {when} → position {fmtUsd(now * usd1)}
+              {rewardsUsdg > 0 && <> + UP {fmtUsd(rewardsUsdg)}</>}
+              {gasUsd != null
+                ? <> − keeper gas {fmtUsd(gasUsd)} <span title="every charge summed and priced at today's ETH price, not at the price on the day it was paid">(at today&apos;s ETH price)</span></>
+                : <> (keeper gas {Number(formatUnits(real.gasWei, 18)).toFixed(5)} ETH, unpriced)</>}
+            </span>
+          </div>
+        )
+      })()}
       {feesInfo > 0 && (
         <div className="dim">
           lifetime trading fees ≈ {f1(feesInfo)} {s1} — compounded into the position or paid out at claim, so not re-added above
@@ -1123,7 +1159,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       </span>
                     </div>
                     {pnlOpen === p.tokenId && st && (
-                      <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} />
+                      <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} />
                     )}
                     {isOwner && (
                       <div className="posact">
