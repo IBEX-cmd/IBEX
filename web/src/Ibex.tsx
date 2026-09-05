@@ -25,6 +25,37 @@ const DELAYS = [
   { s: 0, label: 'no delay' }, { s: 300, label: '5 min' }, { s: 900, label: '15 min' },
   { s: 3600, label: '1 hour' }, { s: 14400, label: '4 hours' }, { s: 86400, label: '24 hours' },
 ]
+// the vault's own limits (SnuggleLogic.MAX_REBALANCE_DELAY, vault maxRangeWidthBps);
+// expert mode exposes them as they are, nothing narrower (user 2026-09-05:
+// "expert mode means expert mode")
+const DELAY_MAX_S = 7 * 86400
+const WIDTH_MAX_BPS = 24000
+
+/** Free delay entry: a number and a unit, anything from 0 to the vault's 7-day
+ *  ceiling. Presets are for simple mode; here the user types the seconds. */
+function DelayField({ s, onChange }: { s: number; onChange: (s: number) => void }) {
+  const guess = s > 0 && s % 86400 === 0 ? 86400 : s > 0 && s % 3600 === 0 ? 3600 : 60
+  const [unit, setUnit] = useState(guess)
+  const [txt, setTxt] = useState(() => String(Number((s / guess).toFixed(4))))
+  const apply = (t: string, u: number) => {
+    setTxt(t); setUnit(u)
+    const n = Number(t)
+    onChange(Number.isFinite(n) && n >= 0 ? Math.round(n * u) : NaN)
+  }
+  return (
+    <span className="delayfield">
+      <input value={txt} inputMode="decimal" onChange={(e) => apply(e.target.value.trim(), unit)} />
+      {/* a unit change converts the value (15 min → 0.25 hours), never re-reads it as 15 hours */}
+      <select value={unit} onChange={(e) => {
+        const u = Number(e.target.value); const n = Number(txt)
+        apply(Number.isFinite(n) ? String(Number(((n * unit) / u).toFixed(4))) : txt, u)
+      }}>
+        <option value={60}>min</option><option value={3600}>hours</option><option value={86400}>days</option>
+      </select>
+    </span>
+  )
+}
+const delayBad = (s: number) => !Number.isFinite(s) || s < 0 || s > DELAY_MAX_S
 
 const fmt = (v: bigint, dec: number, places = 4) =>
   Number(formatUnits(v, dec)).toLocaleString(undefined, { maximumFractionDigits: places })
@@ -181,8 +212,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // while every display keeps saying 2% (audit 2026-09-01) — so the SNAPPED
   // width is what gets submitted, planned against, and shown.
   const effWidth = snapWidth(widthBps, vp.tickSpacing)
-  const widthTooWide = widthBps > 24000 // vault maxRangeWidthBps
-  const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || widthBps < 10 || widthTooWide
+  const widthTooWide = widthBps > WIDTH_MAX_BPS
+  // simple mode keeps a 0.1% floor as a typo guard; expert mode goes down to the
+  // vault's own floor (one tick spacing — snapWidth lifts anything smaller to it)
+  const widthTooNarrow = expert ? !(widthBps >= 1) : widthBps < 10
+  const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || widthTooNarrow || widthTooWide || delayBad(delay)
 
   // WETH shortfall the wallet could cover by wrapping ETH (leave dust for
   // gas). WETH can sit on either side — CASHCAT/WETH lists it as token1.
@@ -343,11 +377,14 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           maximum. pick a narrower band.
         </div>
       )}
-      {!widthTooWide && widthBps >= 10 && effWidth !== widthBps && (
+      {!widthTooWide && !widthTooNarrow && effWidth !== widthBps && (
         <span className="dim recnote">
           this pool's spacing mints bands in {(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 1)}% steps —
           this deposit will use {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%.
         </span>
+      )}
+      {delayBad(delay) && (
+        <div className="wrapnote">the delay must be between 0 and 7 days — the vault refuses anything longer.</div>
       )}
       {plan && zapTok && zapGet && a0 > 0n && a1 > 0n && (
         <div className="zapnote">
@@ -374,14 +411,19 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <span className="dim recnote">no recommendation data for this pool yet — using 2% / 15 min defaults.</span>
       )}
       {expert && (
-        <div className="deprow opts">
-          <label><span>width %</span>
-            <input value={widthPct} onChange={(e) => { setWidthPct(e.target.value.trim()); setProfile(null) }} inputMode="decimal" /></label>
-          <label><span>rebalance delay</span>
-            <select value={delay} onChange={(e) => { setDelay(Number(e.target.value)); setProfile(null) }}>
-              {DELAYS.map((d) => <option key={d.s} value={d.s}>{d.label}</option>)}
-            </select></label>
-        </div>
+        <>
+          <div className="deprow opts">
+            <label><span>width %</span>
+              <input value={widthPct} onChange={(e) => { setWidthPct(e.target.value.trim()); setProfile(null) }} inputMode="decimal" /></label>
+            <label><span>rebalance delay</span>
+              <DelayField s={delay} onChange={(s) => { setDelay(s); setProfile(null) }} /></label>
+          </div>
+          <span className="dim recnote">
+            expert: any width from one spacing ({(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 2)}%)
+            to {WIDTH_MAX_BPS / 100}%, any delay up to 7 days. The band is centred on the current
+            price; deposit one token to place it entirely above or below instead.
+          </span>
+        </>
       )}
       <div className="deprow opts">
         <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-rebalance</label>
@@ -443,7 +485,8 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
   const [comp, setComp] = useState(p.autoCompound)
   const widthBps = Math.round(Number(widthPct) * 100)
   const effWidth = snapWidth(widthBps, vp.tickSpacing) // what the keeper will mint
-  const bad = !(widthBps >= 10 && widthBps <= 24000)
+  // editing a live position is expert territory: the vault's own limits, nothing narrower
+  const bad = !(widthBps >= 1 && widthBps <= WIDTH_MAX_BPS) || delayBad(delay)
   return (
     <div className="deprow opts editor">
       <label><span>width %</span>
@@ -451,10 +494,9 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
       {!bad && effWidth !== widthBps && (
         <span className="dim">snaps to {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%</span>
       )}
+      {delayBad(delay) && <span className="warn">delay: 0 to 7 days</span>}
       <label><span>delay</span>
-        <select value={delay} onChange={(e) => setDelay(Number(e.target.value))}>
-          {DELAYS.map((d) => <option key={d.s} value={d.s}>{d.label}</option>)}
-        </select></label>
+        <DelayField s={delay} onChange={setDelay} /></label>
       <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-rebalance</label>
       <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
       <button className="act" disabled={bad || !!busy}
