@@ -213,6 +213,7 @@ button.act.newpos { margin-left: 12px; }
 .usdv { color: var(--ib-green, #3ddc84); font-weight: 600; white-space: nowrap; }
 .totalusd { font-size: 13px; margin: 0 0 10px; }
 .realpnl { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--ib-line, #1e2b25); }
+.rpnl { font-weight: 600; white-space: nowrap; }
 .totalusd b { color: var(--ib-green, #3ddc84); }
 .ratio {
   display: inline-block; width: 54px; height: 6px; border-radius: 3px;

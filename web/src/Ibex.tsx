@@ -671,6 +671,60 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
 /** Lifetime PnL vs simply holding the deposited tokens, at today's prices.
  *  The baseline comes from the deposit transaction's own transfers, traced
  *  back through the rebalance lineage — no server, pure event reads. */
+const NET = 0.96 // 4% performance fee: the cumulative counters accrue gross
+
+/** The deposit trace (lineage → original amounts) and the deposit valued at
+ *  its own block, fetched once per position and shared by the card's real-PnL
+ *  chip and the PnL panel. Pure event reads, so a result never goes stale
+ *  within a session; a failed trace is remembered as null, not retried. */
+interface DepositTrace { base: PnlBase | null; real: RealPnlInputs | null }
+// keeper gas keeps accruing on a live position, so a trace is reused for ten
+// minutes, not the whole session; a rebalance changes the tokenId and so the key
+const TRACE_TTL_MS = 10 * 60_000
+const traceCache = new Map<string, { at: number; t: Promise<DepositTrace> }>()
+function loadTrace(p: VaultPosition, vp: VaultPool): Promise<DepositTrace> {
+  const key = `${p.owner.toLowerCase()}:${p.tokenId}`
+  const hit = traceCache.get(key)
+  if (hit && Date.now() - hit.at < TRACE_TTL_MS) return hit.t
+  const t = fetchDepositBase(p.tokenId, p.owner, p.poolId)
+    .then(async (base) => ({ base, real: base ? await fetchRealPnlInputs(base, vp, p.owner).catch(() => null) : null }))
+    .catch(() => ({ base: null, real: null }))
+  traceCache.set(key, { at: Date.now(), t })
+  return t
+}
+function useDepositTrace(p: VaultPosition, vp: VaultPool): DepositTrace | 'loading' {
+  const [t, setT] = useState<DepositTrace | 'loading'>('loading')
+  useEffect(() => {
+    let dead = false
+    setT('loading')
+    loadTrace(p, vp).then((r) => { if (!dead) setT(r) })
+    return () => { dead = true }
+  }, [p.tokenId, p.owner, vp])
+  return t
+}
+
+/** One line on the card: real PnL in dollars including the UP earned, so the
+ *  number that matters is visible without opening the panel. */
+function RealPnlChip({ p, vp, now, usd1, rewardsUsdg, ethUsd }: {
+  p: VaultPosition; vp: VaultPool
+  /** position value in token1 units at the current tick */
+  now: number; usd1: number | null; rewardsUsdg: number; ethUsd: number | null
+}) {
+  const t = useDepositTrace(p, vp)
+  if (t === 'loading') return <span className="rpnl dim"> · real PnL …</span>
+  if (!t.real || usd1 == null) return null
+  const gasUsd = ethUsd != null ? Number(formatUnits(t.real.gasWei, 18)) * ethUsd : 0
+  const pnl = now * usd1 + rewardsUsdg - t.real.depositUsd - gasUsd
+  const pct = t.real.depositUsd > 0 ? (pnl / t.real.depositUsd) * 100 : 0
+  return (
+    <span className={`rpnl ${pnl >= 0 ? 'ok' : 'warn'}`}
+      title={`Position ${fmtUsd(now * usd1)} + UP earned ${fmtUsd(rewardsUsdg)} − keeper gas ${fmtUsd(gasUsd)}, against the deposit's ${fmtUsd(t.real.depositUsd)} on the day it was made. Open PnL for the breakdown.`}>
+      <span className="dim"> · </span>real PnL {pnl >= 0 ? '+' : '-'}{fmtUsd(Math.abs(pnl))} ({pct >= 0 ? '+' : ''}{pct.toFixed(1)}%)
+      {rewardsUsdg > 0 && <span className="dim"> incl. {fmtUsd(rewardsUsdg)} UP</span>}
+    </span>
+  )
+}
+
 function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd }: {
   p: VaultPosition; vp: VaultPool; tick: number; upPrice: number | null
   /** dollars per token1 (see quoteUsd), null when unpriced — the panel then stays in token1 */
@@ -678,34 +732,14 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd }: {
   /** dollars per ETH, prices the keeper gas in the real-PnL line */
   ethUsd: number | null
 }) {
-  const [state, setState] = useState<'loading' | 'error' | 'done'>('loading')
-  const [base, setBase] = useState<PnlBase | null>(null)
-  // the deposit at its own moment (pool + hub price at the deposit block) and
-  // the gas it has cost since; fetched once the lineage trace is in
-  const [real, setReal] = useState<RealPnlInputs | null | 'loading'>('loading')
-  useEffect(() => {
-    let dead = false
-    fetchDepositBase(p.tokenId, p.owner, p.poolId)
-      .then((b) => { if (!dead) { setBase(b); setState(b ? 'done' : 'error') } })
-      .catch(() => { if (!dead) setState('error') })
-    return () => { dead = true }
-  }, [p.tokenId, p.owner])
-  useEffect(() => {
-    if (!base) return
-    let dead = false
-    setReal('loading')
-    fetchRealPnlInputs(base, vp, p.owner)
-      .then((r) => { if (!dead) setReal(r) })
-      .catch(() => { if (!dead) setReal(null) })
-    return () => { dead = true }
-  }, [base, vp, p.owner])
+  const trace = useDepositTrace(p, vp)
   const pending = p.pendingUp   // read with the position on every refresh cycle
 
-  if (state === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
-  if (state === 'error' || !base) return <div className="pnl dim">couldn't trace this position's deposit.</div>
+  if (trace === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
+  const base = trace.base, real = trace.real
+  if (!base) return <div className="pnl dim">couldn't trace this position's deposit.</div>
   if (p.liquidity === undefined) return <div className="pnl dim">holdings read failed — retrying…</div>
 
-  const NET = 0.96 // 4% performance fee: the cumulative counters accrue gross
   const price = tickToPrice(tick, vp.token0.decimals, vp.token1.decimals)
   const d0 = 10 ** vp.token0.decimals, d1 = 10 ** vp.token1.decimals
   const amt = positionAmounts(p.liquidity, tick, p.tickLower, p.tickUpper)
@@ -758,7 +792,6 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd }: {
       {(() => {
         // real PnL in dollars: today's position + UP earned − keeper gas, against
         // what the deposit was worth on the day it was made (not at today's prices)
-        if (real === 'loading') return <div className="dim">valuing the deposit at its own date…</div>
         if (real === null || usd1 == null) return <div className="dim">real PnL unavailable: the price on the deposit day could not be read.</div>
         const gasUsd = ethUsd != null ? Number(formatUnits(real.gasWei, 18)) * ethUsd : null
         const value = now * usd1 + rewardsUsdg
@@ -1153,6 +1186,14 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             {p.pendingUp > 0n && <span className="dim"> (accruing)</span>}
                           </span>
                         )}
+                        {/* only where a dollar figure is possible: the trace behind it is a
+                            handful of full-history log reads, not worth running for an
+                            unpriceable pool */}
+                        {amt && usd1 != null && (
+                          <RealPnlChip p={p} vp={vp} now={v0 + v1} usd1={usd1} ethUsd={ethUsd}
+                            rewardsUsdg={upPrice ? Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * NET : 0} />
+                        )}
+                        {' '}
                         <button className="linkbtn" onClick={() => setPnlOpen(pnlOpen === p.tokenId ? null : p.tokenId)}>
                           {pnlOpen === p.tokenId ? 'hide PnL' : 'PnL'}
                         </button>
