@@ -18,6 +18,30 @@ const VENUES: { id: Venue; label: string; mark: string }[] = [
   { id: 'uni', label: 'Uniswap V3', mark: uniMark },
 ]
 
+/** The header's illustration (user pick 2026-09-06, over a mountain-range
+ *  alternative): a price path and the band that follows it. Where the price
+ *  leaves the band, the next band is minted against it on the side it left —
+ *  the park policy the band file simulates and the vault runs. Decorative in
+ *  scale, true in mechanism; no numbers, so nothing on it can go stale. */
+function BandMotif() {
+  const green = 'var(--ib-green, #3ddc84)'
+  const band = { stroke: green, fill: green, fillOpacity: 0.10, strokeWidth: 1.2 }
+  return (
+    <svg className="bandmotif" viewBox="0 0 420 150" aria-hidden="true" focusable="false">
+      <rect x="0" y="80" width="140" height="30" style={band} />
+      <rect x="140" y="50" width="140" height="30" style={band} />
+      <rect x="280" y="82" width="140" height="30" style={band} />
+      {/* the price */}
+      <polyline fill="none" stroke="var(--ib-dim, #8b9a92)" strokeWidth="1.6" strokeLinejoin="round"
+        points="0,96 30,90 60,100 92,88 118,92 140,72 165,62 200,58 236,68 262,60 280,90 305,98 340,92 372,101 420,95" />
+      {/* the two rebalances */}
+      <circle cx="140" cy="72" r="3.2" style={{ fill: green }} />
+      <circle cx="280" cy="90" r="3.2" style={{ fill: green }} />
+      <text x="0" y="138" fill="var(--ib-dim, #8b9a92)" fontSize="11" letterSpacing="0.06em">THE BAND FOLLOWS THE PRICE · RE-MINTED WHERE IT LEAVES</text>
+    </svg>
+  )
+}
+
 /** Set when the accounts go live; each link hides until its URL is real. */
 const X_URL: string | null = 'https://x.com/IBEX_Robinhood'
 const TG_URL: string | null = 'https://t.me/IBEX_Portal'
@@ -122,6 +146,7 @@ export default function Pools({ onOpen, onHome }: {
               come from recorded pool behaviour; what keeping costs your tank
               per day is on each pool&apos;s dashboard.
             </p>
+            <BandMotif />
           </div>
           {recs && (
             <p className="sortbar dim">
