@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { formatUnits, parseUnits, toEventSelector, zeroAddress } from 'viem'
+import { formatUnits, parseUnits, toEventSelector } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchRealPnlInputs, fetchTank, fetchUpPrice,
@@ -11,6 +11,7 @@ import {
 } from './vaultdata'
 import { planZap, snapWidth } from './zap'
 import { connect, disconnect, errText, sendTx, useAccount } from './wallet'
+import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
 import { ago, Brand } from './ui'
 
@@ -175,6 +176,66 @@ interface Balances { eth: bigint; t0: bigint; t1: bigint }
 
 /** New-position form. Fill one side for a single-sided deposit, both for a
  *  classic centered deposit. Approvals run first, in the same click. */
+/** Referrals (2026-09-06): the viewed wallet's link, who referred it (from
+ *  the vault itself), the wallets whose first deposit named it, and what the
+ *  vault has paid it as referrer, per token. Read-only — the only write is the
+ *  referrer passed on a first deposit (DepositForm). */
+function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boolean }) {
+  const [st, setSt] = useState<ReferralStats | 'loading' | 'error'>('loading')
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    let dead = false
+    setSt('loading')
+    fetchReferralStats(owner).then((s) => { if (!dead) setSt(s) }).catch(() => { if (!dead) setSt('error') })
+    return () => { dead = true }
+  }, [owner])
+  const link = referralLink(owner)
+  const copy = () => {
+    navigator.clipboard?.writeText(link).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})
+  }
+  const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+  const s = typeof st === 'string' ? null : st
+  return (
+    <div className="tank refcard">
+      <div className="tankhead">
+        <span className="lbl">Referrals</span>
+        {s && (
+          <span className="dim">
+            a referrer receives {(s.shareBps / 100).toFixed(s.shareBps % 100 ? 2 : 0)}% of the referred positions&apos; earnings
+            {s.feeBps > 0 && <> — {Math.round((Math.min(s.shareBps, s.feeBps) / s.feeBps) * 100)}% of the {(s.feeBps / 100).toFixed(0)}% fee</>}, paid in kind to the wallet; the referred earnings are unchanged
+          </span>
+        )}
+      </div>
+      {isOwner && (
+        <div className="tankact refrow">
+          <code className="reflink" title="Your referral link: a wallet that opens IBEX through it and makes its first deposit names you as referrer, permanently">{link}</code>
+          <button className="act" onClick={copy}>{copied ? 'copied' : 'copy link'}</button>
+        </div>
+      )}
+      <div className="tankmeta">
+        {st === 'loading' && <span className="dim">reading referrals…</span>}
+        {st === 'error' && <span className="dim">referral data unavailable right now</span>}
+        {s && (
+          <>
+            <span>
+              {s.referred.length === 0 ? 'no wallets referred yet'
+                : `${s.referred.length} wallet${s.referred.length === 1 ? '' : 's'} referred`}
+              {' · '}
+              {s.paid.length === 0 ? 'nothing paid yet'
+                : <>paid: {s.paid.map((p, i) => (
+                    <span key={p.token}>{i ? ' · ' : ''}{Number(formatUnits(p.amount, p.decimals)).toLocaleString(undefined, { maximumFractionDigits: 4 })} {p.symbol}</span>
+                  ))}</>}
+            </span>
+            <span className="dim" title={s.referredBy ?? undefined}>
+              {s.referredBy ? `referred by ${short(s.referredBy)}` : 'no referrer on this wallet · set once, at its first deposit'}
+            </span>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, onDone }: {
   vp: VaultPool; account: `0x${string}`; balances: Balances | null
   recs: PoolRecs | null; recAge: string; expert: boolean; onExpert: (b: boolean) => void
@@ -321,13 +382,14 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     if (d0 > 0n && d1 > 0n) {
       await sendTx({
         address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'deposit',
-        args: [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, zeroAddress],
+        // the referrer travels only on the first deposit; the vault ignores it after that
+        args: [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, referrerFor(account)],
       })
     } else {
       const tok = d0 > 0n ? vp.token0 : vp.token1
       await sendTx({
         address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'depositSingleSided',
-        args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, effWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, zeroAddress],
+        args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, effWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, referrerFor(account)],
       })
     }
     zapped.current = null
@@ -343,6 +405,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     </span>
   )
 
+  const ref = referrerFor(account)
   return (
     <div className="depform">
       <div className="formhead">
@@ -351,6 +414,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           {expert ? 'simple mode' : 'expert mode'}
         </button>
       </div>
+      {/* a link brought this browser here: say what the first deposit will record */}
+      {ref !== '0x0000000000000000000000000000000000000000' && (
+        <span className="dim depnote" title={ref}>
+          referral link: this deposit names {ref.slice(0, 6)}…{ref.slice(-4)} as your referrer, if this wallet has none yet — permanent, and it does not change what you earn
+        </span>
+      )}
       <div className="deprow">
         <label>
           <span>{vp.token0.symbol}</span>
@@ -1120,6 +1189,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       {status && <div className="err">{status}</div>}
 
       {valid && <TankCard tank={tank} owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy} />}
+      {valid && <ReferralCard owner={addr as `0x${string}`} isOwner={isOwner} />}
       {!valid && (
         <div className="hint">
           Connect your wallet — or enter any address to watch it read-only.

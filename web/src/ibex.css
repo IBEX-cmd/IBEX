@@ -59,6 +59,16 @@
 .tankbar .fill { height: 100%; background: var(--ib-green, #3ddc84); }
 .tank.empty .fill { background: var(--ib-warn, #e0b341); }
 .tankmeta { display: flex; justify-content: space-between; font-size: 13px; flex-wrap: wrap; gap: 8px; }
+/* referrals card (2026-09-06): the tank's look, with the link as a code line */
+.refcard .tankhead { align-items: flex-start; gap: 16px; }
+.refcard .tankhead .dim { font-size: 13px; text-align: right; max-width: 70%; }
+.refrow { flex-wrap: wrap; }
+.reflink {
+  flex: 1 1 320px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ib-text, #dfe7e2);
+  background: #0d1411; border: 1px solid var(--ib-line, #1e2b25); border-radius: 7px; padding: 7px 10px;
+}
+.refcard .tankmeta { margin-top: 10px; }
 
 .poollist { display: grid; gap: 14px; margin-top: 18px; }
 .pool {

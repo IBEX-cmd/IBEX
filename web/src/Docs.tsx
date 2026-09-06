@@ -27,6 +27,7 @@ const SECTIONS: [string, string][] = [
   ['compound', 'Compounding and claiming'],
   ['gas', 'Gas'],
   ['fees', 'Fees'],
+  ['referrals', 'Referrals'],
   ['risk', 'What it does not protect you from'],
   ['custody', 'Custody'],
   ['contracts', 'Contracts'],
@@ -815,6 +816,32 @@ export default function Docs({ onHome, scrollTo = null }: {
           A band move does not swap, so it pays no fee to the pool — see{' '}
           <Jump to="snuggle">Not a rebalancer</Jump>. Its only cost is the gas
           charged to your tank.
+        </p>
+
+        <h2 id="referrals">Referrals</h2>
+        <p>
+          Your dashboard carries a referral link of the form{' '}
+          <code>ibex.farm/?ref=0x…</code>. A wallet that opens IBEX through it
+          and then makes its first deposit names you as its referrer. The vault
+          records that once, at that first deposit, and it cannot be changed
+          afterwards, by you or by them; a wallet cannot refer itself, and the
+          admin can clear a referrer to correct a mistake.
+        </p>
+        <p>
+          From then on, whenever the vault collects the performance fee on one
+          of their positions, it pays a share to your wallet at the same moment,
+          in the same token, out of the protocol&apos;s fee. The share is 1% of
+          the position&apos;s earnings, a quarter of the 4% fee, so the referred
+          wallet earns exactly what it would have earned without a referrer. The
+          payment is best effort: if your wallet cannot receive that token, the
+          share goes to the treasury instead and nothing else is affected.
+        </p>
+        <p>
+          The dashboard shows what the vault has recorded: who referred a wallet,
+          how many wallets it referred, and what it has been paid, per token.
+          The only thing held outside the chain is the address from the last
+          referral link a browser opened, kept there until that browser&apos;s
+          wallet makes its first deposit; a newer link replaces an older one.
         </p>
 
         <h2 id="risk">What this does not protect you from</h2>
