@@ -27,17 +27,17 @@ function BandMotif() {
   const green = 'var(--ib-green, #3ddc84)'
   const band = { stroke: green, fill: green, fillOpacity: 0.10, strokeWidth: 1.2 }
   return (
-    <svg className="bandmotif" viewBox="0 0 420 150" aria-hidden="true" focusable="false">
-      <rect x="0" y="80" width="140" height="30" style={band} />
-      <rect x="140" y="50" width="140" height="30" style={band} />
-      <rect x="280" y="82" width="140" height="30" style={band} />
+    <svg className="bandmotif" viewBox="0 0 420 140" aria-hidden="true" focusable="false">
+      <rect x="0" y="82" width="140" height="36" style={band} />
+      <rect x="140" y="36" width="140" height="36" style={band} />
+      <rect x="280" y="84" width="140" height="36" style={band} />
       {/* the price */}
       <polyline fill="none" stroke="var(--ib-dim, #8b9a92)" strokeWidth="1.6" strokeLinejoin="round"
-        points="0,96 30,90 60,100 92,88 118,92 140,72 165,62 200,58 236,68 262,60 280,90 305,98 340,92 372,101 420,95" />
+        points="0,100 30,94 60,104 92,92 118,96 140,68 165,58 200,54 236,64 262,56 280,96 305,104 340,98 372,108 420,102" />
       {/* the two rebalances */}
-      <circle cx="140" cy="72" r="3.2" style={{ fill: green }} />
-      <circle cx="280" cy="90" r="3.2" style={{ fill: green }} />
-      <text x="0" y="138" fill="var(--ib-dim, #8b9a92)" fontSize="11" letterSpacing="0.06em">THE BAND FOLLOWS THE PRICE · RE-MINTED WHERE IT LEAVES</text>
+      <circle cx="140" cy="68" r="3.2" style={{ fill: green }} />
+      <circle cx="280" cy="96" r="3.2" style={{ fill: green }} />
+      <text x="0" y="136" fill="var(--ib-dim, #8b9a92)" fontSize="11" letterSpacing="0.06em">THE BAND FOLLOWS THE PRICE · RE-MINTED WHERE IT LEAVES</text>
     </svg>
   )
 }

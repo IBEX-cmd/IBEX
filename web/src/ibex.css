@@ -249,7 +249,7 @@ button.act.newpos { margin-left: 12px; }
 .boardblurb { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 4px 28px; align-items: start; }
 .boardblurb p { max-width: none; }
 /* the third column: the band-follows-price motif, same height as the text */
-.bandmotif { width: 100%; max-width: 360px; height: auto; display: block; justify-self: start; align-self: center; opacity: 0.95; }
+.bandmotif { width: 100%; max-width: 392px; height: auto; display: block; justify-self: start; align-self: start; opacity: 0.95; }   /* 392 × 140/420 ≈ the paragraphs' 130px */
 /* only where it fits beside the two paragraphs; wrapped under them it would cost 150px of fold */
 @media (max-width: 1399px) { .bandmotif { display: none; } }
 .poolboard {
