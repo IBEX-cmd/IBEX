@@ -300,6 +300,10 @@ button.act.newpos { margin-left: 12px; }
 }
 
 /* suggest-a-pool (#/suggest) */
+/* right side of the board header: the head sized to the text block beside it,
+   the suggest link under it (2026-09-06) */
+.boardside { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.boardmark { height: 146px; width: auto; display: block; }   /* head + link ≈ the text block's height */
 .suggestlink { margin: 0; font-size: 14px; text-align: right; line-height: 1.55; color: var(--ib-dim, #8b9a92); }
 .suggestlink a { color: var(--ib-green, #3ddc84); text-decoration: none; }
 .suggestlink a:hover { text-decoration: underline; }
@@ -311,7 +315,7 @@ button.act.newpos { margin-left: 12px; }
 .suggest .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .suggest button.act { align-self: flex-start; }
 .suggestdone { margin-top: 22px; font-size: 15px; }
-@media (max-width: 640px) { .suggestlink { text-align: left; } }
+@media (max-width: 640px) { .suggestlink { text-align: left; } .boardside { align-items: flex-start; } .boardmark { height: 96px; } }
 /* one token entered: two explicit deposit choices, one line of explanation each */
 .deprow.onesided { flex-direction: column; align-items: stretch; gap: 12px; }
 .depchoice { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }

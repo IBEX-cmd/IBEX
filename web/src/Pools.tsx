@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import './ibex.css'
+import head from './assets/ibex-head.png'
 import upMark from './assets/up-mark.svg'
 import uniMark from './assets/uniswap-mark.png'
 import { ago, Brand } from './ui'
@@ -136,9 +137,13 @@ export default function Pools({ onOpen, onHome }: {
             </p>
           )}
         </div>
-        <p className="suggestlink">
-          Know a pool we should list?<br /><a href="#/suggest">Suggest a pool →</a>
-        </p>
+        {/* the head above the suggest link fills the header's right side (user, 2026-09-06) */}
+        <div className="boardside">
+          <img className="boardmark" src={head} alt="" aria-hidden="true" />
+          <p className="suggestlink">
+            Know a pool we should list?<br /><a href="#/suggest">Suggest a pool →</a>
+          </p>
+        </div>
       </header>
 
       <div className="poolboard">
