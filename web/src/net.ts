@@ -6,6 +6,12 @@ import { TESTNET } from './testnet.gen'
 
 export const IS_TESTNET = import.meta.env.VITE_NET === 'testnet'
 
+/** WalletConnect (Reown) project id — public by design: it ships in the page
+ *  and is bound to the domain allowlist in the Reown dashboard (ibex.farm;
+ *  localhost is always allowed). Baked in on purpose (user, 2026-09-06): an
+ *  identifier, not a secret. An env value overrides it. */
+export const WC_PROJECT_ID: string = import.meta.env.VITE_WC_PROJECT_ID ?? 'd22add412ef82a7fee111dd7da9ce7b7'   // Reown project "IBEX", domain-allowlisted to ibex.farm
+
 export const NET = IS_TESTNET ? {
   chainId: TESTNET.chainId,
   name: TESTNET.name,

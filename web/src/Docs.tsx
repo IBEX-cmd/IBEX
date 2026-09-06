@@ -599,7 +599,11 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h3>Opening a position</h3>
         <p>
-          <strong>1. Connect, and fill the gas tank.</strong> The keeper spends
+          <strong>1. Connect, and fill the gas tank.</strong> Two ways to
+          connect: a browser wallet such as Rabby or MetaMask, or WalletConnect,
+          which shows a QR code on a desktop and opens your wallet app on a
+          phone, for Rabby Mobile, MetaMask Mobile and the rest. IBEX never
+          holds a key either way; your wallet signs every transaction. The keeper spends
           gas on your behalf and stops working if the tank runs dry, so put
           something in before you deposit — 0.002 ETH is a sensible start. It is
           yours; withdraw it whenever you like.
