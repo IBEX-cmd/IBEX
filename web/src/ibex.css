@@ -332,7 +332,16 @@ button.act.newpos { margin-left: 12px; }
 .suggest .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .suggest button.act { align-self: flex-start; }
 .suggestdone { margin-top: 22px; font-size: 15px; }
-@media (max-width: 640px) { .suggestlink { text-align: left; } .boardside { align-items: flex-start; } .boardmark { height: 96px; } }
+/* narrow screens (2026-09-06): the header stacks — text block full width, then
+   the suggest link with a small head beside it. Side by side, the text block
+   was squeezed to ~140px and its paragraphs ran under the head. */
+@media (max-width: 900px) {
+  .boardhead { flex-direction: column; align-items: stretch; gap: 14px; }
+  .boardhead > div:first-child { flex: none; }
+  .boardside { flex-direction: row; justify-content: space-between; align-items: center; width: 100%; gap: 12px; }
+  .boardmark { height: 64px; order: 2; }
+  .suggestlink { text-align: left; }
+}
 /* one token entered: two explicit deposit choices, one line of explanation each */
 .deprow.onesided { flex-direction: column; align-items: stretch; gap: 12px; }
 .depchoice { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
