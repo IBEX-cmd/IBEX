@@ -28,7 +28,9 @@ function Router() {
     // link doesn't resolve, instead of a near-miss silently opening a
     // different screen (audit 2026-09-01).
     const focus = hash.match(/^#\/app\/([^/?#]+)/)?.[1] ?? null
-    return <Ibex onHome={() => go('#/')} focusPoolId={focus} onBoard={() => go('#/pools')} />
+    // keyed on the focus so a jump from one pool link to another remounts
+    // (per-pool UI state — open chart, forms — starts clean for the new pool)
+    return <Ibex key={focus ?? 'all'} onHome={() => go('#/')} focusPoolId={focus} onBoard={() => go('#/pools')} />
   }
   if (hash.startsWith('#/pools')) {
     return <Pools onHome={() => go('#/')} onOpen={(id) => go(`#/app/${id}`)} />

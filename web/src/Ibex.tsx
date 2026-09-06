@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, parseUnits, toEventSelector } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
@@ -13,6 +13,8 @@ import { planZap, snapWidth } from './zap'
 import { connect, disconnect, errText, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
+// the chart library is its own chunk, fetched the first time a chart opens
+const BandChart = lazy(() => import('./BandChart'))
 import { ago, Brand } from './ui'
 
 /** Slippage floor on the zap's swap leg. 1% is loose enough to survive a
@@ -1015,6 +1017,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [pnlOpen, setPnlOpen] = useState<bigint | null>(null)
   const [expert, setExpertState] = useState(localStorage.getItem('ibex.mode') === 'expert')
   const setExpert = (b: boolean) => { setExpertState(b); localStorage.setItem('ibex.mode', b ? 'expert' : 'normal') }
+  // one price chart at a time (2026-09-06): the pool the user is looking at. A
+  // board link opens with its pool's chart; otherwise the first pool that holds
+  // a position gets it until the user picks another or closes it.
+  // undefined = the user has not touched it yet (auto-pick); null = closed
+  const [chartOpen, setChartOpen] = useState<string | null | undefined>(focusPool?.poolId ?? undefined)
 
   const valid = /^0x[a-fA-F0-9]{40}$/.test(addr)
   const isOwner = !!account && valid && addr.toLowerCase() === account.toLowerCase()
@@ -1170,6 +1177,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     return m
   }, [positions])
 
+  const chartShown = chartOpen === undefined
+    ? pools.find((vp) => (byPool[vp.pool] ?? []).length > 0)?.poolId ?? null
+    : chartOpen
+  const toggleChart = (poolId: string) => setChartOpen(chartShown === poolId ? null : poolId)
+
   const recAge = recs ? ago(recs.generated) : ''
 
   return (
@@ -1264,6 +1276,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       {openForm === vp.poolId ? 'close' : '+ new position'}
                     </button>
                   )}
+                  <button className="act newpos" onClick={() => toggleChart(vp.poolId)}>
+                    {chartShown === vp.poolId ? 'hide chart' : 'chart'}
+                  </button>
                 </div>
                 <div className="poolprice">
                   {st ? <>{price.toLocaleString(undefined, { maximumFractionDigits: 2 })} {vp.token1.symbol} / {vp.token0.symbol}</> : '…'}
@@ -1294,6 +1309,12 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   })()}
                 </div>
               </header>
+
+              {chartShown === vp.poolId && (
+                <Suspense fallback={<div className="chartwrap"><div className="bandchart" /></div>}>
+                  <BandChart vp={vp} positions={mine} tick={st?.tick ?? null} />
+                </Suspense>
+              )}
 
               {isOwner && openForm === vp.poolId && account && (
                 <DepositForm vp={vp} account={account} balances={balFor(vp)}
