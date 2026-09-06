@@ -1,9 +1,18 @@
-// Injected-wallet connect + transaction pipeline for the IBEX app.
-// viem only — the wallet the user already has (Rabby/MetaMask/etc) signs;
-// nothing here ever holds a key.
+// Wallet connect + transaction pipeline for the IBEX app.
+// viem only — the wallet the user already has signs; nothing here ever holds
+// a key. Two ways in (2026-09-06):
+//   injected      — a browser extension (Rabby, MetaMask) or a wallet's own
+//                   in-app browser, which put a provider on window.ethereum
+//   walletconnect — WalletConnect v2 (Reown): a QR code on desktop, a deep
+//                   link on a phone, into Rabby Mobile, MetaMask Mobile and
+//                   the rest. The only way in from a plain mobile browser or a
+//                   store-wrapped build, where nothing is injected.
+// Whichever connected is `provider`; sendTx never looks at window.ethereum
+// directly again.
 import { useSyncExternalStore } from 'react'
 import { createWalletClient, custom, type Abi, type Address } from 'viem'
 import { client, robinhoodChain } from './chain'
+import { WC_PROJECT_ID } from './net'
 
 interface EthProvider {
   request: (a: { method: string; params?: unknown[] }) => Promise<unknown>
@@ -11,7 +20,19 @@ interface EthProvider {
 }
 declare global { interface Window { ethereum?: EthProvider } }
 
+export type WalletKind = 'injected' | 'walletconnect'
+const KIND_KEY = 'ibex.wallet'   // which way the last session came in, for restore()
+
+type WcProvider = EthProvider & {
+  accounts: string[]; chainId: number
+  connect: () => Promise<void>; disconnect: () => Promise<void>
+  session?: unknown
+}
+
 let account: Address | null = null
+let provider: EthProvider | null = null
+let wcProvider: WcProvider | null = null
+const wiredProviders = new WeakSet<object>()
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 
@@ -23,6 +44,7 @@ export function useAccount(): Address | null {
 }
 
 export const hasWallet = () => typeof window !== 'undefined' && !!window.ethereum
+export const hasWalletConnect = () => WC_PROJECT_ID.length > 0
 
 async function ensureChain(p: EthProvider) {
   const chainId = `0x${robinhoodChain.id.toString(16)}`
@@ -43,24 +65,116 @@ async function ensureChain(p: EthProvider) {
   }
 }
 
-let wired = false
-export async function connect(): Promise<Address> {
-  const p = window.ethereum
-  if (!p) throw new Error('No wallet extension found — install Rabby or MetaMask first.')
-  const accs = (await p.request({ method: 'eth_requestAccounts' })) as string[]
-  if (!accs?.length) throw new Error('Wallet returned no accounts.')
-  await ensureChain(p)
-  account = accs[0] as Address
-  if (!wired && p.on) {
-    p.on('accountsChanged', (a) => { account = ((a as string[])[0] as Address | undefined) ?? null; emit() })
-    p.on('chainChanged', () => emit())
-    wired = true
+/** The WalletConnect provider is ~1 MB of modal and relay code, so it is
+ *  fetched only when someone asks for it (or a saved session needs it). */
+let wcInitP: Promise<WcProvider> | null = null
+function wcInit(): Promise<WcProvider> {
+  // memoised as a promise, not a value: restore() on load and a tap on the
+  // button can overlap, and two inits would open two relay clients over the
+  // same storage
+  if (!wcInitP) wcInitP = wcInitOnce().catch((e) => { wcInitP = null; throw e })
+  return wcInitP
+}
+async function wcInitOnce(): Promise<WcProvider> {
+  const { EthereumProvider } = await import('@walletconnect/ethereum-provider')
+  const p = await EthereumProvider.init({
+    projectId: WC_PROJECT_ID,
+    // Ethereum mainnet beside our chain so a wallet that has never seen 4663
+    // can still form a session; ensureChain then asks it to add the chain
+    optionalChains: [robinhoodChain.id, 1],
+    rpcMap: { [robinhoodChain.id]: robinhoodChain.rpcUrls.default.http[0] },
+    showQrModal: true,
+    qrModalOptions: { themeMode: 'dark' },
+    metadata: {
+      name: 'IBEX', description: 'Concentrated liquidity on Robinhood Chain, kept for you.',
+      url: location.origin, icons: [`${location.origin}/favicon.svg`],
+    },
+  })
+  wcProvider = p as unknown as WcProvider
+  return wcProvider
+}
+
+function wire(p: EthProvider) {
+  if (!p.on || wiredProviders.has(p)) return
+  wiredProviders.add(p)
+  p.on('accountsChanged', (a) => {
+    account = ((a as string[])[0] as Address | undefined) ?? null
+    if (!account) provider = null
+    emit()
+  })
+  p.on('chainChanged', () => emit())
+  p.on('disconnect', () => {
+    if (provider === p) { account = null; provider = null; try { localStorage.removeItem(KIND_KEY) } catch { /* fine */ } }
+    emit()
+  })
+}
+
+/** injected when the page has one, else WalletConnect; `kind` forces one. */
+export async function connect(kind?: WalletKind): Promise<Address> {
+  const k: WalletKind = kind ?? (hasWallet() ? 'injected' : 'walletconnect')
+  let p: EthProvider
+  let accs: string[]
+  if (k === 'walletconnect') {
+    if (!hasWalletConnect()) throw new Error('WalletConnect is not configured on this build.')
+    const wc = await wcInit()
+    // a session the browser still holds: connect() would start a new pairing
+    // whose modal never opens and never rejects. Reuse it if it carries an
+    // account, otherwise clear it and pair afresh.
+    if (wc.session && !wc.accounts?.length) { try { await wc.disconnect() } catch { /* offline: local state is cleared anyway */ } }
+    if (!wc.session) await wc.connect()   // the QR / deep-link modal; resolves once a wallet has approved
+    p = wc
+    accs = wc.accounts
+  } else {
+    const inj = window.ethereum
+    if (!inj) throw new Error('No wallet extension found — install Rabby or MetaMask, or use WalletConnect.')
+    if (wcProvider?.session) { try { await wcProvider.disconnect() } catch { /* fine */ } }   // one session at a time
+    p = inj
+    accs = (await inj.request({ method: 'eth_requestAccounts' })) as string[]
   }
+  if (!accs?.length) throw new Error('Wallet returned no accounts.')
+  try {
+    await ensureChain(p)
+  } catch (e) {
+    const m = String((e as { message?: string })?.message ?? e)
+    if (/not approved|does not support|chainId: eip155/i.test(m)) {
+      throw new Error('Your wallet did not approve Robinhood Chain (id 4663). Add the chain in the wallet, then connect again.')
+    }
+    throw e
+  }
+  provider = p
+  account = accs[0] as Address
+  wire(p)
+  try { localStorage.setItem(KIND_KEY, k) } catch { /* fine */ }
   emit()
   return account
 }
 
-export function disconnect() { account = null; emit() }
+/** On page load: pick up a session the wallet still holds, without a prompt.
+ *  Injected: eth_accounts is silent. WalletConnect: the relay session is in
+ *  localStorage and the provider restores it on init. */
+export async function restore(): Promise<void> {
+  let k: string | null = null
+  try { k = localStorage.getItem(KIND_KEY) } catch { return }
+  if (k === 'injected' && window.ethereum) {
+    try {
+      const accs = (await window.ethereum.request({ method: 'eth_accounts' })) as string[]
+      if (accs?.length) { provider = window.ethereum; account = accs[0] as Address; wire(provider); emit() }
+    } catch { /* stays disconnected */ }
+  } else if (k === 'walletconnect' && hasWalletConnect()) {
+    try {
+      const wc = await wcInit()
+      if (wc.session && wc.accounts?.length) { provider = wc; account = wc.accounts[0] as Address; wire(wc); emit() }
+    } catch { /* stays disconnected */ }
+  }
+}
+
+export async function disconnect() {
+  const p = provider
+  account = null; provider = null
+  try { localStorage.removeItem(KIND_KEY) } catch { /* fine */ }
+  emit()
+  if (p && p === wcProvider) { try { await wcProvider!.disconnect() } catch { /* session already gone */ } }
+}
 
 /** Simulate → sign → wait for the receipt. Simulation first means a revert
  *  surfaces as a readable reason before the wallet ever pops. */
@@ -68,7 +182,7 @@ export async function sendTx(req: {
   address: Address; abi: Abi; functionName: string
   args?: readonly unknown[]; value?: bigint
 }): Promise<`0x${string}`> {
-  const p = window.ethereum
+  const p = provider
   if (!p || !account) throw new Error('Connect your wallet first.')
   await ensureChain(p)
   /* eslint-disable @typescript-eslint/no-explicit-any */

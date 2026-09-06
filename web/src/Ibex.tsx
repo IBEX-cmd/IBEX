@@ -10,7 +10,7 @@ import {
   type VaultPool, type VaultPosition,
 } from './vaultdata'
 import { planZap, snapWidth } from './zap'
-import { connect, disconnect, errText, sendTx, useAccount } from './wallet'
+import { connect, disconnect, errText, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
 import { ago, Brand } from './ui'
@@ -1150,7 +1150,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     finally { setBusy('') }
   }
 
-  const doConnect = () => run('connecting', () => connect())
+  const doConnect = (kind: WalletKind) => run('connecting', () => connect(kind))
+  // a session the wallet still holds comes back without a prompt (injected: eth_accounts; WalletConnect: its stored relay session)
+  useEffect(() => { restore() }, [])
 
   /** The per-pool balances view the forms were written against. */
   const balFor = useCallback((vp: VaultPool): Balances | null => walletBal && ({
@@ -1182,7 +1184,19 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
           onChange={(e) => setAddr(e.target.value.trim())} spellCheck={false} />
         {account
           ? <button className="wallet on" title="click to disconnect" onClick={() => disconnect()}>{short(account)}</button>
-          : <button className="wallet" disabled={!!busy} onClick={doConnect}>Connect</button>}
+          : (
+            <span className="walletbtns">
+              {/* a browser wallet when the page has one; WalletConnect (QR on
+                  desktop, a deep link on a phone) always, as the way in from a
+                  plain mobile browser (2026-09-06) */}
+              {hasWallet() && <button className="wallet" disabled={!!busy} onClick={() => doConnect('injected')}>Connect</button>}
+              {hasWalletConnect() && (
+                <button className={hasWallet() ? 'wallet alt' : 'wallet'} disabled={!!busy}
+                  title="Rabby Mobile, MetaMask Mobile and other WalletConnect wallets"
+                  onClick={() => doConnect('walletconnect')}>{hasWallet() ? 'WalletConnect' : 'Connect wallet'}</button>
+              )}
+            </span>
+          )}
       </nav>
 
       {busy && <div className="busy">{busy}…</div>}

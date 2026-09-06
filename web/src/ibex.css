@@ -139,6 +139,9 @@
   border-color: var(--ib-line, #1e2b25); font-family: ui-monospace, monospace; font-size: 13px;
 }
 .wallet:disabled { opacity: 0.55; cursor: default; }
+.walletbtns { display: flex; gap: 6px; }
+/* the second way in, beside the browser wallet: quieter */
+.wallet.alt { background: transparent; color: var(--ib-green, #3ddc84); border-color: var(--ib-line, #1e2b25); font-weight: 500; }
 
 .busy {
   margin: 10px 0; padding: 9px 13px; border-radius: 8px; font-size: 14px;
