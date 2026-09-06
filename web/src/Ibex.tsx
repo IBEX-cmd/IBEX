@@ -3,8 +3,8 @@ import { formatUnits, parseUnits, toEventSelector, zeroAddress } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchRealPnlInputs, fetchTank, fetchUpPrice,
-  fetchVaultPositions, fetchZapPoolState, fmtApr, GAS_BANK, GAS_BANK_WRITE_ABI, incomeApr,
-  positionAmounts, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
+  fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK, GAS_BANK_WRITE_ABI, incomeApr,
+  netPctDay, positionAmounts, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
   ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
@@ -153,13 +153,16 @@ function ProfileCards({ recs, sel, onSel }: {
             {/* The APR is gross income (fees + emissions) the recorder measured
                 for this band, annualised — before impermanent loss and gas, and
                 today's rate rather than a forecast (docs: Bands and width).
-                est_net_pct_day, which folds in a short-window IL estimate, is
-                still not shown: the sample is too short for that term. */}
+                est_net_pct_day (fees + emissions − IL, rebalances included via
+                the path the position took; the park policy never swaps, so no
+                swap-cost term) follows since 2026-09-06 as a daily rate, never
+                annualised: a few days of IL do not extrapolate. */}
             <span className="dim pmeta">
               {(pr.width_bps / 100).toFixed(1)}% wide · {d ? d.label : `${pr.delay_s}s`} delay ·{' '}
               {pr.rebal_per_day.toFixed(1)} rebal/day · {pr.in_range_pct.toFixed(0)}% in range
               {pr.gas_usd_day != null && <> · ≈${pr.gas_usd_day < 0.01 ? '0' : pr.gas_usd_day.toFixed(pr.gas_usd_day >= 10 ? 0 : 2)}/day gas</>}
               {incomeApr(pr) != null && <> · ≈{fmtApr(incomeApr(pr)!)} APR income</>}
+              {netPctDay(pr) != null && <> · {fmtNetDay(netPctDay(pr)!)}/day net of IL</>}
             </span>
           </button>
         )
@@ -1190,6 +1193,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         {apr != null && (
                           <span className="dim" title="Fees + UP emissions the recorder measured for the balanced band, annualised. Before impermanent loss and gas; today's rate, not a forecast.">
                             {' '}· ≈{fmtApr(apr)} APR income
+                          </span>
+                        )}
+                        {bal && netPctDay(bal) != null && (
+                          <span className="dim" title="What the balanced band netted per day over the recorded window: fees + emissions, minus impermanent loss with its rebalances included, against holding (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas is not in it — it is the separate dollars-per-day figure. A short-window daily rate, not a forecast.">
+                            {' '}· {fmtNetDay(netPctDay(bal)!)}/day net of IL
                           </span>
                         )}
                         {g != null && (

@@ -358,6 +358,20 @@ export default function Docs({ onHome, scrollTo = null }: {
           the band file, and read the capacity beside it before the rate.
         </p>
         <p>
+          <strong>The net figure is the one the order is built on.</strong> Each
+          card also shows what the balanced band netted per day over the
+          recorded window: fees and emissions, minus impermanent loss with the
+          band&apos;s own rebalances included, measured against simply holding
+          the two tokens. There is no swap cost to deduct: the vault never
+          swaps on a rebalance, it re-mints the band single-sided against the
+          price. It is a daily rate on purpose. A few days of impermanent
+          loss say nothing about a year, so it is never annualised, and a
+          negative number means the band finished behind holding over that
+          window, which happens. Keeper gas is not in it: that is a fixed cost
+          per rebalance, the same whatever your size, and sits on the
+          pool&apos;s dashboard as dollars per day.
+        </p>
+        <p>
           If you would rather set width yourself, expert mode exposes the raw
           inputs and gets out of the way.
         </p>

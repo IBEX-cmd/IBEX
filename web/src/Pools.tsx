@@ -3,15 +3,15 @@ import './ibex.css'
 import upMark from './assets/up-mark.svg'
 import uniMark from './assets/uniswap-mark.png'
 import { ago, Brand } from './ui'
-import { VAULT_POOLS, fetchBandRecs, fmtApr, incomeApr, type BandRecs, type VaultPool, type Venue } from './vaultdata'
+import { VAULT_POOLS, fetchBandRecs, fmtApr, fmtNetDay, incomeApr, netPctDay, type BandRecs, type VaultPool, type Venue } from './vaultdata'
 
 /** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
  *  landing → pools → per-pool dashboard). The content decision is settled:
  *  capacity is the headline ("a pool is good up to a size"), band shape and
  *  in-range time support it. Since 2026-09-05 a gross-income APR (fees +
- *  emissions, before IL and gas) sits beside them as a secondary figure; the
- *  net-of-IL estimate is still not shown. A thin book is said plainly rather
- *  than styled away. */
+ *  emissions, before IL and gas) sits beside them as a secondary figure, and
+ *  since 2026-09-06 the net-of-IL daily rate the order is built on sits in the
+ *  stats row. A thin book is said plainly rather than styled away. */
 const VENUES: { id: Venue; label: string; mark: string }[] = [
   { id: 'up', label: 'up.', mark: upMark },
   { id: 'uni', label: 'Uniswap V3', mark: uniMark },
@@ -28,7 +28,7 @@ const THIN_USD = 1000
  *  recommendation (user decision 2026-09-05): picks first, best net income
  *  after impermanent loss on top (keeper gas is NOT in that figure — it is the
  *  separate gas/day line), the first three labelled; thin and unmeasured pools
- *  sink to the bottom. The net figure itself stays unshown. */
+ *  sink to the bottom. The net figure shows in the card's stats row. */
 const PICK_MIN_NET_PCT_DAY = 0.5
 const PICK_MIN_CAPACITY_USD = 2_000
 const PICK_MIN_IN_RANGE = 80
@@ -54,13 +54,16 @@ export default function Pools({ onOpen, onHome }: {
     const pr = recs?.pools[vp.pool]?.profiles
     return pr?.balanced ?? pr?.conservative ?? pr?.aggressive
   }
+  // the same guarded net the card shows (netPctDay): a degenerate reading can
+  // neither be a pick nor outrank a real one
+  const netOf = (vp: VaultPool) => { const b = balOf(vp); return b ? (netPctDay(b) ?? -Infinity) : -Infinity }
   const isPick = (vp: VaultPool) => {
     const b = balOf(vp)
     return !!b && (b.capacity_usd ?? 0) >= PICK_MIN_CAPACITY_USD
-      && b.in_range_pct >= PICK_MIN_IN_RANGE && b.est_net_pct_day >= PICK_MIN_NET_PCT_DAY
+      && b.in_range_pct >= PICK_MIN_IN_RANGE && netOf(vp) >= PICK_MIN_NET_PCT_DAY
   }
   const lane = VAULT_POOLS.filter((p) => p.venue === venue)
-  const byNet = (a: VaultPool, b: VaultPool) => (balOf(b)?.est_net_pct_day ?? -Infinity) - (balOf(a)?.est_net_pct_day ?? -Infinity)
+  const byNet = (a: VaultPool, b: VaultPool) => netOf(b) - netOf(a)
   const thinOf = (vp: VaultPool) => { const c = balOf(vp)?.capacity_usd; return c != null && c < THIN_USD }
   // four tiers, each by net: picks, other measured pools, thin books, then the
   // unmeasured in listing order — so "thin and unmeasured at the bottom" is true
@@ -113,9 +116,10 @@ export default function Pools({ onOpen, onHome }: {
             <p className="dim">
               The order is the recommendation: pools that clear the same
               thresholds the scout applies come first, best net income after
-              impermanent loss on top; thin and unmeasured pools sit at the
-              bottom. Band shapes come from recorded pool behaviour; what
-              keeping costs your tank per day is on each pool&apos;s dashboard.
+              impermanent loss on top; that net figure, per day, is on each
+              card; thin and unmeasured pools sit at the bottom. Band shapes
+              come from recorded pool behaviour; what keeping costs your tank
+              per day is on each pool&apos;s dashboard.
             </p>
           </div>
           {recs && (
@@ -182,6 +186,17 @@ export default function Pools({ onOpen, onHome }: {
               <div className="pcstats">
                 <span><em>{loading ? '…' : bal ? `${Math.round(bal.in_range_pct)}%` : '—'}</em> in range</span>
                 <span><em>{loading ? '…' : bal ? `${(bal.width_bps / 100).toFixed(bal.width_bps >= 1000 ? 0 : 1)}%` : '—'}</em> band</span>
+                {/* the figure the order is built on, shown since 2026-09-06: net of
+                    impermanent loss, per day, keeper gas apart. No swap-cost term:
+                    the band file simulates the vault's park policy (single-sided
+                    re-mint, never a swap), so rebalances reach the number only
+                    through the path the position took. */}
+                {bal && netPctDay(bal) != null && (
+                  <span className={fmtNetDay(netPctDay(bal)!).startsWith('-') ? 'neg' : ''}
+                    title={`What a $${recs?.size_usd ?? 1000} position at the ${balName} band netted per day over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days: fees + emissions, minus impermanent loss with its rebalances included, against holding the same tokens (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas is not in it (see the pool's dashboard). A daily rate over a short window — the ranking figure, not a forecast.`}>
+                    <em>{fmtNetDay(netPctDay(bal)!)}</em>/day net of IL
+                  </span>
+                )}
               </div>
               <div className="pcfoot dim">
                 {loading ? 'loading recorded behaviour…'

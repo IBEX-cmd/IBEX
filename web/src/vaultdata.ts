@@ -819,6 +819,25 @@ export function incomeApr(pr: BandProfile): number | null {
   return (pr.fees_pct_day + pr.emis_pct_day) * 365
 }
 export const fmtApr = (v: number) => `${Math.round(v).toLocaleString()}%`
+/** Net income per day at a band after impermanent loss (est_net_pct_day:
+ *  emissions + fees + (final − hold) over the window, size_usd basis). The
+ *  band file simulates the vault's park policy — a rebalance re-mints
+ *  single-sided, never swaps — so there is no swap-cost term; rebalances reach
+ *  the number through the path the position took. Keeper gas is NOT in it (the
+ *  separate gas/day line). Shown as a daily rate, not annualised: a few days
+ *  of IL do not extrapolate. Null for a degenerate reading — a band that IS
+ *  the book (uni TSLA/USDG f500, 2026-09-06: -3.8e29) says nothing real; the
+ *  typeof check is defence for an unvalidated JSON cast. */
+export const NET_SANE_PCT_DAY = 100
+export function netPctDay(pr: BandProfile): number | null {
+  const v = pr.est_net_pct_day
+  return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= NET_SANE_PCT_DAY ? v : null
+}
+export const fmtNetDay = (v: number) => {
+  const s = Math.abs(v) >= 9.95 ? v.toFixed(0) : v.toFixed(1)   // decide on the rounded value: 9.96 → "+10%"
+  const n = Number(s)
+  return `${n > 0 ? '+' : ''}${n === 0 ? s.replace('-', '') : s}%`   // -0.04 → "0.0%", not "-0.0%"
+}
 /** Per-pool gas facts behind gas_usd_day: metered gas per rebalance and per
  *  tracking call (what the tank is actually charged), and the price basis. */
 export interface PoolGas { rebalance_gas: number; track_gas: number; gwei: number; eth_usd: number; measured: boolean }
