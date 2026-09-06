@@ -493,6 +493,16 @@ export function positionAmounts(liquidity: bigint, tick: number, lower: number, 
 export const tickToPrice = (tick: number, dec0: number, dec1: number) =>
   Math.pow(1.0001, tick) * Math.pow(10, dec0 - dec1)
 
+/** Decimal places that keep a price of this size readable: two above 1000,
+ *  four above 1, and for a sub-1 price (WETH per CASHCAT ≈ 0.0000088) three
+ *  significant digits — two decimals rendered such a header as "0". */
+export const pricePrecision = (p: number): number => {
+  if (!(p > 0)) return 2
+  if (p >= 1000) return 2
+  if (p >= 1) return 4
+  return Math.min(10, Math.ceil(-Math.log10(p)) + 3)
+}
+
 // ── write-side ABIs ──────────────────────────────────────────────────────────
 
 export const VAULT_WRITE_ABI = [

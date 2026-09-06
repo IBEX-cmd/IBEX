@@ -9,7 +9,7 @@ import {
   type IChartApi, type IPriceLine, type IPrimitivePaneRenderer, type IPrimitivePaneView,
   type ISeriesApi, type ISeriesPrimitive, type SeriesAttachedParameter, type Time,
 } from 'lightweight-charts'
-import { tickToPrice, type VaultPool, type VaultPosition } from './vaultdata'
+import { pricePrecision, tickToPrice, type VaultPool, type VaultPosition } from './vaultdata'
 
 type Tf = '5m' | '1h' | '1d'
 /** GeckoTerminal path + how many candles: a day of 5m, two weeks of 1h, half a year of 1d */
@@ -102,14 +102,6 @@ class BandPrimitive implements ISeriesPrimitive<Time> {
       }),
     }
   }
-}
-
-/** Decimal places that keep a price of this size readable on the axis. */
-function precisionFor(p: number): number {
-  if (!(p > 0)) return 2
-  if (p >= 1000) return 2
-  if (p >= 1) return 4
-  return Math.min(10, Math.ceil(-Math.log10(p)) + 3)
 }
 
 export default function BandChart({ vp, positions, tick }: {
@@ -218,7 +210,8 @@ export default function BandChart({ vp, positions, tick }: {
         const cs = candles.current, vs = volume.current
         if (!cs || !vs || ctl.signal.aborted) return
         if (!rows.length) { setNote('GeckoTerminal has no candles for this pool yet'); return }
-        cs.applyOptions({ priceFormat: { type: 'price', precision: precisionFor(rows[rows.length - 1].close), minMove: 10 ** -precisionFor(rows[rows.length - 1].close) } })
+        const prec = pricePrecision(rows[rows.length - 1].close)
+        cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 10 ** -prec } })
         cs.setData(rows.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })))
         vs.setData(rows.map((r) => ({ time: r.time, value: r.volume, color: r.close >= r.open ? 'rgba(61,220,132,0.35)' : 'rgba(217,95,95,0.35)' })))
         if (first) { fitRef.current(); first = false }
