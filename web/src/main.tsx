@@ -6,6 +6,7 @@ import Ops from './App'
 import Docs from './Docs'
 import Pools from './Pools'
 import Suggest from './Suggest'
+import { captureRef } from './referral'
 import './index.css'
 
 /** Hash routing, no dependency: #/ landing · #/pools board · #/app dashboard
@@ -15,6 +16,7 @@ import './index.css'
 function Router() {
   const [hash, setHash] = useState(location.hash || '#/')
   useEffect(() => {
+    captureRef()   // `?ref=0x…` on any landing URL is remembered for the first deposit
     const on = () => setHash(location.hash || '#/')
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)

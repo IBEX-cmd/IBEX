@@ -38,6 +38,10 @@ export const VAULT_ABI = [
       { name: 'tickSpacing', type: 'int24' }, { name: 'active', type: 'bool' },
       { name: 'positionAdapter', type: 'address' }, { name: 'rewardAdapter', type: 'address' }] },
   { name: 'performanceFeeBps', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  // referrals (2026-09-06): who referred a wallet, and the share the vault pays a referrer
+  { name: 'referrer', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'address' }] },
+  { name: 'referralFeeBps', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'stakingManager', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
   { name: 'twapInterval', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint32' }] },
   { name: 'paused', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] },
 ] as const
