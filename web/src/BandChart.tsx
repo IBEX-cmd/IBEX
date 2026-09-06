@@ -1,0 +1,290 @@
+// Price chart with the user's band drawn on it (2026-09-06).
+// Candles come from GeckoTerminal's public OHLCV endpoint (keyless, CORS-open,
+// covers Robinhood Chain); the band edges and the live price come from the
+// chain through the same numbers the range bar uses, so the two never
+// disagree. One instance is mounted at a time — the pool the user opened.
+import { useEffect, useRef, useState } from 'react'
+import {
+  CandlestickSeries, ColorType, createChart, HistogramSeries, LineStyle,
+  type IChartApi, type IPriceLine, type IPrimitivePaneRenderer, type IPrimitivePaneView,
+  type ISeriesApi, type ISeriesPrimitive, type SeriesAttachedParameter, type Time,
+} from 'lightweight-charts'
+import { tickToPrice, type VaultPool, type VaultPosition } from './vaultdata'
+
+type Tf = '5m' | '1h' | '1d'
+/** GeckoTerminal path + how many candles: a day of 5m, two weeks of 1h, half a year of 1d */
+const TF: Record<Tf, { path: string; limit: number }> = {
+  '5m': { path: 'minute?aggregate=5', limit: 288 },
+  '1h': { path: 'hour?aggregate=1', limit: 336 },
+  '1d': { path: 'day?aggregate=1', limit: 180 },
+}
+const GECKO = 'https://api.geckoterminal.com/api/v2/networks/robinhood/pools'
+const REFRESH_MS = 60_000
+
+const GREEN = '#3ddc84', GREEN_DIM = '#1f7a4c', WARN = '#e0b341', RED = '#d95f5f'
+const DIM = '#8b9a92', LINE = '#1e2b25'
+
+interface Candle { time: Time; open: number; high: number; low: number; close: number; volume: number }
+
+/** GeckoTerminal quotes its `base` token in the `quote` token. The app quotes
+ *  token1 per token0 everywhere, so a pool whose base is our token1 is
+ *  inverted candle by candle (high and low swap). */
+async function fetchCandles(vp: VaultPool, tf: Tf, signal: AbortSignal): Promise<Candle[]> {
+  const { path, limit } = TF[tf]
+  const sep = path.includes('?') ? '&' : '?'
+  const r = await fetch(`${GECKO}/${vp.pool}/ohlcv/${path}${sep}currency=token&limit=${limit}`, { signal })
+  if (!r.ok) throw new Error(`GeckoTerminal ${r.status}`)
+  const j = await r.json() as {
+    data?: { attributes?: { ohlcv_list?: number[][] } }
+    meta?: { base?: { address?: string } }
+  }
+  const base = (j.meta?.base?.address ?? '').toLowerCase()
+  let invert: boolean
+  if (base === vp.token0.addr.toLowerCase()) invert = false
+  else if (base === vp.token1.addr.toLowerCase()) invert = true
+  else throw new Error('GeckoTerminal pair does not match this pool')
+  const rows = j.data?.attributes?.ohlcv_list ?? []
+  const out: Candle[] = []
+  const seen = new Set<number>()
+  // the library draws timestamps as UTC and has no timezone setting; shifting
+  // them by the viewer's offset is its documented way to a local-time axis
+  const shift = -new Date().getTimezoneOffset() * 60
+  for (const [t, o, h, l, c, v] of rows) {
+    if (!(t > 0) || !(o > 0) || !(h > 0) || !(l > 0) || !(c > 0) || seen.has(t)) continue
+    seen.add(t)
+    const time = (t + shift) as Time
+    out.push(invert
+      ? { time, open: 1 / o, high: 1 / l, low: 1 / h, close: 1 / c, volume: v ?? 0 }
+      : { time, open: o, high: h, low: l, close: c, volume: v ?? 0 })
+  }
+  return out.sort((a, b) => (a.time as number) - (b.time as number))   // API is newest-first
+}
+
+/** Fills each band's price range across the whole pane, under the candles, and
+ *  folds the bands into the autoscale so a band the price has left is still on
+ *  screen — the point of the chart is where the price sits relative to it. */
+class BandPrimitive implements ISeriesPrimitive<Time> {
+  private bands: { lo: number; hi: number; fill: string }[] = []
+  private series: ISeriesApi<'Candlestick'> | null = null
+  private requestUpdate: (() => void) | null = null
+  private readonly view: IPrimitivePaneView = { zOrder: () => 'bottom', renderer: () => this.renderer() }
+
+  attached(p: SeriesAttachedParameter<Time>) {
+    this.series = p.series as ISeriesApi<'Candlestick'>
+    this.requestUpdate = p.requestUpdate
+  }
+  detached() { this.series = null; this.requestUpdate = null }
+  paneViews() { return [this.view] }
+  autoscaleInfo() {
+    if (!this.bands.length) return null
+    const lo = Math.min(...this.bands.map((b) => b.lo)), hi = Math.max(...this.bands.map((b) => b.hi))
+    return { priceRange: { minValue: lo, maxValue: hi } }
+  }
+  set(bands: { lo: number; hi: number; fill: string }[]) { this.bands = bands; this.requestUpdate?.() }
+
+  private renderer(): IPrimitivePaneRenderer | null {
+    const s = this.series
+    if (!s || !this.bands.length) return null
+    const rects: { top: number; bottom: number; fill: string }[] = []
+    for (const b of this.bands) {
+      const y1 = s.priceToCoordinate(b.hi), y2 = s.priceToCoordinate(b.lo)
+      if (y1 == null || y2 == null) continue
+      rects.push({ top: Math.min(y1, y2), bottom: Math.max(y1, y2), fill: b.fill })
+    }
+    if (!rects.length) return null
+    return {
+      draw: (target) => target.useBitmapCoordinateSpace(({ context, bitmapSize, verticalPixelRatio }) => {
+        for (const r of rects) {
+          const top = Math.round(r.top * verticalPixelRatio), bottom = Math.round(r.bottom * verticalPixelRatio)
+          context.fillStyle = r.fill
+          context.fillRect(0, top, bitmapSize.width, Math.max(1, bottom - top))
+        }
+      }),
+    }
+  }
+}
+
+/** Decimal places that keep a price of this size readable on the axis. */
+function precisionFor(p: number): number {
+  if (!(p > 0)) return 2
+  if (p >= 1000) return 2
+  if (p >= 1) return 4
+  return Math.min(10, Math.ceil(-Math.log10(p)) + 3)
+}
+
+export default function BandChart({ vp, positions, tick }: {
+  vp: VaultPool
+  positions: VaultPosition[]
+  /** live pool tick, null while the pool state is still loading */
+  tick: number | null
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const chart = useRef<IChartApi | null>(null)
+  const candles = useRef<ISeriesApi<'Candlestick'> | null>(null)
+  const volume = useRef<ISeriesApi<'Histogram'> | null>(null)
+  const bands = useRef<BandPrimitive | null>(null)
+  const lines = useRef<IPriceLine[]>([])
+  const fitRef = useRef<() => void>(() => {})
+  const [tf, setTf] = useState<Tf>('1h')
+  const [note, setNote] = useState<string>('loading candles…')
+  const [lastClose, setLastClose] = useState<number | null>(null)
+  // full screen: on a phone the chart is cramped in portrait; this takes the
+  // whole screen and, where the browser lets a page ask (Android), turns it
+  // sideways. iOS has no element fullscreen, so the button stays hidden there
+  // and the user rotates the phone instead.
+  const wrap = useRef<HTMLDivElement>(null)
+  const [full, setFull] = useState(false)
+  const canFull = typeof document !== 'undefined' && typeof document.documentElement.requestFullscreen === 'function'
+  useEffect(() => {
+    const on = () => {
+      const isFull = document.fullscreenElement === wrap.current
+      setFull(isFull)
+      if (!isFull) { try { (screen.orientation as { unlock?: () => void }).unlock?.() } catch { /* fine */ } }
+    }
+    document.addEventListener('fullscreenchange', on)
+    return () => document.removeEventListener('fullscreenchange', on)
+  }, [])
+  const toggleFull = async () => {
+    const el = wrap.current
+    if (!el) return
+    if (document.fullscreenElement) { try { await document.exitFullscreen() } catch { /* fine */ } return }
+    try { await el.requestFullscreen() } catch { return }
+    try { await (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.('landscape') } catch { /* not allowed here: the user can rotate */ }
+  }
+
+  const dec0 = vp.token0.decimals, dec1 = vp.token1.decimals
+  const price = tick == null ? null : tickToPrice(tick, dec0, dec1)
+
+  // chart lifecycle: one per mounted pool
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const c = createChart(el, {
+      autoSize: true,
+      layout: {
+        background: { type: ColorType.Solid, color: 'transparent' },
+        textColor: DIM, fontSize: 11,
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+      },
+      grid: { vertLines: { color: LINE }, horzLines: { color: LINE } },
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.22 } },
+      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
+      crosshair: { horzLine: { labelBackgroundColor: GREEN_DIM }, vertLine: { labelBackgroundColor: GREEN_DIM } },
+      handleScale: { axisPressedMouseMove: true },
+    })
+    const cs = c.addSeries(CandlestickSeries, {
+      upColor: GREEN, downColor: RED, borderVisible: false, wickUpColor: GREEN, wickDownColor: RED,
+      // the live pool price is its own line below; the series' last-close line would double it
+      lastValueVisible: false, priceLineVisible: false,
+    })
+    const vs = c.addSeries(HistogramSeries, {
+      priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false,
+    })
+    c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 }, visible: false })
+    const bp = new BandPrimitive()
+    cs.attachPrimitive(bp)
+    chart.current = c; candles.current = cs; volume.current = vs; bands.current = bp
+    // On a resize (phone rotated, full screen, a tab that was in the
+    // background while it loaded — browsers hold ResizeObserver back there, so
+    // the chart is still tiny when the candles arrive) the library keeps the
+    // bar spacing, and the candles bunch up at the right of the wider pane.
+    // Refit whenever the width the candles were last fitted to has changed.
+    // The library's own observer applies the new size in the same tick, so
+    // the check runs a frame later.
+    let fitW = -1
+    const fit = () => { c.timeScale().fitContent(); fitW = c.timeScale().width() }
+    fitRef.current = fit
+    const ro = new ResizeObserver(() => requestAnimationFrame(() => {
+      if (chart.current !== c) return
+      const tw = c.timeScale().width()
+      if (tw > 0 && tw !== fitW) fit()
+    }))
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      lines.current = []
+      chart.current = null; candles.current = null; volume.current = null; bands.current = null
+      c.remove()
+    }
+  }, [vp.pool])
+
+  // candles: fetch on mount / timeframe change, then every minute while open
+  useEffect(() => {
+    const ctl = new AbortController()
+    let first = true
+    const load = async () => {
+      try {
+        const rows = await fetchCandles(vp, tf, ctl.signal)
+        const cs = candles.current, vs = volume.current
+        if (!cs || !vs || ctl.signal.aborted) return
+        if (!rows.length) { setNote('GeckoTerminal has no candles for this pool yet'); return }
+        cs.applyOptions({ priceFormat: { type: 'price', precision: precisionFor(rows[rows.length - 1].close), minMove: 10 ** -precisionFor(rows[rows.length - 1].close) } })
+        cs.setData(rows.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })))
+        vs.setData(rows.map((r) => ({ time: r.time, value: r.volume, color: r.close >= r.open ? 'rgba(61,220,132,0.35)' : 'rgba(217,95,95,0.35)' })))
+        if (first) { fitRef.current(); first = false }
+        setLastClose(rows[rows.length - 1].close)
+        setNote('')
+      } catch (e) {
+        if (ctl.signal.aborted) return
+        // a failed refresh leaves the earlier candles drawn; say so rather than "unavailable"
+        setNote(`${first ? 'candles unavailable' : 'candles not refreshed'} — ${String((e as Error)?.message ?? e).slice(0, 80)}`)
+      }
+    }
+    void load()
+    const id = setInterval(() => { void load() }, REFRESH_MS)
+    return () => { ctl.abort(); clearInterval(id) }
+  }, [vp, tf])
+
+  // band(s) + live price: redrawn whenever the positions or the pool tick move
+  useEffect(() => {
+    const cs = candles.current, bp = bands.current
+    if (!cs || !bp) return
+    for (const l of lines.current) cs.removePriceLine(l)
+    lines.current = []
+    const many = positions.length > 1
+    bp.set(positions.map((p) => {
+      const inRange = tick != null && tick >= p.tickLower && tick < p.tickUpper
+      return {
+        lo: tickToPrice(p.tickLower, dec0, dec1), hi: tickToPrice(p.tickUpper, dec0, dec1),
+        fill: inRange ? 'rgba(61,220,132,0.13)' : 'rgba(224,179,65,0.11)',
+      }
+    }))
+    for (const p of positions) {
+      const inRange = tick != null && tick >= p.tickLower && tick < p.tickUpper
+      const color = inRange ? GREEN_DIM : WARN
+      const tag = many ? `#${p.tokenId} ` : ''
+      lines.current.push(
+        cs.createPriceLine({ price: tickToPrice(p.tickUpper, dec0, dec1), color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: `${tag}max` }),
+        cs.createPriceLine({ price: tickToPrice(p.tickLower, dec0, dec1), color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: `${tag}min` }),
+      )
+    }
+    if (price != null) {
+      const inAny = positions.some((p) => tick! >= p.tickLower && tick! < p.tickUpper)
+      lines.current.push(cs.createPriceLine({
+        price, color: inAny || positions.length === 0 ? GREEN : WARN, lineWidth: 1, lineStyle: LineStyle.Dotted,
+        axisLabelVisible: true, title: 'now',
+      }))
+    }
+  }, [positions, tick, price, dec0, dec1, vp.pool, lastClose])   // lastClose: re-run once candles exist, so the lines land on a scaled chart
+
+  return (
+    <div className="chartwrap" ref={wrap}>
+      <div className="bandchart" ref={box} />
+      <div className="chartbar">
+        <span className="charttf">
+          {(['5m', '1h', '1d'] as Tf[]).map((t) => (
+            <button key={t} className={t === tf ? 'on' : ''} onClick={() => setTf(t)}>{t}</button>
+          ))}
+          {canFull && (
+            <button className="fullbtn" onClick={() => { void toggleFull() }} title={full ? 'back to the page' : 'fill the screen — sideways on a phone'}>
+              {full ? 'exit full screen' : 'full screen'}
+            </button>
+          )}
+        </span>
+        <span className="dim">
+          {note || <>{vp.token1.symbol} per {vp.token0.symbol} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · band and price from the chain</>}
+        </span>
+      </div>
+    </div>
+  )
+}

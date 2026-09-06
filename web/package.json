@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@walletconnect/ethereum-provider": "^2.24.0",
+    "lightweight-charts": "^5.2.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "viem": "^2.55.18"

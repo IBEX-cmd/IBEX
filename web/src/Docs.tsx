@@ -645,6 +645,15 @@ export default function Docs({ onHome, scrollTo = null }: {
           from — the position is not broken, it is waiting or due a rebalance.
         </p>
         <p>
+          The pool&apos;s <span className="chip-ish">chart</span> button shows the
+          same thing over time: price candles with your band shaded across them
+          and the live pool price on top, so you can see where the price sits
+          inside the band and how it got there. The candles come from
+          GeckoTerminal; the band edges and the price come from the chain, the
+          same numbers the bar uses. One chart is open at a time — the pool you
+          are looking at.
+        </p>
+        <p>
           Below that is what the position currently holds. Watching those two
           numbers change is the clearest picture of what liquidity provision
           actually does: as price falls you will hold more of the falling token
