@@ -154,6 +154,35 @@ transaction could wedge the keeper. All four were corrected, and the batch was r
 and retested, before deployment. That is the reason the fixes are reviewed and not
 just written.
 
+## Follow-up, 2026-09-07 evening: the contract fixes, written and tested
+
+The two medium contract findings and two of the lows now have code, reviewed by a seventh
+independent pass and covered by tests. None of it is live yet; this section says exactly what
+is, so the page stays true while the deployments wait for their timelocks.
+
+- **Admin satellite v5** (`contracts/src/IbexAdminSatellite.sol`): the NFT-approval revoke has
+  no instant path any more and queues like the grants it undoes, so no single instant call can
+  block withdrawals; a listing with the token pair swapped is refused at execute; and the
+  operator's stake repair reaches the vault through a passthrough. The satellite fork suite
+  runs 18 tests, three of them new, all green. Status: built and tested, waiting for the
+  v4 to v5 handover (deploy, three queued calls, one hour, execute, accept), the same sequence
+  that moved v3 to v4 on Sep 3. Until the handover lands, the live satellite is v4 and the
+  "1-hour notice" caution above still applies.
+- **Aerodrome reward adapter** (`contracts/src/adapters/AerodromeRewardAdapter.sol`): the
+  emergency unstake keeps its stake record until the vault actually holds the NFT, so a gauge
+  that refuses to release leaves a retryable state instead of a stranded one; a vault-owner
+  rescue returns an NFT that left the gauge but did not reach the vault; and the emergency
+  paths admit the vault owner directly. That last change came out of the review of the fix:
+  the existing runbook reached the emergency path by repointing the adapter's staking manager
+  to an EOA for two queued hours, and during that window every staked withdraw on the adapter
+  reverted. Seven mock-based tests cover every branch. Status: source only. The adapter is
+  immutable and repointing live positions to a new one bricks their exits, so the fix ships
+  with the next adapter deployment on new listings; the runbook now names the exit-blocking
+  window and keeps it as short as the queue allows.
+- **Documented, not coded:** ten of the older phantom fee-helper entries carry their token pair
+  in name order rather than address order. Harmless (they hold only token allowances), but a
+  re-listing of one must sort the arguments under v5. The listing runbook says so.
+
 ## Method note
 
 Each reviewer worked from the source and the deployed addresses, with live reads where a

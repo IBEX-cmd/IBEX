@@ -79,6 +79,7 @@ contract AerodromeRewardAdapter is IRewardAdapter, ReentrancyGuard, IERC721Recei
     error UnstakeFailed();
     error WithdrawInProgress();
     error InvalidAddress();
+    error NotHeldHere();
 
     // ═══════════════════════════════════════════════════════════════════════════
     // EVENTS (additional to IRewardAdapter events)
@@ -86,6 +87,7 @@ contract AerodromeRewardAdapter is IRewardAdapter, ReentrancyGuard, IERC721Recei
 
     event EmergencyUnstaked(uint256 indexed tokenId, address indexed gauge);
     event EmergencyUnstakeIncomplete(uint256 indexed tokenId, address indexed gauge);
+    event Rescued(uint256 indexed tokenId);
     event ClaimFailed(uint256 indexed tokenId, address indexed gauge, bytes reason);
     event ClaimSkipped(uint256 indexed tokenId, string reason);
     event StakingManagerUpdated(address indexed oldManager, address indexed newManager);
@@ -96,6 +98,18 @@ contract AerodromeRewardAdapter is IRewardAdapter, ReentrancyGuard, IERC721Recei
 
     modifier onlyAuthorized() {
         if (msg.sender != vault && msg.sender != stakingManager) revert OnlyAuthorized();
+        _;
+    }
+
+    /// @dev The emergency paths also admit the vault owner (the admin
+    ///      satellite's queue). Review 2026-09-07: nothing in the deployed
+    ///      graph calls them, so reaching them meant repointing stakingManager
+    ///      to an EOA for two queued hours — during which every staked
+    ///      withdraw on this adapter reverted (unstake refused, collect on a
+    ///      gauge-owned NFT). One queued call from the owner needs no window.
+    modifier onlyAuthorizedOrOwner() {
+        if (msg.sender != vault && msg.sender != stakingManager
+            && msg.sender != IVaultOwner(vault).owner()) revert OnlyAuthorized();
         _;
     }
 
@@ -264,9 +278,19 @@ contract AerodromeRewardAdapter is IRewardAdapter, ReentrancyGuard, IERC721Recei
     }
 
     /// @notice Emergency unstake with best-effort reward claiming
-    /// @dev Use only if normal unstake fails due to gauge issues
+    /// @dev Use only if normal unstake fails due to gauge issues.
+    ///      Review 2026-09-07: the stake record is cleared only once the NFT is
+    ///      back at the vault. The previous version deleted it BEFORE calling
+    ///      the gauge, so a gauge whose withdraw reverted left the NFT in the
+    ///      gauge with this adapter believing it was out — after which unstake
+    ///      (NotStaked), a retry of this function (NotStaked) and the vault's
+    ///      collect (gauge owns the NFT) all reverted, for good. Now a failed
+    ///      withdraw leaves the record intact: the call is retryable, the
+    ///      normal path still works once the gauge recovers, and an NFT that
+    ///      left the gauge but did not reach the vault is recoverable through
+    ///      rescueToVault.
     /// @param tokenId The NFT position ID
-    function emergencyUnstake(uint256 tokenId) external onlyAuthorized nonReentrant {
+    function emergencyUnstake(uint256 tokenId) external onlyAuthorizedOrOwner nonReentrant {
         address gauge = stakedIn[tokenId];
         if (gauge == address(0)) revert NotStaked();
 
@@ -281,15 +305,13 @@ contract AerodromeRewardAdapter is IRewardAdapter, ReentrancyGuard, IERC721Recei
             // Reward claim failed - continue with emergency withdrawal
         }
 
-        // Set flags before external call
+        // isStaked() reads false for the duration of the callbacks
         _withdrawing[tokenId] = true;
-        delete stakedIn[tokenId];
 
         // M-01 fix: Wrap withdraw in try-catch so broken gauges don't permanently lock positions
         try ICLGauge(gauge).withdraw(tokenId) {
             // Withdrawal succeeded - try to transfer NFT to vault
-            address currentOwner = positionManager.ownerOf(tokenId);
-            if (currentOwner == address(this)) {
+            if (positionManager.ownerOf(tokenId) == address(this)) {
                 try positionManager.safeTransferFrom(address(this), vault, tokenId) {
                     // Success
                 } catch {
@@ -303,7 +325,25 @@ contract AerodromeRewardAdapter is IRewardAdapter, ReentrancyGuard, IERC721Recei
 
         delete _withdrawing[tokenId];
 
-        emit EmergencyUnstaked(tokenId, gauge);
+        // the record follows the NFT: cleared only when the vault holds it
+        if (positionManager.ownerOf(tokenId) == vault) {
+            delete stakedIn[tokenId];
+            emit EmergencyUnstaked(tokenId, gauge);
+        }
+    }
+
+    /// @notice Return an NFT this adapter holds to the vault and clear its
+    ///         stake record. Reachable only after an emergencyUnstake whose
+    ///         gauge withdraw succeeded but whose transfer to the vault did
+    ///         not; a normal unstake cannot reach that state.
+    /// @dev Gated on the vault owner, i.e. the admin satellite's queue.
+    function rescueToVault(uint256 tokenId) external nonReentrant {
+        if (msg.sender != IVaultOwner(vault).owner()) revert OnlyAuthorized();
+        if (positionManager.ownerOf(tokenId) != address(this)) revert NotHeldHere();
+        positionManager.safeTransferFrom(address(this), vault, tokenId);
+        if (positionManager.ownerOf(tokenId) != vault) revert UnstakeFailed();
+        delete stakedIn[tokenId];
+        emit Rescued(tokenId);
     }
 
     /// @inheritdoc IRewardAdapter
@@ -411,7 +451,7 @@ contract AerodromeRewardAdapter is IRewardAdapter, ReentrancyGuard, IERC721Recei
     /// @notice Sweep remaining reward tokens to treasury (LOW-04: cleanup after emergency unstake)
     /// @dev Only callable by authorized addresses. Sends any AERO stuck in adapter to treasury
     ///      so admin can manually distribute to affected users.
-    function sweepRewards() external onlyAuthorized returns (uint256 amount) {
+    function sweepRewards() external onlyAuthorizedOrOwner returns (uint256 amount) {
         amount = IERC20(AERO).balanceOf(address(this));
         if (amount > 0) {
             IERC20(AERO).safeTransfer(treasury, amount);

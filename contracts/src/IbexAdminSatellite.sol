@@ -29,13 +29,14 @@ interface IVaultAdmin {
     function acceptOwnership() external;
     function pause() external;
     function unpause() external;
+    function stakePosition(uint256 tokenId) external;
     function approvedPools(bytes32 poolId) external view returns (
         address pool, address token0, address token1, uint24 fee,
         int24 tickSpacing, bool active,
         IPositionAdapter positionAdapter, IRewardAdapter rewardAdapter);
 }
 
-/// @title IbexAdminSatellite v4 — validated, timelocked admin plane
+/// @title IbexAdminSatellite v5 — validated, timelocked admin plane
 /// @notice v1 was the owner EOA (every vault-side "validated by the satellite"
 ///         comment was vacuous), v2 added the validation layer, v3 adds the
 ///         teeth: the vault's OWNERSHIP moves into this contract, and the
@@ -44,13 +45,23 @@ interface IVaultAdmin {
 ///         master levers setAdminSatellite and transferOwnership — must be
 ///         queued and can execute only DELAY later, in public view of anyone
 ///         watching the Queued events. Kill switches (removePool, pause,
-///         revokes) and the vault-bounded setters stay instant. Without the
+///         the token-approval revoke) and the vault-bounded setters stay instant. Without the
 ///         ownership migration a timelock is decorative: vault.setAdminSatellite
 ///         is onlyOwner, so a bare owner EOA could simply repoint the satellite.
 ///         v4 closes the last instant grant: AUTHORISING a keeper — the only
 ///         address class that can move user positions — is queued like the
 ///         other grants, while REVOKING one stays instant (the emergency path
 ///         must never wait). Rotating a keeper is therefore an hour of notice.
+///         v5 (review 2026-09-07) closes the one instant call that could BLOCK
+///         exits: revoking an adapter's NFT operator approval makes every
+///         withdraw on that adapter's pools revert, so a hostile key could have
+///         locked users in for the hour a queued malicious listing takes to
+///         mature. The revoke is queued now; pause() and removePool() remain
+///         the instant kill switches, and both leave withdrawals working. v5
+///         also refuses a swapped token pair at listing (the factory lookup is
+///         symmetric, the vault's mint is not: the entry would be dead on the
+///         first deposit) and adds the stake-repair passthrough the vault
+///         already admits from its adminSatellite.
 /// @dev Since 2026-09-02 the ProxyAdmin is owned by this contract too, so
 ///      implementation upgrades queue here (QueueVaultUpgrade.s.sol); there is
 ///      no instant path to the vault's code. Recovery if this contract ever
@@ -86,6 +97,7 @@ contract IbexAdminSatellite {
     error TooEarly();
     error Expired();
     error KeeperGrantMustBeQueued();
+    error TokenOrder();
 
     event Queued(bytes32 indexed id, address indexed target, bytes data, uint256 eta);
     event Cancelled(bytes32 indexed id);
@@ -107,7 +119,7 @@ contract IbexAdminSatellite {
     // ---------- the timelock ----------
 
     /// @notice Queue a privileged call for execution DELAY from now. For the
-    ///         vault, only the seven dangerous selectors are queueable — every
+    ///         vault, only the eight dangerous selectors are queueable — every
     ///         instant operation has its own function below, so the queue can
     ///         never be used to sidestep their validation, and selectors with
     ///         neither path (renounceOwnership) are unreachable by design.
@@ -168,7 +180,8 @@ contract IbexAdminSatellite {
             && sel != IVaultAdmin.setTreasury.selector
             && sel != IVaultAdmin.setStakingManager.selector
             && sel != IVaultAdmin.setAdminSatellite.selector
-            && sel != IVaultAdmin.transferOwnership.selector) revert NotQueueable();
+            && sel != IVaultAdmin.transferOwnership.selector
+            && sel != IVaultAdmin.emergencyRevokeNFTApproval.selector) revert NotQueueable();
     }
 
     function _validateVaultCall(bytes calldata data) internal view {
@@ -200,6 +213,9 @@ contract IbexAdminSatellite {
             (address keeper, bool authorized) = abi.decode(data[4:], (address, bool));
             if (keeper == address(0)) revert ZeroAddress();
             if (!authorized) revert NotQueueable();
+        } else if (sel == IVaultAdmin.emergencyRevokeNFTApproval.selector) {
+            (address nftManager, address operator) = abi.decode(data[4:], (address, address));
+            if (nftManager == address(0) || operator == address(0)) revert ZeroAddress();
         }
         // queue() already rejected every other vault selector
     }
@@ -216,6 +232,11 @@ contract IbexAdminSatellite {
     ) internal view {
         if (poolId == bytes32(0)) revert ZeroPoolId();
         if (pool == address(0) || token0 == address(0) || token1 == address(0)) revert ZeroAddress();
+        // v5: both venues sort the pair, and the vault mints with the order it
+        // stored, so a swapped pair passes the symmetric factory lookup below
+        // and then reverts on every deposit — a dead entry, not a loss, but
+        // one that costs a listing and an hour to redo
+        if (token0 >= token1) revert TokenOrder();
         if (positionAdapter.code.length == 0 || nftManager.code.length == 0) revert NotAContract();
         IPositionAdapter pa = IPositionAdapter(positionAdapter);
         if (pa.getPool(token0, token1, fee) != pool) revert AdapterPoolMismatch();
@@ -281,8 +302,17 @@ contract IbexAdminSatellite {
         vault.emergencyRevokeApproval(token, spender);
     }
 
-    function emergencyRevokeNFTApproval(address nftManager, address operator) external onlyOwner {
-        vault.emergencyRevokeNFTApproval(nftManager, operator);
+    /// @dev v5: emergencyRevokeNFTApproval has NO instant path any more — it
+    ///      is queued like the grants it undoes (see the contract notice).
+    ///      The vault re-grants an adapter's approval on any addPoolDirect
+    ///      that names it, so undoing a revoke is a (queued) listing.
+
+    /// @notice Repair a position that a deposit left unstaked (the stake sits
+    ///         in a try/catch and can be lost to an out-of-gas). The vault
+    ///         admits this from the owner or from its adminSatellite; it only
+    ///         ever adds emissions, so it is instant.
+    function stakePosition(uint256 tokenId) external onlyOwner {
+        vault.stakePosition(tokenId);
     }
 
     /// @dev The vault itself refuses to move a live position's NFT (ADM-01).
