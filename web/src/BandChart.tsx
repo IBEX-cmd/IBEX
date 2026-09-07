@@ -219,6 +219,7 @@ export default function BandChart({ vp, positions, tick }: {
   useEffect(() => {
     const ctl = new AbortController()
     let first = true
+    touched.current = false; setViewTouched(false)   // a new timeframe is a new data set: always fit it
     const load = async () => {
       try {
         const rows = await fetchCandles(vp, tf, ctl.signal)
