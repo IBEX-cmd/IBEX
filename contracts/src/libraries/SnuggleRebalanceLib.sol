@@ -683,6 +683,16 @@ library SnuggleRebalanceLib {
         remaining = amount - fee;
     }
 
+    /// @notice manualSnuggle's gate: the pool must be active (the kill
+    ///         switch covers the owner's own rebalance too) and the position
+    ///         out of range by the TWAP. Lives here so the vault, at its
+    ///         EIP-170 ceiling, spends no bytes on it.
+    function manualGate(UserPosition storage pos, PoolConfig memory pc, uint32 twapInterval) public view {
+        if (!pc.active) revert PoolInactive();
+        int24 t = pc.positionAdapter.getTWAPTick(pc.pool, twapInterval);
+        if (!(t < pos.currentTickLower || t >= pos.currentTickUpper)) revert PositionInRange();
+    }
+
     /// @notice Keeper action gate machine (EIP-170: moved verbatim from vault.executeKeeperAction).
     /// @dev Delegatecalled — `pos` is a storage pointer into the vault's `positions` mapping, so the
     ///      tracking writes land on vault storage and events emit from the vault address. The vault
@@ -699,6 +709,11 @@ library SnuggleRebalanceLib {
         uint8 actionType,
         uint32 twapInterval
     ) public returns (bool doSnuggle) {
+        // removePool is the per-pool kill switch: it stopped deposits, stake
+        // repairs and adds, but not the keeper — a hostile pool (a pool-keyed
+        // tax switched on) kept being rebalanced through, both legs taxed,
+        // on the user's gas (gate-2 review 2026-09-07). Withdraw is untouched.
+        if (!poolConfig.active) revert PoolInactive();
         int24 currentTick = poolConfig.positionAdapter.getTWAPTick(poolConfig.pool, twapInterval);
         bool isOutOfRange = currentTick < pos.currentTickLower || currentTick >= pos.currentTickUpper;
 

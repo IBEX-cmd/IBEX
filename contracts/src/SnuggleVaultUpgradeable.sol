@@ -742,17 +742,9 @@ contract SnuggleVaultUpgradeable is
     function manualSnuggle(uint256 tokenId) external nonReentrant whenNotPaused {
         UserPosition storage pos = positions[tokenId];
         if (pos.owner != msg.sender) revert NotPositionOwner();
-
-        PoolConfig memory poolConfig = approvedPools[pos.poolId];
-        // H-2: Use TWAP for manipulation resistance
-        int24 currentTick = poolConfig.positionAdapter.getTWAPTick(poolConfig.pool, twapInterval);
-
-        // Verify position is out of range
-        bool isOutOfRange = currentTick < pos.currentTickLower ||
-                            currentTick >= pos.currentTickUpper;
-        if (!isOutOfRange) revert PositionInRange();
-
-        // Execute snuggle
+        // pool active + out of range by TWAP (H-2), gated in the lib: the
+        // kill switch now covers manual rebalances too (gate-2 review)
+        SnuggleRebalanceLib.manualGate(pos, approvedPools[pos.poolId], twapInterval);
         _executeSnuggle(tokenId, true);
     }
 

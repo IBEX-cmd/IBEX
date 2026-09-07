@@ -30,13 +30,19 @@ interface IVaultAdmin {
     function pause() external;
     function unpause() external;
     function stakePosition(uint256 tokenId) external;
+    function stakingManager() external view returns (address);
     function approvedPools(bytes32 poolId) external view returns (
         address pool, address token0, address token1, uint24 fee,
         int24 tickSpacing, bool active,
         IPositionAdapter positionAdapter, IRewardAdapter rewardAdapter);
 }
 
-/// @title IbexAdminSatellite v5 — validated, timelocked admin plane
+/// Minimal view of the StakingManager: the fee helper the vault's approvals name.
+interface IStakingManagerView {
+    function feeTransferHelper() external view returns (address);
+}
+
+/// @title IbexAdminSatellite v6 — validated, timelocked admin plane
 /// @notice v1 was the owner EOA (every vault-side "validated by the satellite"
 ///         comment was vacuous), v2 added the validation layer, v3 adds the
 ///         teeth: the vault's OWNERSHIP moves into this contract, and the
@@ -62,6 +68,14 @@ interface IVaultAdmin {
 ///         symmetric, the vault's mint is not: the entry would be dead on the
 ///         first deposit) and adds the stake-repair passthrough the vault
 ///         already admits from its adminSatellite.
+///         v6 (gate-2 review 2026-09-07) closes three more: a re-listing under
+///         an existing id must name the same pool and adapters (addPoolDirect
+///         overwrites the record wholesale, and re-adding a v1 pool with
+///         adapter v2 would leave its staked positions unable to withdraw);
+///         the token-allowance revoke aimed at the FeeTransferHelper is
+///         queued (instant, it silently forfeited users' fee legs on every
+///         rebalance); and the performance fee and config setters are queued,
+///         so a fee change gets the same hour of notice as everything else.
 /// @dev Since 2026-09-02 the ProxyAdmin is owned by this contract too, so
 ///      implementation upgrades queue here (QueueVaultUpgrade.s.sol); there is
 ///      no instant path to the vault's code. Recovery if this contract ever
@@ -98,6 +112,8 @@ contract IbexAdminSatellite {
     error Expired();
     error KeeperGrantMustBeQueued();
     error TokenOrder();
+    error RelistChangesConfig();
+    error UseQueue();
 
     event Queued(bytes32 indexed id, address indexed target, bytes data, uint256 eta);
     event Cancelled(bytes32 indexed id);
@@ -119,7 +135,7 @@ contract IbexAdminSatellite {
     // ---------- the timelock ----------
 
     /// @notice Queue a privileged call for execution DELAY from now. For the
-    ///         vault, only the eight dangerous selectors are queueable — every
+    ///         vault, only the eleven dangerous selectors are queueable — every
     ///         instant operation has its own function below, so the queue can
     ///         never be used to sidestep their validation, and selectors with
     ///         neither path (renounceOwnership) are unreachable by design.
@@ -132,7 +148,17 @@ contract IbexAdminSatellite {
     ///         contracts' admin knobs are reachable only through here.
     function queue(address target, bytes calldata data) external onlyOwner returns (bytes32 id) {
         if (target == address(0)) revert ZeroAddress();
-        if (target == address(vault)) _requireQueueableVaultCall(data);
+        if (target == address(vault)) {
+            _requireQueueableVaultCall(data);
+            // v6: the allowance revoke has both paths, split by spender —
+            // only the fee-helper pair may be parked here (checked again at
+            // execute); any other spender has the instant path and must
+            // not wait an hour in the queue
+            if (bytes4(data) == IVaultAdmin.emergencyRevokeApproval.selector) {
+                (, address spender) = abi.decode(data[4:], (address, address));
+                if (spender == address(0) || spender != _feeHelper()) revert NotQueueable();
+            }
+        }
         id = keccak256(abi.encode(target, data));
         if (eta[id] != 0) revert AlreadyQueued();
         eta[id] = block.timestamp + DELAY;
@@ -181,7 +207,10 @@ contract IbexAdminSatellite {
             && sel != IVaultAdmin.setStakingManager.selector
             && sel != IVaultAdmin.setAdminSatellite.selector
             && sel != IVaultAdmin.transferOwnership.selector
-            && sel != IVaultAdmin.emergencyRevokeNFTApproval.selector) revert NotQueueable();
+            && sel != IVaultAdmin.emergencyRevokeNFTApproval.selector
+            && sel != IVaultAdmin.emergencyRevokeApproval.selector
+            && sel != IVaultAdmin.setPerformanceFee.selector
+            && sel != IVaultAdmin.setConfig.selector) revert NotQueueable();
     }
 
     function _validateVaultCall(bytes calldata data) internal view {
@@ -216,7 +245,16 @@ contract IbexAdminSatellite {
         } else if (sel == IVaultAdmin.emergencyRevokeNFTApproval.selector) {
             (address nftManager, address operator) = abi.decode(data[4:], (address, address));
             if (nftManager == address(0) || operator == address(0)) revert ZeroAddress();
+        } else if (sel == IVaultAdmin.emergencyRevokeApproval.selector) {
+            // v6: the queue admits only the fee-helper pair; every other
+            // spender keeps the instant path below
+            (address token, address spender) = abi.decode(data[4:], (address, address));
+            if (token == address(0) || spender == address(0)) revert ZeroAddress();
+            if (spender != _feeHelper()) revert NotQueueable();
+        } else if (sel == IVaultAdmin.setPerformanceFee.selector) {
+            if (abi.decode(data[4:], (uint256)) > 5000) revert FeeTooHigh(); // = vault MAX_PROTOCOL_FEE_BPS
         }
+        // setConfig: the vault re-checks every bound at execute
         // queue() already rejected every other vault selector
     }
 
@@ -232,6 +270,13 @@ contract IbexAdminSatellite {
     ) internal view {
         if (poolId == bytes32(0)) revert ZeroPoolId();
         if (pool == address(0) || token0 == address(0) || token1 == address(0)) revert ZeroAddress();
+        // v6: a re-listing under an id the vault already knows (removed or
+        // not) must keep the pool and both adapters — the record is
+        // overwritten wholesale, and positions staked in the old reward
+        // adapter would be unreachable through the new one
+        (address prevPool,,,,,, IPositionAdapter prevPa, IRewardAdapter prevRa) = vault.approvedPools(poolId);
+        if (prevPool != address(0) && (prevPool != pool || address(prevPa) != positionAdapter
+                || address(prevRa) != rewardAdapter)) revert RelistChangesConfig();
         // v5: both venues sort the pair, and the vault mints with the order it
         // stored, so a swapped pair passes the symmetric factory lookup below
         // and then reverts on every deposit — a dead entry, not a loss, but
@@ -244,20 +289,29 @@ contract IbexAdminSatellite {
         if (pa.positionManager() != nftManager) revert AdapterManagerMismatch();
         if (rewardAdapter != address(0)) {
             if (rewardAdapter.code.length == 0) revert NotAContract();
-            IRewardAdapter(rewardAdapter).validatePool(pool); // reverts if no live gauge
+            // the gauge-liveness probe is for a NEW grant; a faithful relist
+            // (same adapter, already approved) must stay possible after the
+            // gauge dies, or a removed pool could never be re-listed at all
+            // (v6 review 2026-09-07) — the runbook then queues
+            // updatePoolRewardAdapter(id, 0) once the entry is active again
+            if (rewardAdapter != address(prevRa)) {
+                IRewardAdapter(rewardAdapter).validatePool(pool); // reverts if no live gauge
+            }
         }
     }
 
     // ---------- instant: bounded setters (vault re-checks; both layers must agree) ----------
+    // v6: setPerformanceFee and setConfig have NO instant path any more — a
+    // fee or tuning change is queued like every other change to a position.
 
-    function setPerformanceFee(uint256 newFeeBps) external onlyOwner {
-        if (newFeeBps > 5000) revert FeeTooHigh(); // = vault MAX_PROTOCOL_FEE_BPS
-        vault.setPerformanceFee(newFeeBps);
-    }
-
-    function setConfig(uint24 rangeMin, uint24 rangeMax, uint256 newReferralFeeBps,
-        uint32 newTwapInterval, uint256 newSlippageBps) external onlyOwner {
-        vault.setConfig(rangeMin, rangeMax, newReferralFeeBps, newTwapInterval, newSlippageBps);
+    function _feeHelper() internal view returns (address) {
+        address sm = vault.stakingManager();
+        if (sm == address(0)) return address(0);
+        // low-level: a StakingManager without the getter must degrade to
+        // "no helper to protect", never to "no instant brake for anyone"
+        // (v6 review 2026-09-07)
+        (bool ok, bytes memory r) = sm.staticcall(abi.encodeWithSelector(IStakingManagerView.feeTransferHelper.selector));
+        return ok && r.length == 32 ? abi.decode(r, (address)) : address(0);
     }
 
     function setMaxTotalPositions(uint256 newMax) external onlyOwner {
@@ -298,7 +352,10 @@ contract IbexAdminSatellite {
         vault.clearReferrer(user);
     }
 
+    /// @dev v6: the pair that would forfeit users' fee legs (the
+    ///      FeeTransferHelper) is queue-only; any other spender stays instant.
     function emergencyRevokeApproval(address token, address spender) external onlyOwner {
+        if (spender != address(0) && spender == _feeHelper()) revert UseQueue();
         vault.emergencyRevokeApproval(token, spender);
     }
 
