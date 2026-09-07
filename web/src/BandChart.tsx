@@ -169,7 +169,10 @@ export default function BandChart({ vp, positions, tick }: {
       // is how ticks work, and a token that fell 8x no longer drags the axis
       // below zero (a linear axis with a bottom margin did exactly that)
       rightPriceScale: { borderVisible: false, mode: PriceScaleMode.Logarithmic, scaleMargins: { top: 0.08, bottom: 0.22 } },
-      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
+      // fixed edges: a pan stops at the first and last candle instead of
+      // dragging blank space in; zoom-out is capped to 'all candles visible'
+      // by minBarSpacing, set from the data in fit()
+      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true },
       crosshair: { horzLine: { labelBackgroundColor: GREEN_DIM }, vertLine: { labelBackgroundColor: GREEN_DIM } },
       // the wheel scrolls the page, never the chart: scrolling past the chart
       // with the pointer over it zoomed the candles out and left them bunched
@@ -202,7 +205,12 @@ export default function BandChart({ vp, positions, tick }: {
     // a fit is only a fit if it turns it back on (review, 2026-09-07)
     const fit = () => {
       c.priceScale('right').applyOptions({ autoScale: true })
-      c.timeScale().fitContent(); fitW = c.timeScale().width()
+      // the smallest bar spacing is the one that fits every candle in the
+      // width, so a wheel zoom-out ends at 'all visible' rather than in
+      // blank space (user, 2026-09-07: "the chart looks a bit funny")
+      const n = cs.data().length, tw = c.timeScale().width()
+      if (n > 0 && tw > 0) c.timeScale().applyOptions({ minBarSpacing: Math.max(0.5, tw / n) })
+      c.timeScale().fitContent(); fitW = tw
     }
     fitRef.current = fit
     touched.current = false
