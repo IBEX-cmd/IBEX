@@ -261,14 +261,22 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     return () => { live = false }
   }, [vp])
 
-  // normal mode starts on the balanced recommendation
+  // both modes start on the balanced recommendation. Simple mode re-selects it
+  // whenever no profile is chosen; expert mode is seeded once, and only while
+  // the fields still hold the bare defaults — 2% is one spacing, the narrowest
+  // band allowed, and it was the silent expert default (user, 2026-09-07).
+  const seeded = useRef(false)
   useEffect(() => {
-    if (!expert && recs?.profiles.balanced && profile === null) {
-      setProfile('balanced')
-      setWidthPct((recs.profiles.balanced.width_bps / 100).toString())
-      setDelay(recs.profiles.balanced.delay_s)
+    const bal = recs?.profiles.balanced
+    if (!bal) return
+    const w = (bal.width_bps / 100).toString()
+    if (!expert && profile === null) {
+      setProfile('balanced'); setWidthPct(w); setDelay(bal.delay_s)
+    } else if (expert && !seeded.current && widthPct === '2' && delay === 900) {
+      setWidthPct(w); setDelay(bal.delay_s)
     }
-  }, [expert, recs, profile])
+    seeded.current = true
+  }, [expert, recs, profile, widthPct, delay])
 
   const a0 = useMemo(() => { try { return parseUnits(v0 || '0', vp.token0.decimals) } catch { return -1n } }, [v0, vp])
   const a1 = useMemo(() => { try { return parseUnits(v1 || '0', vp.token1.decimals) } catch { return -1n } }, [v1, vp])
