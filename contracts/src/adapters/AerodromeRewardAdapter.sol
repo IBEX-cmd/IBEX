@@ -308,19 +308,15 @@ contract AerodromeRewardAdapter is IRewardAdapter, ReentrancyGuard, IERC721Recei
         // isStaked() reads false for the duration of the callbacks
         _withdrawing[tokenId] = true;
 
-        // M-01 fix: Wrap withdraw in try-catch so broken gauges don't permanently lock positions
-        try ICLGauge(gauge).withdraw(tokenId) {
-            // Withdrawal succeeded - try to transfer NFT to vault
-            if (positionManager.ownerOf(tokenId) == address(this)) {
-                try positionManager.safeTransferFrom(address(this), vault, tokenId) {
-                    // Success
-                } catch {
-                    emit EmergencyUnstakeIncomplete(tokenId, gauge);
-                }
-            }
-        } catch {
-            // Gauge withdraw failed - position stuck in gauge
-            emit EmergencyUnstakeIncomplete(tokenId, gauge);
+        // Two independent legs, each attempted from wherever the NFT is now,
+        // so a re-run resumes where the last one stopped (review 2026-09-07):
+        // leg 1, gauge -> adapter (M-01: try/catch so a broken gauge cannot
+        // lock the position); leg 2, adapter -> vault.
+        if (positionManager.ownerOf(tokenId) == gauge) {
+            try ICLGauge(gauge).withdraw(tokenId) {} catch {}
+        }
+        if (positionManager.ownerOf(tokenId) == address(this)) {
+            try positionManager.safeTransferFrom(address(this), vault, tokenId) {} catch {}
         }
 
         delete _withdrawing[tokenId];
@@ -329,13 +325,17 @@ contract AerodromeRewardAdapter is IRewardAdapter, ReentrancyGuard, IERC721Recei
         if (positionManager.ownerOf(tokenId) == vault) {
             delete stakedIn[tokenId];
             emit EmergencyUnstaked(tokenId, gauge);
+        } else {
+            emit EmergencyUnstakeIncomplete(tokenId, gauge);
         }
     }
 
     /// @notice Return an NFT this adapter holds to the vault and clear its
-    ///         stake record. Reachable only after an emergencyUnstake whose
-    ///         gauge withdraw succeeded but whose transfer to the vault did
-    ///         not; a normal unstake cannot reach that state.
+    ///         stake record. The state is reachable only after an
+    ///         emergencyUnstake whose gauge withdraw succeeded but whose
+    ///         transfer to the vault did not (a re-run of emergencyUnstake
+    ///         resolves it too); this is the strict, non-try variant that
+    ///         reverts with the vault's reason instead of emitting Incomplete.
     /// @dev Gated on the vault owner, i.e. the admin satellite's queue.
     function rescueToVault(uint256 tokenId) external nonReentrant {
         if (msg.sender != IVaultOwner(vault).owner()) revert OnlyAuthorized();

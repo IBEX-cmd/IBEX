@@ -58,13 +58,15 @@ contract MockVoter {
 
 contract MockGauge is IERC721Receiver {
     MockNFPM immutable nft; MockAERO immutable aero; address public immutable pool;
-    bool public failWithdraw; bool public failReward;
+    bool public failWithdraw; bool public failReward; bool public autoClaimOnWithdraw;
     constructor(MockNFPM n, MockAERO a, address p) { nft = n; aero = a; pool = p; }
     function setFailWithdraw(bool f) external { failWithdraw = f; }
     function setFailReward(bool f) external { failReward = f; }
+    function setAutoClaimOnWithdraw(bool f) external { autoClaimOnWithdraw = f; }
     function deposit(uint256 id) external { nft.safeTransferFrom(msg.sender, address(this), id); }
     function withdraw(uint256 id) external {
         if (failWithdraw) revert("gauge: withdraw refused");
+        if (autoClaimOnWithdraw) aero.mint(msg.sender, 5e18); // Aerodrome gauges auto-claim on withdraw (V17-L-03)
         nft.safeTransferFrom(address(this), msg.sender, id);
     }
     function getReward(uint256) external {
@@ -79,10 +81,14 @@ contract MockGauge is IERC721Receiver {
 
 contract MockVault is IERC721Receiver {
     address public owner; bool public reject;
+    AerodromeRewardAdapter public adp; bool public sawStakedDuringCallback;
     constructor(address o) { owner = o; }
     function setReject(bool r) external { reject = r; }
-    function onERC721Received(address, address, uint256, bytes calldata) external view returns (bytes4) {
+    function setAdapter(AerodromeRewardAdapter a) external { adp = a; }
+    function onERC721Received(address, address, uint256 id, bytes calldata) external returns (bytes4) {
         if (reject) revert("vault: refusing");
+        // what the vault's own readers would see mid-call
+        if (address(adp) != address(0) && adp.isStaked(id)) sawStakedDuringCallback = true;
         return IERC721Receiver.onERC721Received.selector;
     }
 }
@@ -91,6 +97,7 @@ contract RewardAdapterEmergencyTest is Test {
     address constant OWNER = address(0xA11CE);
     address constant TREASURY = address(0x7EA5);
     address constant POOL = address(0xF00);
+    address constant SM = address(0x5AFE);
     uint256 constant ID = 42;
 
     MockAERO aero; MockNFPM nft; MockVoter voter; MockGauge gauge; MockVault vault;
@@ -109,7 +116,8 @@ contract RewardAdapterEmergencyTest is Test {
         vault = new MockVault(OWNER);
         MockFactory fac = new MockFactory(POOL);
         adp = new AerodromeRewardAdapter(address(voter), address(nft), address(fac), address(aero),
-            address(vault), address(0x5AFE), TREASURY);
+            address(vault), SM, TREASURY);
+        vault.setAdapter(adp);
         // the vault's listing grants the adapter operator rights, then stakes
         nft.mint(address(vault), ID);
         vm.prank(address(vault));
@@ -189,6 +197,60 @@ contract RewardAdapterEmergencyTest is Test {
         vm.prank(OWNER);
         vm.expectRevert(AerodromeRewardAdapter.NotHeldHere.selector);
         adp.rescueToVault(ID);
+    }
+
+    function test_retryFromAdapterHeldState_selfHeals() public {
+        vault.setReject(true);
+        vm.prank(address(vault));
+        adp.emergencyUnstake(ID);
+        assertEq(nft.ownerOf(ID), address(adp));
+        assertEq(adp.stakedIn(ID), address(gauge));
+        assertTrue(adp.isStaked(ID), "withdrawing flag must be cleared");
+        // vault keeps refusing: the re-run is a clean no-op, state unchanged
+        vm.prank(address(vault));
+        vm.expectEmit(true, true, false, true, address(adp));
+        emit EmergencyUnstakeIncomplete(ID, address(gauge));
+        adp.emergencyUnstake(ID);
+        assertEq(nft.ownerOf(ID), address(adp));
+        // vault accepts again: the re-run finishes the second leg by itself
+        vault.setReject(false);
+        vm.prank(SM);   // the staking-manager branch of the gate
+        vm.expectEmit(true, true, false, true, address(adp));
+        emit EmergencyUnstaked(ID, address(gauge));
+        adp.emergencyUnstake(ID);
+        assertEq(nft.ownerOf(ID), address(vault));
+        assertEq(adp.stakedIn(ID), address(0));
+    }
+
+    function test_isStakedReadsFalseDuringCallbacks() public {
+        vm.prank(address(vault));
+        adp.emergencyUnstake(ID);
+        assertFalse(vault.sawStakedDuringCallback());
+        assertEq(nft.ownerOf(ID), address(vault));
+    }
+
+    function test_autoClaimedRewardOnWithdraw_sweptToTreasury() public {
+        gauge.setFailReward(true);           // explicit claim fails...
+        gauge.setAutoClaimOnWithdraw(true);  // ...but the gauge pays out on withdraw
+        vm.prank(address(vault));
+        adp.emergencyUnstake(ID);
+        assertEq(aero.balanceOf(address(adp)), 5e18, "auto-claimed reward should rest in the adapter");
+        vm.prank(address(vault));            // the vault branch of the gate
+        assertEq(adp.sweepRewards(), 5e18);
+        assertEq(aero.balanceOf(TREASURY), 5e18);
+        assertEq(aero.balanceOf(address(adp)), 0);
+    }
+
+    function test_rescueToVault_revertsAtomicallyWhileVaultRefuses() public {
+        vault.setReject(true);
+        vm.prank(address(vault));
+        adp.emergencyUnstake(ID);
+        assertEq(nft.ownerOf(ID), address(adp));
+        vm.prank(OWNER);
+        vm.expectRevert("vault: refusing"); // the vault's own reason bubbles, not the NFPM's
+        adp.rescueToVault(ID);
+        assertEq(nft.ownerOf(ID), address(adp));
+        assertEq(adp.stakedIn(ID), address(gauge));
     }
 
     function test_rescueToVault_refusesWhileStaked() public {
