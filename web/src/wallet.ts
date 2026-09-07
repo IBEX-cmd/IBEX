@@ -104,7 +104,14 @@ function wire(p: EthProvider) {
   })
   p.on('chainChanged', () => emit())
   p.on('disconnect', () => {
-    if (provider === p) { account = null; provider = null; try { localStorage.removeItem(KIND_KEY) } catch { /* fine */ } }
+    // injected wallets fire this for RPC connectivity loss too, not only a
+    // user disconnect: drop the live account but keep the saved kind, so a
+    // reload restores silently once the wallet is back (audit 2026-09-07).
+    // A WalletConnect disconnect is the real thing and forgets the session.
+    if (provider === p) {
+      account = null; provider = null
+      if (p === wcProvider) { try { localStorage.removeItem(KIND_KEY) } catch { /* fine */ } }
+    }
     emit()
   })
 }

@@ -40,6 +40,17 @@ function DelayField({ s, onChange }: { s: number; onChange: (s: number) => void 
   const guess = s > 0 && s % 86400 === 0 ? 86400 : s > 0 && s % 3600 === 0 ? 3600 : 60
   const [unit, setUnit] = useState(guess)
   const [txt, setTxt] = useState(() => String(Number((s / guess).toFixed(4))))
+  // follow an external change of `s` (the recommendation seeding the form
+  // after mount): the field showed "15 min" while 3600 was submitted (audit
+  // 2026-09-07). A value the field itself produced is left alone.
+  useEffect(() => {
+    const shown = Math.round(Number(txt) * unit)
+    if (Number.isFinite(s) && shown !== s) {
+      const g = s > 0 && s % 86400 === 0 ? 86400 : s > 0 && s % 3600 === 0 ? 3600 : 60
+      setUnit(g); setTxt(String(Number((s / g).toFixed(4))))
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s])
   const apply = (t: string, u: number) => {
     setTxt(t); setUnit(u)
     const n = Number(t)
@@ -92,6 +103,12 @@ function Range({ tick, p }: { tick: number; p: VaultPosition }) {
     </div>
   )
 }
+
+/** localStorage that cannot throw: a browser blocking site data throws on the
+ *  accessor itself, which inside a useState initialiser blanked the page
+ *  (audit 2026-09-07). Absent storage reads as absent, writes are dropped. */
+const lsGet = (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* fine */ } }
 
 type Runner = (label: string, fn: () => Promise<unknown>) => Promise<boolean>
 
@@ -377,7 +394,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       })
       if (fresh) {
         ;[d0, d1] = await runZap(fresh, now.feePips, deadline)
-        zapped.current = { key: planKey, d0, d1 }
+        // the form now shows the post-swap legs, so a retry after a failed
+        // deposit (or a press of max) re-plans from what the wallet holds
+        // and never sells a second slice (audit 2026-09-07)
+        setV0(formatUnits(d0, vp.token0.decimals)); setV1(formatUnits(d1, vp.token1.decimals))
+        zapped.current = { key: `${vp.poolId}:${d0}:${d1}:${effWidth}`, d0, d1 }
       }
     }
     for (const [amt, tok] of [[d0, vp.token0], [d1, vp.token1]] as const) {
@@ -819,6 +840,16 @@ function depositRefusal(e: unknown, reprice: string): string | null {
   if (name === 'TWAPDivergence') return (
     'The pool price has moved sharply away from its recent average. Adds are held '
     + 'until it settles — try again in a few minutes.')
+  // the NEW-position path reverts this, not PoolInactive, on a delisted pool
+  if (name === 'PoolNotApproved') return (
+    'This pool is not open for new positions on the vault. If it was listed, it has '
+    + 'been delisted; existing positions and withdrawals are unaffected.')
+  // reachable right after the zap's own swap on a thin pool: the vault mints
+  // two-sided only while spot sits close to the 5-minute average
+  if (name === 'TWAPSpotDivergence') return (
+    'The pool price is too far from its 5-minute average for a two-sided deposit '
+    + 'right now — the swap just moved it. Wait a few minutes and try again; nothing '
+    + 'was deposited.')
   // the pool's observation ring is too short for the vault's 5-minute price
   // check — a pool-setup gap, fixed by raising the ring (2026-09-07: seven
   // listed pools had it, and it read as "reverted with signature 0x28658908")
@@ -1026,7 +1057,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const unknownFocus = focusPoolId !== null && focusPool === null
   const params = new URLSearchParams(location.search)
   const account = useAccount()
-  const [addr, setAddr] = useState(params.get('a') || localStorage.getItem('ibex.addr') || '')
+  const [addr, setAddr] = useState(params.get('a') || lsGet('ibex.addr') || '')
   const [positions, setPositions] = useState<VaultPosition[]>([])
   const [tank, setTank] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
   // F8: wallet balances for EVERY vault pool's tokens, keyed by lowercased
@@ -1045,8 +1076,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [adding, setAdding] = useState<bigint | null>(null)
   const [confirmW, setConfirmW] = useState<bigint | null>(null)
   const [pnlOpen, setPnlOpen] = useState<bigint | null>(null)
-  const [expert, setExpertState] = useState(localStorage.getItem('ibex.mode') === 'expert')
-  const setExpert = (b: boolean) => { setExpertState(b); localStorage.setItem('ibex.mode', b ? 'expert' : 'normal') }
+  const [expert, setExpertState] = useState(lsGet('ibex.mode') === 'expert')
+  const setExpert = (b: boolean) => { setExpertState(b); lsSet('ibex.mode', b ? 'expert' : 'normal') }
   // one price chart at a time (2026-09-06): the pool the user is looking at. A
   // board link opens with its pool's chart; otherwise the first pool that holds
   // a position gets it until the user picks another or closes it.
@@ -1160,7 +1191,13 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
         ])
         const byToken: Record<string, bigint> = {}
         tokRes.forEach((r, i) => { if (r.status === 'success') byToken[tokenAddrs[i]] = r.result as bigint })
-        if (fresh()) setWalletBal({ eth, byToken })
+        // a token whose read failed must not become a zero: the form then
+        // offered to wrap ETH the wallet already held as WETH (audit
+        // 2026-09-07). Merge per token: a read that succeeded updates, one
+        // that failed keeps its previous figure (review 2026-09-07 — an
+        // all-or-nothing update left a persistently failing token blocking
+        // every balance forever).
+        if (fresh()) setWalletBal((prev) => ({ eth, byToken: { ...(prev?.byToken ?? {}), ...byToken } }))
       } catch (e) { firstErr ??= e }
     } else if (!account && fresh()) setWalletBal(null)
 
@@ -1175,7 +1212,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     return () => { clearTimeout(t); clearInterval(iv) }
   }, [refresh])
 
-  useEffect(() => { if (valid) localStorage.setItem('ibex.addr', addr) }, [addr, valid])
+  useEffect(() => { if (valid) lsSet('ibex.addr', addr) }, [addr, valid])
   useEffect(() => { if (account) setAddr(account) }, [account])
 
   /** All writes funnel through here: one action at a time, errors surfaced,
@@ -1386,6 +1423,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             match the checkbox labels that set them. */}
                         {p.autoSnuggle ? <span className="chip on">auto-rebalance</span> : <span className="chip">manual</span>}
                         {p.autoCompound && <span className="chip on">auto-compound</span>}
+                        {vp.gauged && !p.staked && (
+                          <span className="chip warn" title="the gauge does not hold this position, so it earns no emissions — press Stake in gauge below">not staked</span>
+                        )}
                       </span>
                       <span className="dim">{p.rebalances} rebalance{p.rebalances === 1 ? '' : 's'} · opened {ago(p.depositedAt)}</span>
                     </div>
@@ -1447,7 +1487,14 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                     )}
                     {isOwner && (
                       <div className="posact">
-                        {vp.gauged && (
+                        {vp.gauged && !p.staked && (
+                          <button className="act primaryact" disabled={!!busy}
+                            title="the deposit-time stake did not take; this stakes the position in the pool's gauge so it earns emissions"
+                            onClick={() => run(`staking #${p.tokenId}`, () => sendTx({
+                              address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'stakePosition', args: [p.tokenId],
+                            }))}>Stake in gauge</button>
+                        )}
+                        {vp.gauged && p.staked && (
                           <button className="act" disabled={!!busy}
                             onClick={() => run(`claiming #${p.tokenId}`, () => sendTx({
                               address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'claimStakingRewards', args: [p.tokenId],
@@ -1469,6 +1516,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           ? <button className="act danger" disabled={!!busy}
                               onClick={() => run(`withdrawing #${p.tokenId}`, () => sendTx({
                                 address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'withdraw', args: [p.tokenId, false],
+                              }).catch((e) => {
+                                // the one-minute hold after a deposit (a same-block guard) is the
+                                // only refusal a withdraw can hit in normal use
+                                if (revertName(e) === 'MinimumHoldTimeNotMet') throw new Error('Deposited less than a minute ago — withdrawals open one minute after a deposit. Try again shortly.')
+                                throw e
                               })).then(() => setConfirmW(null))}>Confirm withdraw — closes position</button>
                           : <button className="act ghosted" disabled={!!busy}
                               onClick={() => setConfirmW(p.tokenId)}>Close position</button>}

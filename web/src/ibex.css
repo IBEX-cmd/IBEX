@@ -125,6 +125,7 @@
   font-size: 12px; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 5px;
   border: 1px solid var(--ib-line, #1e2b25); color: var(--ib-dim, #8b9a92);
 }
+.chip.warn { color: var(--ib-warn, #e0b341); border-color: var(--ib-warn, #e0b341); }
 .chip.on { color: var(--ib-green, #3ddc84); border-color: var(--ib-green-dim, #1f7a4c); }
 
 .rangewrap { margin: 11px 0 9px; }

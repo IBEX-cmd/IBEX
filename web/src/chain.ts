@@ -1,6 +1,6 @@
 // Robinhood Chain + up-keeper contract config (network via ./net)
 import { createPublicClient, defineChain, fallback, http } from 'viem'
-import { NET } from './net'
+import { IS_TESTNET, NET } from './net'
 
 export const robinhoodChain = defineChain({
   id: NET.chainId,
@@ -33,7 +33,7 @@ export const client = createPublicClient({
 // throttled -> it answers 503/429 and the fallback moves on to the public pair.
 // Dev has no relay (Vite would answer index.html), so it starts at the publics.
 const LOG_RPCS = [
-  ...(import.meta.env.PROD && typeof location !== 'undefined' ? [`${location.origin}/api/rpc`] : []),
+  ...(import.meta.env.PROD && !IS_TESTNET && typeof location !== 'undefined' ? [`${location.origin}/api/rpc`] : []),
   ...[...NET.rpcs].sort((a, b) => +a.includes('publicnode') - +b.includes('publicnode')),
 ]
 export const logClient = createPublicClient({

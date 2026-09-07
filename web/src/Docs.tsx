@@ -31,6 +31,7 @@ const SECTIONS: [string, string][] = [
   ['risk', 'What it does not protect you from'],
   ['custody', 'Custody'],
   ['contracts', 'Contracts'],
+  ['audit', 'Security review'],
   ['disclaimer', 'Disclaimer'],
 ]
 
@@ -718,13 +719,14 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>Rebalance now</strong> moves the band immediately instead
           of waiting for the delay. <strong>Claim rewards</strong> pays out
-          accrued fees and emissions — available when auto-compound is off.{' '}
+          accrued emissions on a gauged pool, whatever the compounding setting.{' '}
           <strong>Close position</strong> withdraws everything, unstakes,
           collects what is owed and returns both tokens to your wallet.
         </p>
         <p>
-          One habit worth having: there is no lock, no notice period and no exit
-          fee. If a pair starts trending hard in one direction, closing is a
+          One habit worth having: there is no notice period and no exit fee,
+          and the only lock is one minute after a deposit (a guard against
+          same-block games). If a pair starts trending hard in one direction, closing is a
           legitimate and often correct response — see{' '}
           <Jump to="risk">what this does not protect you from</Jump>.
         </p>
@@ -750,9 +752,12 @@ export default function Docs({ onHome, scrollTo = null }: {
           set.
         </p>
         <p>
-          <strong>There is a ceiling on activity.</strong> Rebalances are capped
-          per position per day, so a violent market cannot grind your capital
-          away in fees. If the cap is hit, keeping pauses until the next day.
+          <strong>There is a ceiling on activity.</strong> The keeper moves a
+          position at most 8 times a day, and the gas meter charges a wallet
+          for at most 24 keeper actions a day across all of its positions,
+          tracking calls included. So a violent market cannot grind your
+          capital away in fees. When either cap is hit, keeping pauses until
+          the next day.
         </p>
         <p>
           You can also rebalance by hand whenever you like, and you can change
@@ -965,7 +970,39 @@ export default function Docs({ onHome, scrollTo = null }: {
           change — has to be queued there and sits in public view for an hour
           before it can run. Anyone watching the contract sees it coming. The
           only instant admin powers are the brakes: pause, removing a pool,
-          revoking a keeper, revoking an approval.
+          revoking a keeper, revoking an approval. One honest caveat from the
+          September 2026 review: pulling a position adapter&apos;s approval is
+          a brake that also stops withdrawals on that adapter&apos;s pools
+          while it is pulled, so the hour of notice is a promise about changes,
+          not a guarantee of exit during it. Custody of the admin key is that
+          guarantee until the review&apos;s suggested change ships.
+        </p>
+
+        <h2 id="audit">Security review</h2>
+        <p>
+          Before the public open, the whole codebase — contracts, keeper, scout,
+          web app, log relay — went through a full review on 7 September 2026:
+          five independent passes, one per area, each reporting only defects
+          with a concrete failure scenario, then a sixth pass over the fixes.
+          No critical finding in any area. Nine high-severity findings, none in
+          the contracts, all fixed and deployed the same day; every medium
+          outside the contracts likewise.
+        </p>
+        <p>
+          The contracts came back with two mediums and eight lows, none of which
+          puts principal at risk from outside the admin key, and each of which
+          needs a redeploy or a timelock change rather than a hotfix. They are
+          recorded with their mitigations rather than papered over: the instant
+          approval brake can block exits for the notice hour (above); the
+          emergency-unstake path could strand a position if the gauge refuses,
+          so the runbook now simulates the call first; and a handful of
+          liveness edges. The full write-up, including what was checked and
+          found sound and the short list left open, is{' '}
+          <a href="/final_audit_2026-09-07.md" target="_blank" rel="noreferrer">
+            final_audit_2026-09-07.md
+          </a>{' '}
+          (the same file is docs/final_audit_2026-09-07.md in the repository). A second review of the same shape is due before
+          any app-store build.
         </p>
 
         <h2 id="disclaimer">Disclaimer</h2>

@@ -21,10 +21,31 @@
 const DWELLIR = 'https://api-robinhood-mainnet-archive.n.dwellir.com/'
 const ADDR = /^0x[0-9a-fA-F]{40}$/
 const HEX = /^0x[0-9a-fA-F]{1,16}$/
+// The dashboard asks for exactly these events, and never before the vault's
+// neighbourhood on the chain (VAULT_DEPLOY_BLOCK 44108035 minus the widest
+// price window). Anything else is somebody using the key as a free archive
+// node (audit 2026-09-07). Regenerate with `cast sig-event` if a query is added.
+const TOPICS = new Set([
+  '0x125c342de1fd6de2d82c27973075e1bf1f9764930449bc7eeae87efc59eadfaf', // SnuggleRebalanced
+  '0x122df793e932991c659ba0d9c044844fa40f9e9d8ef31c49a72f20eaf0731064', // PositionCreated
+  '0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67', // Swap (V3 / Slipstream)
+  '0xcf2aa50876cdfbb541206f89af0ee78d44a2abf8d328e37fa4917f982149848a', // Sync (V2)
+  '0x54a99d0cb8a7bf1159e0e5b1f355db2f475a5ffcbe759438d77e6df3f308cf65', // ActionCharged
+  '0x55ffbf9681080527dff42e69485eb3b96f061a1d0c61f43b4dfcc59263b5c5b0', // PerformanceFeeCollected
+  '0x017fe984d1819581b329031cba1c4df3f1d1d987e4e814dbded3d20ebd651441', // ProtocolFeesDistributed
+  '0xb19e120424dc7206efc350c5362f1b686aeea718d4c37d6c9600ffb67a97ee65', // ReferralPaymentFailed
+  '0x91e3d97d7860a7a9e20d5d98626c5e9adea931f192e89142f86f865168b47fbd', // ReferralPaymentRedirected
+  '0x5f7165288eef601591cf549e15ff19ef9060b7f71b9c115be946fa1fe7ebf68a', // ReferrerSet
+])
+const EARLIEST_BLOCK = 43_000_000
+const MAX_BODY = 8192
+export const maxDuration = 20   // Vercel: a hung upstream must not hold the function for minutes
 const seen = new Map()
 const WINDOW_MS = 60_000, PER_WINDOW = 120   // a dashboard load is ~10-20 queries
 function throttled(ip) {
   const now = Date.now()
+  // drop idle IPs so the map does not grow for the life of the instance
+  if (seen.size > 5000) for (const [k, v] of seen) if (!v.length || now - v[v.length - 1] > WINDOW_MS) seen.delete(k)
   const hits = (seen.get(ip) || []).filter((t) => now - t < WINDOW_MS)
   hits.push(now)
   seen.set(ip, hits)
@@ -41,12 +62,15 @@ export function validLogsRequest(body) {
     const v = f[k]
     if (v !== undefined && v !== 'latest' && !(typeof v === 'string' && HEX.test(v))) return `${k}: hex or latest`
   }
+  if (typeof f.fromBlock === 'string' && f.fromBlock !== 'latest' && parseInt(f.fromBlock, 16) < EARLIEST_BLOCK) return 'fromBlock: before the vault'
+  if (f.fromBlock === undefined) return 'fromBlock required'
   if (f.blockHash !== undefined) return 'no blockHash'
   // every dashboard query names its event: an unfiltered scan of a busy pool
   // is the expensive request an abuser would reach for, so it is refused
   if (!Array.isArray(f.topics) || f.topics.length < 1 || f.topics.length > 4) return 'topics: 1 to 4'
   const ok = (x) => x === null || (typeof x === 'string' && /^0x[0-9a-fA-F]{64}$/.test(x))
   if (!ok(f.topics[0]) || f.topics[0] === null) return 'topics[0]: the event signature'
+  if (!TOPICS.has(f.topics[0].toLowerCase())) return 'topics[0]: not a dashboard event'
   for (const t of f.topics) {
     if (!(ok(t) || (Array.isArray(t) && t.length <= 8 && t.every(ok)))) return 'topics: 32-byte hex'
   }
@@ -74,16 +98,27 @@ export default async function handler(req, res) {
   if (!key) return res.status(503).json({ error: 'relay not configured' })
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown'
   if (throttled(ip)) return res.status(429).json({ error: 'slow down' })
+  if (+(req.headers['content-length'] || 0) > MAX_BODY) return res.status(413).json({ error: 'too large' })
   const body = req.body
   const bad = validLogsRequest(body)
   if (bad) return res.status(400).json({ error: bad })
-  const r = await fetch(DWELLIR, {
-    method: 'POST',
-    redirect: 'error',   // never carry the key across a redirect
-    headers: { 'content-type': 'application/json', 'x-api-key': key },
-    body: JSON.stringify(upstreamBody(body)),
-  })
-  const text = await r.text()
+  // a thrown fetch (DNS, reset, the redirect:'error' path) or a hung socket
+  // becomes the same JSON-RPC error the client already handles, instead of a
+  // platform 500 or a function held open for minutes (audit 2026-09-07)
+  let r, text
+  try {
+    r = await fetch(DWELLIR, {
+      method: 'POST',
+      redirect: 'error',   // never carry the key across a redirect
+      headers: { 'content-type': 'application/json', 'x-api-key': key },
+      body: JSON.stringify(upstreamBody(body)),
+      signal: AbortSignal.timeout(15_000),
+    })
+    text = await r.text()
+  } catch {
+    return res.status(200).json({ jsonrpc: '2.0', id: body.id ?? 1,
+      error: { code: -32000, message: 'relay upstream unreachable' } })
+  }
   // upstream HTTP failures (403 key, 5xx) become a JSON-RPC error the client
   // can read; a JSON-RPC error from the node passes through untouched
   if (!r.ok) {

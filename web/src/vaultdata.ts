@@ -4,7 +4,7 @@
 import { client, logClient, POOL_ABI, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, WETH, USDG } from './chain'
 import { IS_TESTNET, NET, TESTNET_POOL } from './net'
 
-import { keccak256, toBytes } from 'viem'
+import { ContractFunctionExecutionError, ContractFunctionRevertedError, keccak256, toBytes } from 'viem'
 
 /** poolId = keccak256 of the registration preimage used at addPoolDirect
  *  ("up:<T0>/<T1>:ts<N>" / "uni:<T0>/<T1>:f<fee>"; the two originals predate
@@ -419,6 +419,9 @@ export interface VaultPosition {
   cumulativeRewards: bigint
   /** UP accrued in the gauge but not yet claimed (0n on non-gauged pools) */
   pendingUp: bigint
+  /** false when the gauge does not know this position — the deposit-time
+   *  stake failed and it is earning no emissions (audit 2026-09-07) */
+  staked: boolean
   liquidity?: bigint
 }
 
@@ -440,7 +443,17 @@ export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosi
     })
     let ended = false
     for (const c of chunk) {
-      if (c.status !== 'success') { ended = true; break }
+      if (c.status !== 'success') {
+        // only a contract REVERT is the end of the index. viem wraps every
+        // failure, transport included, in ContractFunctionExecutionError, so
+        // the distinction lives in its cause: a revert carries
+        // ContractFunctionRevertedError, a 429 on every URL an HttpRequestError.
+        // Reading the latter as "no positions" blanked the dashboard (audit
+        // 2026-09-07).
+        const cause = c.error instanceof ContractFunctionExecutionError ? c.error.cause : c.error
+        if (!(cause instanceof ContractFunctionRevertedError)) throw c.error
+        ended = true; break
+      }
       ids.push(c.result as bigint)
     }
     if (ended) break
@@ -474,6 +487,7 @@ export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosi
       cumulativeFees0: p[13] as bigint, cumulativeFees1: p[14] as bigint,
       cumulativeRewards: p[15] as bigint,
       pendingUp: 0n,
+      staked: true,
       liquidity: l.status === 'success' ? ((l.result as readonly unknown[])[7] as bigint) : undefined,
     }
   }).reverse()
@@ -482,7 +496,11 @@ export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosi
   // read "earned 0" while the gauge already held 0.011 UP for it)
   await Promise.all(positions.map(async (pos) => {
     const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === pos.poolId.toLowerCase())
-    if (vp) pos.pendingUp = await fetchPendingUp(vp, pos.tokenId)
+    if (vp) {
+      const r = await fetchPendingUp(vp, pos.tokenId)
+      pos.pendingUp = r ?? 0n
+      pos.staked = r !== null
+    }
   }))
   return positions
 }
@@ -569,6 +587,11 @@ export const VAULT_WRITE_ABI = [
   // transient failure.
   ...(['RestakeFailed', 'NotOwner', 'Expired', 'NoGauge', 'PoolInactive',
        'TWAPDivergence', 'TWAPObservationFailed', 'NoSuchPosition', 'AlreadyInGauge',
+       // every revert a user can reach from the UI, so none shows as a bare
+       // selector (audit 2026-09-07)
+       'PoolNotApproved', 'TWAPSpotDivergence', 'ZeroLiquidityMinted', 'MinimumHoldTimeNotMet',
+       'NotStaked', 'NoRewardAdapter', 'MaxPositionsPerUserReached', 'DeadlineExpired',
+       'InvalidRangeWidth', 'InvalidRebalanceDelay', 'CannotReferSelf',
        // manualSnuggle's two refusals (2026-09-06): named here so the
        // dashboard can say what they mean instead of showing 0x010f32d0
        'PositionInRange', 'RebalanceWouldNotChangeRange'] as const)
@@ -970,17 +993,22 @@ export async function fetchZapPoolState(
   try {
     // active liquidity comes along so the zap can account for the price its own
     // swap moves; without it the quote assumes an infinitely deep pool
-    const [slot0, cfg, liq] = await client.multicall({
+    // The swap fee comes from the POOL, not the vault record: for up. pools the
+    // record's `fee` slot holds the tick spacing (10/60), and quoting a 1% pool
+    // as 0.001% set minOut above any real fill, so the zap reverted Undersold
+    // on ordinary drift (audit 2026-09-07). The uni router still takes the
+    // record's fee, which is the real fee there.
+    const [slot0, fee, liq] = await client.multicall({
       contracts: [
         { address: vp.pool, abi: vp.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI, functionName: 'slot0' },
-        { address: VAULT, abi: VAULT_ABI, functionName: 'approvedPools', args: [vp.poolId] },
+        { address: vp.pool, abi: POOL_FEE_ABI, functionName: 'fee' },
         { address: vp.pool, abi: POOL_LIQ_ABI, functionName: 'liquidity' },
       ],
       allowFailure: false,
     })
     return {
       tick: Number((slot0 as readonly unknown[])[1]),
-      feePips: Number((cfg as readonly unknown[])[3]),
+      feePips: Number(fee as number),
       liquidity: Number(liq as bigint),
     }
   } catch { return null }
@@ -989,6 +1017,9 @@ export async function fetchZapPoolState(
 const POOL_LIQ_ABI = [
   { name: 'liquidity', type: 'function', stateMutability: 'view',
     inputs: [], outputs: [{ type: 'uint128' }] },
+] as const
+const POOL_FEE_ABI = [
+  { name: 'fee', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint24' }] },
 ] as const
 
 const VOTER_ABI = [
@@ -1011,7 +1042,11 @@ const gaugeInfo = new Map<string, { gauge: `0x${string}`; adapter: `0x${string}`
  *  1.62 UP payout surfaced only at withdraw. The gauge accounts staked
  *  NFTs under the pool's reward adapter, hence earned(adapter, tokenId).
  *  Returns 0n for non-gauged pools and unstaked positions (gauge reverts). */
-export async function fetchPendingUp(vp: VaultPool, tokenId: bigint): Promise<bigint> {
+/** UP accrued in the gauge for this position. `null` means the gauge does not
+ *  know the position — the deposit-time stake failed (a documented live case)
+ *  and it earns nothing until stakePosition() is called. A transport failure
+ *  reads as 0n, never as unstaked (audit 2026-09-07). */
+export async function fetchPendingUp(vp: VaultPool, tokenId: bigint): Promise<bigint | null> {
   if (!vp.gauged || !NET.voter) return 0n
   try {
     let info = gaugeInfo.get(vp.poolId)
@@ -1029,9 +1064,17 @@ export async function fetchPendingUp(vp: VaultPool, tokenId: bigint): Promise<bi
       gaugeInfo.set(vp.poolId, info)
     }
     if (!info) return 0n
-    return await client.readContract({
-      address: info.gauge, abi: GAUGE_EARNED_ABI,
-      functionName: 'earned', args: [info.adapter, tokenId],
-    }) as bigint
+    try {
+      return await client.readContract({
+        address: info.gauge, abi: GAUGE_EARNED_ABI,
+        functionName: 'earned', args: [info.adapter, tokenId],
+      }) as bigint
+    } catch (e) {
+      // a contract revert from earned() = the gauge does not hold this
+      // token; anything else (RPC) is unknown, not "unstaked". viem wraps
+      // both in ContractFunctionExecutionError; the revert is in the cause.
+      const cause = e instanceof ContractFunctionExecutionError ? e.cause : e
+      return cause instanceof ContractFunctionRevertedError ? null : 0n
+    }
   } catch { return 0n }
 }
