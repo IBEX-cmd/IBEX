@@ -5,7 +5,7 @@
 // disagree. One instance is mounted at a time — the pool the user opened.
 import { useEffect, useRef, useState } from 'react'
 import {
-  CandlestickSeries, ColorType, createChart, HistogramSeries, LineStyle, PriceScaleMode,
+  CandlestickSeries, ColorType, createChart, HistogramSeries, LineStyle,
   type IChartApi, type IPriceLine, type IPrimitivePaneRenderer, type IPrimitivePaneView,
   type ISeriesApi, type ISeriesPrimitive, type SeriesAttachedParameter, type Time,
 } from 'lightweight-charts'
@@ -123,17 +123,10 @@ export default function BandChart({ vp, positions, tick }: {
   const capsRef = useRef<() => void>(() => {})
   const touched = useRef(false)   // the user zoomed or dragged: from then on their view wins over refits
   const [viewTouched, setViewTouched] = useState(false)   // shows the reset link
-  // price axis: linear shows the coin's story (a collapse reads as a collapse);
-  // log makes a percentage band the same height anywhere. Linear by default.
-  const [logScale, setLogScale] = useState(false)
   const resetView = () => { touched.current = false; setViewTouched(false); fitRef.current() }
   const [tf, setTf] = useState<Tf>('1h')
   const [note, setNote] = useState<string>('loading candles…')
   const [lastClose, setLastClose] = useState<number | null>(null)
-  useEffect(() => {
-    if (lastClose == null) return   // only once candles exist: options on an empty scale throw in the library's draw loop
-    chart.current?.priceScale('right').applyOptions({ mode: logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal })
-  }, [logScale, lastClose])   // lastClose: re-apply once the chart has data for a new pool
   // full screen: on a phone the chart is cramped in portrait; this takes the
   // whole screen and, where the browser lets a page ask (Android), turns it
   // sideways. iOS has no element fullscreen, so the button stays hidden there
@@ -371,10 +364,6 @@ export default function BandChart({ vp, positions, tick }: {
               {full ? 'exit full screen' : 'full screen'}
             </button>
           )}
-          <span className="axispick">
-            <button className={logScale ? '' : 'on'} onClick={() => setLogScale(false)} title="linear price axis">linear</button>
-            <button className={logScale ? 'on' : ''} onClick={() => setLogScale(true)} title="logarithmic price axis: a percentage band is the same height anywhere">log</button>
-          </span>
           {viewTouched && (
             <button className="fullbtn" onClick={resetView} title="fit all candles again">reset view</button>
           )}
