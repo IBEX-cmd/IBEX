@@ -4,7 +4,7 @@ import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK, GAS_BANK_WRITE_ABI, incomeApr,
-  netPctDay, positionAmounts, pricePrecision, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
+  netPctDay, positionAmounts, priceLabel, pricePrecision, shownPrice, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
   ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
@@ -1291,7 +1291,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   </button>
                 </div>
                 <div className="poolprice">
-                  {st ? <>{price.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(price) })} {vp.token1.symbol} / {vp.token0.symbol}</> : '…'}
+                  {st ? <>{shownPrice(vp, price).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(shownPrice(vp, price)) })} {priceLabel(vp).replace(' per ', ' / ')}</> : '…'}
                   <span className="dim"> · spacing {vp.tickSpacing}</span>
                   {(() => {
                     const bal = recs?.pools[vp.pool]?.profiles.balanced

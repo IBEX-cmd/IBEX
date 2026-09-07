@@ -493,6 +493,20 @@ export function positionAmounts(liquidity: bigint, tick: number, lower: number, 
 export const tickToPrice = (tick: number, dec0: number, dec1: number) =>
   Math.pow(1.0001, tick) * Math.pow(10, dec0 - dec1)
 
+/** Which way round a pool's price reads naturally (2026-09-08): quote in the
+ *  more money-like token — USDG over WETH over anything else. A pool whose
+ *  token0 is the natural quote (WETH/AI: AI per WETH is the raw order) is
+ *  shown inverted, as WETH per AI, which is how DexScreener and every trader
+ *  reads it; the raw order made a 9x rally in AI look like a collapse. */
+const QUOTE_RANK: Record<string, number> = { USDG: 2, WETH: 1 }
+export const quoteInToken0 = (vp: VaultPool): boolean =>
+  (QUOTE_RANK[vp.token0.symbol] ?? 0) > (QUOTE_RANK[vp.token1.symbol] ?? 0)
+/** raw token1-per-token0 price -> the price as shown */
+export const shownPrice = (vp: VaultPool, price10: number): number => quoteInToken0(vp) && price10 > 0 ? 1 / price10 : price10
+/** "USDG per NVDA", "WETH per AI" */
+export const priceLabel = (vp: VaultPool): string =>
+  quoteInToken0(vp) ? `${vp.token0.symbol} per ${vp.token1.symbol}` : `${vp.token1.symbol} per ${vp.token0.symbol}`
+
 /** Decimal places that keep a price of this size readable: two above 1000,
  *  four above 1, and for a sub-1 price (WETH per CASHCAT ≈ 0.0000088) three
  *  significant digits — two decimals rendered such a header as "0". */

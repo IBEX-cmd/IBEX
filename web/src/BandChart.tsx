@@ -9,7 +9,7 @@ import {
   type IChartApi, type IPriceLine, type IPrimitivePaneRenderer, type IPrimitivePaneView,
   type ISeriesApi, type ISeriesPrimitive, type SeriesAttachedParameter, type Time,
 } from 'lightweight-charts'
-import { pricePrecision, tickToPrice, type VaultPool, type VaultPosition } from './vaultdata'
+import { priceLabel, pricePrecision, quoteInToken0, shownPrice, tickToPrice, type VaultPool, type VaultPosition } from './vaultdata'
 
 type Tf = '5m' | '1h' | '1d'
 /** GeckoTerminal path + how many candles: a day of 5m, two weeks of 1h, half a year of 1d */
@@ -42,10 +42,14 @@ async function fetchCandles(vp: VaultPool, tf: Tf, signal: AbortSignal): Promise
     meta?: { base?: { address?: string } }
   }
   const base = (j.meta?.base?.address ?? '').toLowerCase()
-  let invert: boolean
-  if (base === vp.token0.addr.toLowerCase()) invert = false
-  else if (base === vp.token1.addr.toLowerCase()) invert = true
+  // GeckoTerminal quotes its base in its quote: base == token0 means the rows
+  // are token1 per token0. Invert whenever that differs from the orientation
+  // the app shows for this pool (USDG over WETH over the rest; see shownPrice)
+  let rowsAreT1perT0: boolean
+  if (base === vp.token0.addr.toLowerCase()) rowsAreT1perT0 = true
+  else if (base === vp.token1.addr.toLowerCase()) rowsAreT1perT0 = false
   else throw new Error('GeckoTerminal pair does not match this pool')
+  const invert = rowsAreT1perT0 === quoteInToken0(vp)
   const rows = j.data?.attributes?.ohlcv_list ?? []
   const out: Candle[] = []
   const seen = new Set<number>()
@@ -326,30 +330,34 @@ export default function BandChart({ vp, positions, tick }: {
     for (const l of lines.current) cs.removePriceLine(l)
     lines.current = []
     const many = positions.length > 1
+    // band edges in the shown orientation: when the price is inverted for
+    // display, the upper tick becomes the lower shown price, so sort after
+    const edges = (p: VaultPosition) => {
+      const a = shownPrice(vp, tickToPrice(p.tickLower, dec0, dec1)), b = shownPrice(vp, tickToPrice(p.tickUpper, dec0, dec1))
+      return { lo: Math.min(a, b), hi: Math.max(a, b) }
+    }
     bp.set(positions.map((p) => {
       const inRange = tick != null && tick >= p.tickLower && tick < p.tickUpper
-      return {
-        lo: tickToPrice(p.tickLower, dec0, dec1), hi: tickToPrice(p.tickUpper, dec0, dec1),
-        fill: inRange ? 'rgba(61,220,132,0.13)' : 'rgba(224,179,65,0.11)',
-      }
+      return { ...edges(p), fill: inRange ? 'rgba(61,220,132,0.13)' : 'rgba(224,179,65,0.11)' }
     }))
     for (const p of positions) {
       const inRange = tick != null && tick >= p.tickLower && tick < p.tickUpper
       const color = inRange ? GREEN_DIM : WARN
       const tag = many ? `#${p.tokenId} ` : ''
+      const { lo, hi } = edges(p)
       lines.current.push(
-        cs.createPriceLine({ price: tickToPrice(p.tickUpper, dec0, dec1), color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: `${tag}max` }),
-        cs.createPriceLine({ price: tickToPrice(p.tickLower, dec0, dec1), color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: `${tag}min` }),
+        cs.createPriceLine({ price: hi, color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: `${tag}max` }),
+        cs.createPriceLine({ price: lo, color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: `${tag}min` }),
       )
     }
     if (price != null) {
       const inAny = positions.some((p) => tick! >= p.tickLower && tick! < p.tickUpper)
       lines.current.push(cs.createPriceLine({
-        price, color: inAny || positions.length === 0 ? GREEN : WARN, lineWidth: 1, lineStyle: LineStyle.Dotted,
+        price: shownPrice(vp, price), color: inAny || positions.length === 0 ? GREEN : WARN, lineWidth: 1, lineStyle: LineStyle.Dotted,
         axisLabelVisible: true, title: 'now',
       }))
     }
-  }, [positions, tick, price, dec0, dec1, vp.pool, lastClose])   // lastClose: re-run once candles exist, so the lines land on a scaled chart
+  }, [positions, tick, price, dec0, dec1, vp, lastClose])   // lastClose: re-run once candles exist, so the lines land on a scaled chart
 
   return (
     <div className="chartwrap" ref={wrap}>
@@ -369,7 +377,7 @@ export default function BandChart({ vp, positions, tick }: {
           )}
         </span>
         <span className="dim">
-          {note || <>{vp.token1.symbol} per {vp.token0.symbol} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · band and price from the chain</>}
+          {note || <>{priceLabel(vp)} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · band and price from the chain</>}
         </span>
       </div>
     </div>
