@@ -206,7 +206,16 @@ export default function BandChart({ vp, positions, tick }: {
     }
     fitRef.current = fit
     touched.current = false
-    const mark = () => { if (!touched.current) { touched.current = true; setViewTouched(true) } }
+    // click to grab: from a mousedown until the pointer leaves, the wheel zooms
+    // the chart (user, 2026-09-07: "the chart won't scroll"); otherwise it
+    // scrolls the page, so scrolling past the chart never zooms it by accident
+    const grab = (on: boolean) => c.applyOptions({ handleScroll: { mouseWheel: on }, handleScale: { mouseWheel: on } })
+    const mark = () => {
+      grab(true)
+      if (!touched.current) { touched.current = true; setViewTouched(true) }
+    }
+    const release = () => grab(false)
+    el.addEventListener('mouseleave', release)
     // touch counts only when the chart consumes the gesture — a sideways drag
     // or a pinch. A vertical swipe passes through to the page (vertTouchDrag
     // is off) and must not switch the automatic fit off (review, 2026-09-07)
@@ -230,6 +239,7 @@ export default function BandChart({ vp, positions, tick }: {
     return () => {
       ro.disconnect()
       el.removeEventListener('mousedown', mark)
+      el.removeEventListener('mouseleave', release)
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
       lines.current = []
@@ -341,7 +351,7 @@ export default function BandChart({ vp, positions, tick }: {
           )}
         </span>
         <span className="dim">
-          {note || <>{vp.token1.symbol} per {vp.token0.symbol} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · band and price from the chain</>}
+          {note || <>{vp.token1.symbol} per {vp.token0.symbol} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · band and price from the chain · <span title="a click grabs the chart: then the wheel zooms and a drag pans; move the pointer off and the wheel scrolls the page again">click to zoom</span></>}
         </span>
       </div>
     </div>
