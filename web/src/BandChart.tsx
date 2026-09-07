@@ -120,12 +120,20 @@ export default function BandChart({ vp, positions, tick }: {
   const bands = useRef<BandPrimitive | null>(null)
   const lines = useRef<IPriceLine[]>([])
   const fitRef = useRef<() => void>(() => {})
+  const capsRef = useRef<() => void>(() => {})
   const touched = useRef(false)   // the user zoomed or dragged: from then on their view wins over refits
   const [viewTouched, setViewTouched] = useState(false)   // shows the reset link
+  // price axis: linear shows the coin's story (a collapse reads as a collapse);
+  // log makes a percentage band the same height anywhere. Linear by default.
+  const [logScale, setLogScale] = useState(false)
   const resetView = () => { touched.current = false; setViewTouched(false); fitRef.current() }
   const [tf, setTf] = useState<Tf>('1h')
   const [note, setNote] = useState<string>('loading candles…')
   const [lastClose, setLastClose] = useState<number | null>(null)
+  useEffect(() => {
+    if (lastClose == null) return   // only once candles exist: options on an empty scale throw in the library's draw loop
+    chart.current?.priceScale('right').applyOptions({ mode: logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal })
+  }, [logScale, lastClose])   // lastClose: re-apply once the chart has data for a new pool
   // full screen: on a phone the chart is cramped in portrait; this takes the
   // whole screen and, where the browser lets a page ask (Android), turns it
   // sideways. iOS has no element fullscreen, so the button stays hidden there
@@ -165,31 +173,37 @@ export default function BandChart({ vp, positions, tick }: {
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
       },
       grid: { vertLines: { color: LINE }, horzLines: { color: LINE } },
-      // log scale: a percentage band is the same height anywhere on it, which
-      // is how ticks work, and a token that fell 8x no longer drags the axis
-      // below zero (a linear axis with a bottom margin did exactly that)
-      rightPriceScale: { borderVisible: false, mode: PriceScaleMode.Logarithmic, scaleMargins: { top: 0.08, bottom: 0.22 } },
-      // fixed edges: a pan stops at the first and last candle instead of
-      // dragging blank space in; zoom-out is capped to 'all candles visible'
-      // by minBarSpacing, set from the data in fit()
-      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true },
+      // linear by default with a log toggle (user, 2026-09-08: on log "the
+      // chart doesn't tell me anything about the coin"). A small bottom
+      // margin: the deep one that made room for volume was what dragged a
+      // token down 8x below zero on a linear axis; volume now overlaps the
+      // lowest candles instead, the usual charting look
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.06 } },
+      // fixed edges (a pan stops at the first and last candle) and the
+      // zoom-out cap (minBarSpacing) are applied in fit(), once candles exist:
+      // set on an empty chart, fixed edges throw inside the library's draw loop
+      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
       crosshair: { horzLine: { labelBackgroundColor: GREEN_DIM }, vertLine: { labelBackgroundColor: GREEN_DIM } },
-      // the wheel scrolls the page, never the chart: scrolling past the chart
-      // with the pointer over it zoomed the candles out and left them bunched
-      // (user, 2026-09-07). Drag pans, pinch zooms, the axes drag-scale; a
-      // vertical touch drag also passes through, so a phone can scroll past.
-      handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-      handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
+      // the wheel zooms the chart, always (user, 2026-09-08: the click-first
+      // version "moved only a tiny bit"; page scrolling over the chart is the
+      // accepted cost). Safe now because zoom-out is capped at 'all candles
+      // visible' and the edges are fixed, so a stray wheel can no longer
+      // bunch the candles. A vertical touch drag still passes through so a
+      // phone can scroll past.
+      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+      handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
     })
     const cs = c.addSeries(CandlestickSeries, {
       upColor: GREEN, downColor: RED, borderVisible: false, wickUpColor: GREEN, wickDownColor: RED,
       // the live pool price is its own line below; the series' last-close line would double it
       lastValueVisible: false, priceLineVisible: false,
     })
+    // volume as an overlay along the bottom fifth (a separate pane drew
+    // nothing and threw inside the library's draw loop — not pursued)
     const vs = c.addSeries(HistogramSeries, {
       priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false,
     })
-    c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 }, visible: false })
+    c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 }, visible: false })
     const bp = new BandPrimitive()
     cs.attachPrimitive(bp)
     chart.current = c; candles.current = cs; volume.current = vs; bands.current = bp
@@ -208,22 +222,22 @@ export default function BandChart({ vp, positions, tick }: {
       // the smallest bar spacing is the one that fits every candle in the
       // width, so a wheel zoom-out ends at 'all visible' rather than in
       // blank space (user, 2026-09-07: "the chart looks a bit funny")
+      caps()
+      c.timeScale().fitContent(); fitW = c.timeScale().width()
+    }
+    // zoom-out cap + fixed edges, from the current width and candle count;
+    // kept current on every resize even when the user owns the view
+    const caps = () => {
       const n = cs.data().length, tw = c.timeScale().width()
-      if (n > 0 && tw > 0) c.timeScale().applyOptions({ minBarSpacing: Math.max(0.5, tw / n) })
-      c.timeScale().fitContent(); fitW = tw
+      if (n > 0 && tw > 0) c.timeScale().applyOptions({ minBarSpacing: Math.max(0.5, tw / n), fixLeftEdge: true, fixRightEdge: true })
     }
     fitRef.current = fit
+    capsRef.current = caps
     touched.current = false
-    // click to grab: from a mousedown until the pointer leaves, the wheel zooms
-    // the chart (user, 2026-09-07: "the chart won't scroll"); otherwise it
-    // scrolls the page, so scrolling past the chart never zooms it by accident
-    const grab = (on: boolean) => c.applyOptions({ handleScroll: { mouseWheel: on }, handleScale: { mouseWheel: on } })
-    const mark = () => {
-      grab(true)
-      if (!touched.current) { touched.current = true; setViewTouched(true) }
-    }
-    const release = () => grab(false)
-    el.addEventListener('mouseleave', release)
+    // a wheel zoom, a click or a sideways drag hands the view to the user:
+    // refits stop until 'reset view' or a timeframe change
+    const mark = () => { if (!touched.current) { touched.current = true; setViewTouched(true) } }
+    el.addEventListener('wheel', mark, { passive: true })
     // touch counts only when the chart consumes the gesture — a sideways drag
     // or a pinch. A vertical swipe passes through to the page (vertTouchDrag
     // is off) and must not switch the automatic fit off (review, 2026-09-07)
@@ -239,15 +253,15 @@ export default function BandChart({ vp, positions, tick }: {
     el.addEventListener('touchstart', onTouchStart, { passive: true })
     el.addEventListener('touchmove', onTouchMove, { passive: true })
     const ro = new ResizeObserver(() => requestAnimationFrame(() => {
-      if (chart.current !== c || touched.current) return
+      if (chart.current !== c) return
       const tw = c.timeScale().width()
-      if (tw > 0 && tw !== fitW) fit()
+      if (tw > 0 && tw !== fitW) { if (touched.current) caps(); else fit() }
     }))
     ro.observe(el)
     return () => {
       ro.disconnect()
       el.removeEventListener('mousedown', mark)
-      el.removeEventListener('mouseleave', release)
+      el.removeEventListener('wheel', mark)
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
       lines.current = []
@@ -288,6 +302,7 @@ export default function BandChart({ vp, positions, tick }: {
         cs.setData(rows.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })))
         vs.setData(rows.map((r) => ({ time: r.time, value: r.volume, color: r.close >= r.open ? 'rgba(61,220,132,0.35)' : 'rgba(217,95,95,0.35)' })))
         if (!touched.current) fitRef.current()   // every refresh, until the user takes the view over
+        else capsRef.current()                   // their view stays; the zoom cap follows the new candle count
         first = false
         setLastClose(rows[rows.length - 1].close)
         setNote('')
@@ -297,6 +312,8 @@ export default function BandChart({ vp, positions, tick }: {
         const why = /Failed to fetch|429/.test(msg) ? 'GeckoTerminal is rate-limiting this address, try again in a minute' : msg.slice(0, 80)
         if (first) {
           // never leave another timeframe's candles under this one's label
+          // (and release the fixed edges: on an empty chart they throw)
+          chart.current?.timeScale().applyOptions({ fixLeftEdge: false, fixRightEdge: false })
           candles.current?.setData([]); volume.current?.setData([])
           setNote(`candles unavailable — ${why}`)
         } else {
@@ -354,12 +371,16 @@ export default function BandChart({ vp, positions, tick }: {
               {full ? 'exit full screen' : 'full screen'}
             </button>
           )}
+          <button className="fullbtn" onClick={() => setLogScale((v) => !v)}
+            title={logScale ? 'logarithmic price axis: a percentage band is the same height anywhere. Click for linear.' : 'linear price axis. Click for logarithmic, where a percentage band is the same height anywhere.'}>
+            {logScale ? 'log' : 'linear'}
+          </button>
           {viewTouched && (
             <button className="fullbtn" onClick={resetView} title="fit all candles again">reset view</button>
           )}
         </span>
         <span className="dim">
-          {note || <>{vp.token1.symbol} per {vp.token0.symbol} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · band and price from the chain · <span title="a click grabs the chart: then the wheel zooms and a drag pans; move the pointer off and the wheel scrolls the page again">click to zoom</span></>}
+          {note || <>{vp.token1.symbol} per {vp.token0.symbol} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · band and price from the chain</>}
         </span>
       </div>
     </div>
