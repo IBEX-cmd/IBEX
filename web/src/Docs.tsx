@@ -890,24 +890,29 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>Tokenized stocks are a special case.</strong> NVDA, TSLA, SPY
-          and the other stock tokens on the board are official Robinhood
-          tokens: each is backed by a share Robinhood holds, only Robinhood
-          mints and redeems them, and they trade on-chain around the clock.
-          Every stock token we list is checked against that issuer&apos;s
-          contract before listing; there are no look-alikes on the board. The
-          share itself, though, only trades in US hours. Outside them nothing
-          anchors the on-chain price to it except the issuer&apos;s willingness
-          to mint into a gap: thin supply can be pushed well above or below the
-          share, and the gap closes when fresh tokens arrive — we have watched
-          that happen within the same night. A band moved during such a window
-          would be built on a price that was never real. We measured our
-          listed stock pools minute by minute and, so far, they do not behave
-          that way: after hours and at weekends they are calmer than during
-          the session, with equal or deeper liquidity and steady trading. So
-          the keeper keeps them around the clock like any other pool, and we
-          re-measure after every long weekend; the day the data shows the
-          squeeze, keeping on those pools pauses outside US hours. What the
-          data did show it on was a stock token with a meme crowd trading
+          and the other stock tokens on the board are Robinhood&apos;s own:
+          tokenised debt securities issued by Robinhood Assets (Jersey)
+          Limited, each backed one to one by a share held at a US custodian.
+          What you hold is a claim on that issuer, not the share — no vote, no
+          shareholder rights, and dividends arrive as a multiplier on the token
+          rather than as cash. Every stock token we list is checked against the
+          issuer&apos;s contract before listing; there are no look-alikes on the
+          board. Two clocks matter. The share trades in US hours. The
+          token&apos;s primary market — the single authorised participant that
+          mints and redeems — and its on-chain Chainlink price feed both run on
+          Robinhood&apos;s 24-hour market: Sunday 20:00 to Friday 20:00 New York
+          time, closed on US market holidays. Inside that window fresh supply
+          arrives around the clock and the reference price moves with it.
+          Outside it, from Friday evening to Sunday evening and across
+          holidays, nothing is minted or redeemed and the feed stands still:
+          the pool price is the only price there is, and a band moved then is
+          built on whatever the pool alone says. We measured our listed stock
+          pools minute by minute and, so far, that window is the calm one:
+          weekend volatility is a third to a fifth of the session&apos;s,
+          liquidity is deeper, and prices drift with the news rather than snap
+          back at the open. So the keeper keeps them around the clock like any
+          other pool, and we re-measure after every long weekend. What the data
+          did show a squeeze on was a stock token with a meme crowd trading
           against it, which we have not listed. Hence the rule: a stock token
           is only ever listed against a hub asset, never as the other side of
           a meme pool.
