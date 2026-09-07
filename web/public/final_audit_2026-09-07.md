@@ -176,10 +176,13 @@ is, so the page stays true while the deployments wait for their timelocks.
   paths admit the vault owner directly. That last change came out of the review of the fix:
   the existing runbook reached the emergency path by repointing the adapter's staking manager
   to an EOA for two queued hours, and during that window every staked withdraw on the adapter
-  reverted. Seven mock-based tests cover every branch. Status: source only. The adapter is
-  immutable and repointing live positions to a new one bricks their exits, so the fix ships
-  with the next adapter deployment on new listings; the runbook now names the exit-blocking
-  window and keeps it as short as the queue allows.
+  reverted. A second review pass over the final source added one hardening (a re-run of the
+  emergency call resumes from wherever the NFT is) and four tests; eleven mock-based tests cover
+  every branch. Status: **deployed** as adapter v2 at `0x8CdbBA7131b6ef562f4B1A2c1149858154C02947`
+  (block 57065239, bytecode verified against the build) and named in every gauged listing from
+  now on. The adapter is immutable and repointing live positions to a new one bricks their
+  exits, so the sixteen entries listed before today stay on v1, whose runbook names the
+  exit-blocking window and keeps it as short as the queue allows.
 - **Documented, not coded:** ten of the older phantom fee-helper entries carry their token pair
   in name order rather than address order. Harmless (they hold only token allowances), but a
   re-listing of one must sort the arguments under v5. The listing runbook says so.
