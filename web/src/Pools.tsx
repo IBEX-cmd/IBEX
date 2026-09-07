@@ -89,7 +89,10 @@ export default function Pools({ onOpen, onHome }: {
       && b.in_range_pct >= PICK_MIN_IN_RANGE && netOf(vp) >= PICK_MIN_NET_PCT_DAY
   }
   const lane = VAULT_POOLS.filter((p) => p.venue === venue)
-  const byNet = (a: VaultPool, b: VaultPool) => netOf(b) - netOf(a)
+  // `|| 0`: two unmeasured pools are both -Infinity, and -Infinity minus
+  // -Infinity is NaN, which a sort comparator must never return (the order of
+  // such pairs became engine-dependent)
+  const byNet = (a: VaultPool, b: VaultPool) => (netOf(b) - netOf(a)) || 0
   const thinOf = (vp: VaultPool) => { const c = balOf(vp)?.capacity_usd; return c != null && c < THIN_USD }
   // four tiers, each by net: picks, other measured pools, thin books, then the
   // unmeasured in listing order — so "thin and unmeasured at the bottom" is true
