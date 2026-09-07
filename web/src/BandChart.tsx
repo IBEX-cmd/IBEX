@@ -118,6 +118,8 @@ export default function BandChart({ vp, positions, tick }: {
   const lines = useRef<IPriceLine[]>([])
   const fitRef = useRef<() => void>(() => {})
   const touched = useRef(false)   // the user zoomed or dragged: from then on their view wins over refits
+  const [viewTouched, setViewTouched] = useState(false)   // shows the reset link
+  const resetView = () => { touched.current = false; setViewTouched(false); fitRef.current() }
   const [tf, setTf] = useState<Tf>('1h')
   const [note, setNote] = useState<string>('loading candles…')
   const [lastClose, setLastClose] = useState<number | null>(null)
@@ -166,7 +168,12 @@ export default function BandChart({ vp, positions, tick }: {
       rightPriceScale: { borderVisible: false, mode: PriceScaleMode.Logarithmic, scaleMargins: { top: 0.08, bottom: 0.22 } },
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
       crosshair: { horzLine: { labelBackgroundColor: GREEN_DIM }, vertLine: { labelBackgroundColor: GREEN_DIM } },
-      handleScale: { axisPressedMouseMove: true },
+      // the wheel scrolls the page, never the chart: scrolling past the chart
+      // with the pointer over it zoomed the candles out and left them bunched
+      // (user, 2026-09-07). Drag pans, pinch zooms, the axes drag-scale; a
+      // vertical touch drag also passes through, so a phone can scroll past.
+      handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+      handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
     })
     const cs = c.addSeries(CandlestickSeries, {
       upColor: GREEN, downColor: RED, borderVisible: false, wickUpColor: GREEN, wickDownColor: RED,
@@ -191,8 +198,8 @@ export default function BandChart({ vp, positions, tick }: {
     const fit = () => { c.timeScale().fitContent(); fitW = c.timeScale().width() }
     fitRef.current = fit
     touched.current = false
-    const mark = () => { touched.current = true }
-    for (const ev of ['wheel', 'mousedown', 'touchstart'] as const) el.addEventListener(ev, mark, { passive: true })
+    const mark = () => { if (!touched.current) { touched.current = true; setViewTouched(true) } }
+    for (const ev of ['mousedown', 'touchstart'] as const) el.addEventListener(ev, mark, { passive: true })
     const ro = new ResizeObserver(() => requestAnimationFrame(() => {
       if (chart.current !== c || touched.current) return
       const tw = c.timeScale().width()
@@ -281,6 +288,9 @@ export default function BandChart({ vp, positions, tick }: {
             <button className="fullbtn" onClick={() => { void toggleFull() }} title={full ? 'back to the page' : 'fill the screen — sideways on a phone'}>
               {full ? 'exit full screen' : 'full screen'}
             </button>
+          )}
+          {viewTouched && (
+            <button className="fullbtn" onClick={resetView} title="fit all candles again">reset view</button>
           )}
         </span>
         <span className="dim">
