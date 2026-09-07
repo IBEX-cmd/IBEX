@@ -29,9 +29,10 @@ interface Candle { time: Time; open: number; high: number; low: number; close: n
  *  spend a fresh GeckoTerminal call each time (module-level: survives remounts) */
 const CANDLE_CACHE = new Map<string, { rows: Candle[]; at: number }>()
 
-/** GeckoTerminal quotes its `base` token in the `quote` token. The app quotes
- *  token1 per token0 everywhere, so a pool whose base is our token1 is
- *  inverted candle by candle (high and low swap). */
+/** GeckoTerminal quotes its `base` token in the `quote` token. The app shows
+ *  each pool in its most money-like token (vaultdata.quoteInToken0), so the
+ *  rows are inverted candle by candle (high and low swap) whenever the API's
+ *  orientation differs from the shown one. */
 async function fetchCandles(vp: VaultPool, tf: Tf, signal: AbortSignal): Promise<Candle[]> {
   const { path, limit } = TF[tf]
   const sep = path.includes('?') ? '&' : '?'
@@ -170,11 +171,10 @@ export default function BandChart({ vp, positions, tick }: {
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
       },
       grid: { vertLines: { color: LINE }, horzLines: { color: LINE } },
-      // linear by default with a log toggle (user, 2026-09-08: on log "the
-      // chart doesn't tell me anything about the coin"). A small bottom
-      // margin: the deep one that made room for volume was what dragged a
-      // token down 8x below zero on a linear axis; volume now overlaps the
-      // lowest candles instead, the usual charting look
+      // linear axis, one version (user, 2026-09-08). A small bottom margin:
+      // the deep one that made room for volume was what dragged a token down
+      // 8x below zero on a linear axis; volume now overlaps the lowest
+      // candles instead, the usual charting look
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.06 } },
       // fixed edges (a pan stops at the first and last candle) and the
       // zoom-out cap (minBarSpacing) are applied in fit(), once candles exist:
@@ -234,7 +234,24 @@ export default function BandChart({ vp, positions, tick }: {
     // a wheel zoom, a click or a sideways drag hands the view to the user:
     // refits stop until 'reset view' or a timeframe change
     const mark = () => { if (!touched.current) { touched.current = true; setViewTouched(true) } }
-    el.addEventListener('wheel', mark, { passive: true })
+    // a wheel counts only if it moved the view: at the zoom-out cap the
+    // library ignores a wheel-out, and a page scroll over the chart must not
+    // freeze the automatic fit for nothing (review, 2026-09-08)
+    // the library's own wheel listener sits on an inner element and updates
+    // the time scale synchronously, so: read the range in the capture phase
+    // (before it runs), compare in the bubble phase (after)
+    let wheelBefore: { from: number; to: number } | null = null
+    const onWheelCapture = () => { wheelBefore = c.timeScale().getVisibleLogicalRange() }
+    const onWheel = () => {
+      const b = wheelBefore, a = c.timeScale().getVisibleLogicalRange()
+      if (!b || !a) return
+      const span = Math.max(1, b.to - b.from)
+      // more than 1% of the span: a real zoom or pan, not the sub-bar nudge
+      // the library makes when it clamps at the cap
+      if (Math.abs(a.from - b.from) > 0.01 * span || Math.abs((a.to - a.from) - span) > 0.01 * span) mark()
+    }
+    el.addEventListener('wheel', onWheelCapture, { passive: true, capture: true })
+    el.addEventListener('wheel', onWheel, { passive: true })
     // touch counts only when the chart consumes the gesture — a sideways drag
     // or a pinch. A vertical swipe passes through to the page (vertTouchDrag
     // is off) and must not switch the automatic fit off (review, 2026-09-07)
@@ -258,7 +275,8 @@ export default function BandChart({ vp, positions, tick }: {
     return () => {
       ro.disconnect()
       el.removeEventListener('mousedown', mark)
-      el.removeEventListener('wheel', mark)
+      el.removeEventListener('wheel', onWheelCapture, { capture: true })
+      el.removeEventListener('wheel', onWheel)
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
       lines.current = []
