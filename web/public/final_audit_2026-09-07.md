@@ -164,10 +164,11 @@ is, so the page stays true while the deployments wait for their timelocks.
   no instant path any more and queues like the grants it undoes, so no single instant call can
   block withdrawals; a listing with the token pair swapped is refused at execute; and the
   operator's stake repair reaches the vault through a passthrough. The satellite fork suite
-  runs 18 tests, three of them new, all green. Status: built and tested, waiting for the
-  v4 to v5 handover (deploy, three queued calls, one hour, execute, accept), the same sequence
-  that moved v3 to v4 on Sep 3. Until the handover lands, the live satellite is v4 and the
-  "1-hour notice" caution above still applies.
+  runs 18 tests, three of them new, all green. Status: **live.** v5 is
+  `0x337f6b624EE166827f3BFe5c472171483E9eD2D9` (deploy block 57003156); the handover from v4 ran the same
+  evening by the sequence that moved v3 to v4 on Sep 3 (three queued calls, one hour, execute,
+  accept). The vault, its admin plane and the upgrade path are owned by v5. The first medium
+  finding above is therefore closed: no instant admin call can block a withdrawal.
 - **Aerodrome reward adapter** (`contracts/src/adapters/AerodromeRewardAdapter.sol`): the
   emergency unstake keeps its stake record until the vault actually holds the NFT, so a gauge
   that refuses to release leaves a retryable state instead of a stranded one; a vault-owner

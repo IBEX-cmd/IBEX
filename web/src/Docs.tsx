@@ -7,7 +7,7 @@ import feather from './assets/feather-dark.png'
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
 const ZAP = '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f'
-const ADMIN = '0xAC3D2017Aa5d94D0230f6A519cB129AE4FEc5567'   // IbexAdminSatellite v4 (2026-09-03)
+const ADMIN = '0x337f6b624EE166827f3BFe5c472171483E9eD2D9'   // IbexAdminSatellite v5 (2026-09-07)
 const scan = (a: string) => `https://robinhoodchain.blockscout.com/address/${a}`
 
 const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
@@ -970,12 +970,12 @@ export default function Docs({ onHome, scrollTo = null }: {
           change — has to be queued there and sits in public view for an hour
           before it can run. Anyone watching the contract sees it coming. The
           only instant admin powers are the brakes: pause, removing a pool,
-          revoking a keeper, revoking an approval. One honest caveat from the
-          September 2026 review: pulling a position adapter&apos;s approval is
-          a brake that also stops withdrawals on that adapter&apos;s pools
-          while it is pulled, so the hour of notice is a promise about changes,
-          not a guarantee of exit during it. Custody of the admin key is that
-          guarantee until the review&apos;s suggested change ships.
+          revoking a keeper, revoking a token allowance. None of them can stop
+          a withdrawal. The September 2026 review found one brake that could,
+          pulling a position adapter&apos;s approval, and the timelock was
+          replaced the same day with a version that queues that call like any
+          other change. So the hour of notice is also an hour in which you can
+          leave.
         </p>
 
         <h2 id="audit">Security review</h2>
@@ -992,11 +992,13 @@ export default function Docs({ onHome, scrollTo = null }: {
           The contracts came back with two mediums and eight lows, none of which
           puts principal at risk from outside the admin key, and each of which
           needs a redeploy or a timelock change rather than a hotfix. They are
-          recorded with their mitigations rather than papered over: the instant
-          approval brake can block exits for the notice hour (above); the
-          emergency-unstake path could strand a position if the gauge refuses,
-          so the runbook now simulates the call first; and a handful of
-          liveness edges. The full write-up, including what was checked and
+          recorded with their mitigations rather than papered over. The one that
+          mattered most, an instant brake that could block exits for the notice
+          hour, is closed: the timelock contract was replaced the same evening.
+          The emergency-unstake path that could strand a position if the gauge
+          refuses has its fix written and tested, waiting for the next adapter
+          deployment, with a runbook guard until then; and a handful of
+          liveness edges remain. The full write-up, including what was checked and
           found sound and the short list left open, is{' '}
           <a href="/final_audit_2026-09-07.md" target="_blank" rel="noreferrer">
             final_audit_2026-09-07.md
