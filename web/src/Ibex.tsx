@@ -411,9 +411,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   return (
     <div className="depform">
       <div className="formhead">
-        <span className="dim">{expert ? 'set your own band' : 'recommended bands'}</span>
+        {/* name the mode you are IN, then the switch; a bare "simple mode" link
+            next to the expert form read as the current mode (user, 2026-09-07) */}
+        <span className="dim">{expert ? 'expert mode · set your own band' : 'simple mode · recommended bands'}</span>
         <button className="linkbtn" onClick={() => onExpert(!expert)}>
-          {expert ? 'simple mode' : 'expert mode'}
+          {expert ? 'switch to simple mode' : 'switch to expert mode'}
         </button>
       </div>
       {/* a link brought this browser here: say what the first deposit will record */}

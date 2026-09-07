@@ -5,7 +5,7 @@
 // disagree. One instance is mounted at a time — the pool the user opened.
 import { useEffect, useRef, useState } from 'react'
 import {
-  CandlestickSeries, ColorType, createChart, HistogramSeries, LineStyle,
+  CandlestickSeries, ColorType, createChart, HistogramSeries, LineStyle, PriceScaleMode,
   type IChartApi, type IPriceLine, type IPrimitivePaneRenderer, type IPrimitivePaneView,
   type ISeriesApi, type ISeriesPrimitive, type SeriesAttachedParameter, type Time,
 } from 'lightweight-charts'
@@ -117,6 +117,7 @@ export default function BandChart({ vp, positions, tick }: {
   const bands = useRef<BandPrimitive | null>(null)
   const lines = useRef<IPriceLine[]>([])
   const fitRef = useRef<() => void>(() => {})
+  const touched = useRef(false)   // the user zoomed or dragged: from then on their view wins over refits
   const [tf, setTf] = useState<Tf>('1h')
   const [note, setNote] = useState<string>('loading candles…')
   const [lastClose, setLastClose] = useState<number | null>(null)
@@ -159,7 +160,10 @@ export default function BandChart({ vp, positions, tick }: {
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
       },
       grid: { vertLines: { color: LINE }, horzLines: { color: LINE } },
-      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.22 } },
+      // log scale: a percentage band is the same height anywhere on it, which
+      // is how ticks work, and a token that fell 8x no longer drags the axis
+      // below zero (a linear axis with a bottom margin did exactly that)
+      rightPriceScale: { borderVisible: false, mode: PriceScaleMode.Logarithmic, scaleMargins: { top: 0.08, bottom: 0.22 } },
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
       crosshair: { horzLine: { labelBackgroundColor: GREEN_DIM }, vertLine: { labelBackgroundColor: GREEN_DIM } },
       handleScale: { axisPressedMouseMove: true },
@@ -186,14 +190,18 @@ export default function BandChart({ vp, positions, tick }: {
     let fitW = -1
     const fit = () => { c.timeScale().fitContent(); fitW = c.timeScale().width() }
     fitRef.current = fit
+    touched.current = false
+    const mark = () => { touched.current = true }
+    for (const ev of ['wheel', 'mousedown', 'touchstart'] as const) el.addEventListener(ev, mark, { passive: true })
     const ro = new ResizeObserver(() => requestAnimationFrame(() => {
-      if (chart.current !== c) return
+      if (chart.current !== c || touched.current) return
       const tw = c.timeScale().width()
       if (tw > 0 && tw !== fitW) fit()
     }))
     ro.observe(el)
     return () => {
       ro.disconnect()
+      for (const ev of ['wheel', 'mousedown', 'touchstart'] as const) el.removeEventListener(ev, mark)
       lines.current = []
       chart.current = null; candles.current = null; volume.current = null; bands.current = null
       c.remove()
@@ -214,7 +222,8 @@ export default function BandChart({ vp, positions, tick }: {
         cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 10 ** -prec } })
         cs.setData(rows.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })))
         vs.setData(rows.map((r) => ({ time: r.time, value: r.volume, color: r.close >= r.open ? 'rgba(61,220,132,0.35)' : 'rgba(217,95,95,0.35)' })))
-        if (first) { fitRef.current(); first = false }
+        if (!touched.current) fitRef.current()   // every refresh, until the user takes the view over
+        first = false
         setLastClose(rows[rows.length - 1].close)
         setNote('')
       } catch (e) {
