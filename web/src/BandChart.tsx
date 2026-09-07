@@ -25,6 +25,9 @@ const GREEN = '#3ddc84', GREEN_DIM = '#1f7a4c', WARN = '#e0b341', RED = '#d95f5f
 const DIM = '#8b9a92', LINE = '#1e2b25'
 
 interface Candle { time: Time; open: number; high: number; low: number; close: number; volume: number }
+/** last answer per pool+timeframe, so flipping between timeframes does not
+ *  spend a fresh GeckoTerminal call each time (module-level: survives remounts) */
+const CANDLE_CACHE = new Map<string, { rows: Candle[]; at: number }>()
 
 /** GeckoTerminal quotes its `base` token in the `quote` token. The app quotes
  *  token1 per token0 everywhere, so a pool whose base is our token1 is
@@ -220,12 +223,28 @@ export default function BandChart({ vp, positions, tick }: {
     const ctl = new AbortController()
     let first = true
     touched.current = false; setViewTouched(false)   // a new timeframe is a new data set: always fit it
+    const key = `${vp.pool}:${tf}`
     const load = async () => {
       try {
-        const rows = await fetchCandles(vp, tf, ctl.signal)
+        // GeckoTerminal rate-limits bursts (a 429 reaches the page as a bare
+        // "Failed to fetch"): reuse a recent answer when flipping between
+        // timeframes, and give one failed call a second try after a pause
+        const hit = CANDLE_CACHE.get(key)
+        let rows: Candle[]
+        if (first && hit && Date.now() - hit.at < REFRESH_MS) rows = hit.rows
+        else {
+          try { rows = await fetchCandles(vp, tf, ctl.signal) }
+          catch (e) {
+            if (ctl.signal.aborted) throw e
+            await new Promise((r) => setTimeout(r, 2500))
+            if (ctl.signal.aborted) throw e
+            rows = await fetchCandles(vp, tf, ctl.signal)
+          }
+          CANDLE_CACHE.set(key, { rows, at: Date.now() })
+        }
         const cs = candles.current, vs = volume.current
         if (!cs || !vs || ctl.signal.aborted) return
-        if (!rows.length) { setNote('GeckoTerminal has no candles for this pool yet'); return }
+        if (!rows.length) { cs.setData([]); vs.setData([]); setNote('GeckoTerminal has no candles for this pool yet'); return }
         const prec = pricePrecision(rows[rows.length - 1].close)
         cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 10 ** -prec } })
         cs.setData(rows.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })))
@@ -236,8 +255,15 @@ export default function BandChart({ vp, positions, tick }: {
         setNote('')
       } catch (e) {
         if (ctl.signal.aborted) return
-        // a failed refresh leaves the earlier candles drawn; say so rather than "unavailable"
-        setNote(`${first ? 'candles unavailable' : 'candles not refreshed'} — ${String((e as Error)?.message ?? e).slice(0, 80)}`)
+        const msg = String((e as Error)?.message ?? e)
+        const why = /Failed to fetch|429/.test(msg) ? 'GeckoTerminal is rate-limiting this address, try again in a minute' : msg.slice(0, 80)
+        if (first) {
+          // never leave another timeframe's candles under this one's label
+          candles.current?.setData([]); volume.current?.setData([])
+          setNote(`candles unavailable — ${why}`)
+        } else {
+          setNote(`candles not refreshed — ${why}`)   // the earlier candles stay drawn
+        }
       }
     }
     void load()
