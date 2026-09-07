@@ -103,7 +103,7 @@ export default function App() {
   const SOAK_WALLET = '0x0000000000000000000000000000000000000000'
   // || not ??: an empty string in storage (poisoned by an old build, or a
   // cleared input) must fall through to the default, not shadow it
-  const [wallet, setWallet] = useState<string>(params.get('wallet') || localStorage.getItem('wallet') || SOAK_WALLET)
+  const [wallet, setWallet] = useState<string>(params.get('wallet') || (() => { try { return localStorage.getItem('wallet') } catch { return null } })() || SOAK_WALLET)
   const [pools, setPools] = useState<PoolView[]>([])
   const [wv, setWv] = useState<WalletView | null>(null)
   const [updated, setUpdated] = useState<string>('')

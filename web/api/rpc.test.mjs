@@ -1,0 +1,40 @@
+// Accept/reject cases for the relay's request validator. Runs before every
+// build (package.json), so a loosened regex or allowlist cannot ship unnoticed
+// (gate-2 review 2026-09-07). `node api/rpc.test.mjs`
+import assert from 'node:assert/strict'
+import { validLogsRequest, upstreamBody } from './rpc.js'
+
+const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
+const POOL = '0xEbc250ae14467403029D4943CA4ad4B53B511f34'
+const CREATED = '0x122df793e932991c659ba0d9c044844fa40f9e9d8ef31c49a72f20eaf0731064'
+const SWAP = '0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67'
+const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
+const req = (filter, extra = {}) => ({ jsonrpc: '2.0', id: 1, method: 'eth_getLogs', params: [filter], ...extra })
+
+// the dashboard's own shapes pass
+assert.equal(validLogsRequest(req({ address: VAULT, topics: [CREATED, null, ['0x' + '11'.repeat(32)]], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
+assert.equal(validLogsRequest(req({ address: POOL, topics: [SWAP], fromBlock: '0x3000000', toBlock: '0x30dbba0' })), null) // 900_000 span
+// refusals
+const cases = [
+  [req({ address: POOL, topics: [SWAP], fromBlock: '0x3000000', toBlock: 'latest' }), /toBlock/],
+  [req({ address: POOL, topics: [SWAP], fromBlock: '0x3000000', toBlock: '0x30dbba1' }), /price window/],   // 900_001
+  [req({ address: POOL, topics: [SWAP], fromBlock: '0x30dbba1', toBlock: '0x3000000' }), /price window/],   // negative
+  [req({ address: POOL, topics: [CREATED], fromBlock: '0x2a12e83' }), /not a vault contract/],
+  [req({ address: VAULT, topics: [TRANSFER], fromBlock: '0x2a12e83' }), /not a dashboard event/],
+  [req({ address: VAULT, topics: [], fromBlock: '0x2a12e83' }), /topics/],
+  [req({ address: VAULT, topics: [CREATED], fromBlock: '0x1' }), /before the vault/],
+  [req({ address: VAULT, topics: [CREATED] }), /fromBlock required/],
+  [req({ address: VAULT, topics: [CREATED], fromBlock: '0x2a12e83', blockHash: '0x00' }), /blockHash/],
+  [req({ address: 'vault', topics: [CREATED], fromBlock: '0x2a12e83' }), /address/],
+  [{ jsonrpc: '2.0', method: 'eth_call', params: [{}] }, /eth_getLogs only/],
+  [[req({ address: VAULT, topics: [CREATED], fromBlock: '0x2a12e83' })], /one request/],
+]
+for (const [body, re] of cases) {
+  const r = validLogsRequest(body)
+  assert.ok(r && re.test(r), `expected ${re} for ${JSON.stringify(body).slice(0, 80)}, got ${r}`)
+}
+// only validated fields travel upstream
+const up = upstreamBody(req({ address: VAULT, topics: [CREATED], fromBlock: '0x2a12e83', toBlock: 'latest', extra: 'x' }, { junk: true }))
+assert.deepEqual(Object.keys(up.params[0]).sort(), ['address', 'fromBlock', 'toBlock', 'topics'])
+assert.deepEqual(Object.keys(up).sort(), ['id', 'jsonrpc', 'method', 'params'])
+console.log(`rpc.test: ${cases.length + 2} accept/reject cases ok`)

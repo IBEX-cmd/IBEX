@@ -359,6 +359,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       address: ZAP!, abi: ZAP_ABI, functionName: 'zap',
       args: [sell.addr, buy.addr, p.amountIn, p.amountIn, venue.kind, venue.addr,
              vp.venue === 'uni' ? feePips : vp.tickSpacing, p.minOut, deadline],
+    }).catch((e) => {
+      // the zap's own refusals in plain words (gate-2 review 2026-09-07)
+      const n = revertName(e)
+      if (n === 'Undersold') throw new Error('The price moved more than 1% while the swap was pending — nothing was sold. Try again.')
+      if (n === 'Expired') throw new Error('The 20-minute deadline passed before the swap confirmed — nothing was sold. Try again.')
+      throw e
     })
     // Read what the swap paid out of its own receipt. A balance delta would
     // also count anything else that landed in the same window — a keeper
@@ -399,6 +405,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         // and never sells a second slice (audit 2026-09-07)
         setV0(formatUnits(d0, vp.token0.decimals)); setV1(formatUnits(d1, vp.token1.decimals))
         zapped.current = { key: `${vp.poolId}:${d0}:${d1}:${effWidth}`, d0, d1 }
+      } else if ((a0 === 0n) !== (a1 === 0n)) {
+        // the on-screen quote promised a swap and a centred band; the live
+        // re-price could not size one (impact wider than the band, or a
+        // dust slice). Falling through would place a single-sided range
+        // order with auto-rebalance ON — not what the button said
+        // (gate-2 review 2026-09-07)
+        throw new Error('The pool moved and the swap could not be sized — close and re-open the form to re-quote. Nothing was deposited.')
       }
     }
     for (const [amt, tok] of [[d0, vp.token0], [d1, vp.token1]] as const) {
@@ -857,11 +870,13 @@ function depositRefusal(e: unknown, reprice: string): string | null {
     'This pool cannot give the vault a 5-minute average price yet, so deposits are '
     + 'refused for safety. This is a pool setting, not your wallet — it is being '
     + 'raised; try again in a few minutes.')
-  // Only an EMPTY revert gets rewritten: viem ends that one message with
-  // "reverted." and nothing else; matching loosely would swallow the named
-  // errors above
+  // Only an EMPTY revert gets rewritten. viem's shortMessage is the bare
+  // 'The contract function "x" reverted.' for a DECODED error too (the name
+  // lives in the cause), so the suffix test alone matched DeadlineExpired and
+  // every other named error the ABI now carries — and sent the user to
+  // re-price for a stale deadline (gate-2 review 2026-09-07). No name = empty.
   const m = (e as { shortMessage?: string })?.shortMessage ?? ''
-  if (m.endsWith('reverted.')) return `The pool moved and this band cannot mint from these amounts. ${reprice}`
+  if (!name && m.endsWith('reverted.')) return `The pool moved and this band cannot mint from these amounts. ${reprice}`
   return null
 }
 
@@ -1357,12 +1372,12 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                     return (
                       <>
                         {apr != null && (
-                          <span className="dim" title="Fees + UP emissions the recorder measured for the balanced band, annualised. Before impermanent loss and gas; today's rate, not a forecast.">
+                          <span className="dim" title="What the recorder measured for the balanced band, annualised: UP emissions on gauged pools, swap fees on fee-lane pools. Before impermanent loss and gas; today's rate, not a forecast.">
                             {' '}· ≈{fmtApr(apr)} APR income
                           </span>
                         )}
                         {bal && netPctDay(bal) != null && (
-                          <span className="dim" title="What the balanced band netted per day over the recorded window: fees + emissions, minus impermanent loss with its rebalances included, against holding (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas is not in it — it is the separate dollars-per-day figure. A short-window daily rate, not a forecast.">
+                          <span className="dim" title="What the balanced band netted per day over the recorded window: emissions on gauged pools, swap fees on fee-lane pools, minus impermanent loss with its rebalances included, against holding (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas is not in it — it is the separate dollars-per-day figure. A short-window daily rate, not a forecast.">
                             {' '}· {fmtNetDay(netPctDay(bal)!)}/day net of IL
                           </span>
                         )}
@@ -1384,7 +1399,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               )}
 
               {isOwner && openForm === vp.poolId && account && (
-                <DepositForm vp={vp} account={account} balances={balFor(vp)}
+                <DepositForm key={`${vp.poolId}:${account}`} vp={vp} account={account} balances={balFor(vp)}
                   recs={recs?.pools[vp.pool] ?? null} recAge={recAge}
                   expert={expert} onExpert={setExpert}
                   run={run} busy={busy} status={status} onDone={() => setOpenForm(null)} />
@@ -1500,6 +1515,16 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'claimStakingRewards', args: [p.tokenId],
                             }))}>Claim rewards</button>
                         )}
+                        {!vp.gauged && (
+                          // fee-lane pools have no gauge, so the only way to
+                          // realise fees without a rebalance or a close is
+                          // the vault's harvest (gate-2 review 2026-09-07)
+                          <button className="act" disabled={!!busy}
+                            title="collects the trading fees this position has earned so far, minus the performance fee"
+                            onClick={() => run(`claiming fees #${p.tokenId}`, () => sendTx({
+                              address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'harvest', args: [p.tokenId],
+                            }).catch((e) => { if (revertName(e) === 'NoFeesToHarvest') throw new Error('No fees to claim yet.'); throw e }))}>Claim fees</button>
+                        )}
                         <button className="act" disabled={!!busy}
                           onClick={() => run(`rebalancing #${p.tokenId}`, () => sendTx({
                             address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'manualSnuggle', args: [p.tokenId],
@@ -1530,7 +1555,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       <ParamsEditor p={p} vp={vp} run={run} busy={busy} onDone={() => setEditing(null)} />
                     )}
                     {isOwner && adding === p.tokenId && account && (
-                      <AddFunds p={p} vp={vp} sqrtP={st?.sqrtP} account={account} balances={balFor(vp)}
+                      <AddFunds key={`${p.tokenId}:${account}`} p={p} vp={vp} sqrtP={st?.sqrtP} account={account} balances={balFor(vp)}
                         run={run} busy={busy} onDone={() => setAdding(null)} />
                     )}
                   </article>

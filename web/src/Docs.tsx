@@ -362,7 +362,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>The net figure is the one the order is built on.</strong> Each
           card also shows what the balanced band netted per day over the
-          recorded window: fees and emissions, minus impermanent loss with the
+          recorded window: emissions on gauged pools, trading fees on fee-lane
+          pools, minus impermanent loss with the
           band&apos;s own rebalances included, measured against simply holding
           the two tokens. There is no swap cost to deduct: the vault never
           swaps on a rebalance, it re-mints the band single-sided against the
@@ -740,9 +741,11 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>It reads a time-weighted average, not spot.</strong> The
           decision is made against a TWAP taken on-chain, so a single wick or a
-          momentary manipulation does not move your position. A deposit is also
-          refused if spot and TWAP disagree too much, which is a cheap defence
-          against being placed into a distorted market.
+          momentary manipulation does not move your position. A two-sided
+          deposit is also refused if spot and TWAP disagree too much, which is a
+          cheap defence against being placed into a distorted market; a
+          single-sided deposit takes the more conservative of the two prices
+          instead.
         </p>
         <p>
           <strong>You can make it wait.</strong> A delay means price must stay
@@ -767,8 +770,12 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="compound">Compounding and claiming</h2>
         <p>
-          Trading fees accrue to the position, and gauge emissions accrue to
-          it in UP. With auto-compound on, the fees collected at each rebalance
+          What a position earns depends on its lane. On a pool with a gauge the
+          vault stakes the position and it earns UP emissions; while staked it
+          does not collect the pool&apos;s trading fees, because on this
+          exchange a staked position&apos;s share of fees goes to the gauge
+          instead. On a fee-lane pool, with no gauge, trading fees accrue to
+          the position. With auto-compound on, the fees collected at each rebalance
           in the token the new band is minted with are folded back in, net of
           the performance fee, so the position grows itself; the fees in the
           other token are paid to your wallet at that same rebalance, since a
@@ -789,7 +796,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         <h2 id="gas">Gas</h2>
         <p>
           The keeper spends gas on your behalf, so you prepay a small amount into
-          a tank that only you can top up and only you can withdraw from. Each
+          a tank that only you can withdraw from. Each
           action measures the gas it actually consumed and charges your tank at a
           capped price — the cap means a gas spike cannot drain you. Every charge
           is an on-chain event you can audit.
@@ -969,13 +976,18 @@ export default function Docs({ onHome, scrollTo = null }: {
           touch your position — a new pool, a new keeper, a treasury or code
           change — has to be queued there and sits in public view for an hour
           before it can run. Anyone watching the contract sees it coming. The
-          only instant admin powers are the brakes: pause, removing a pool,
-          revoking a keeper, revoking a token allowance. None of them can stop
-          a withdrawal. The September 2026 review found one brake that could,
-          pulling a position adapter&apos;s approval, and the timelock was
-          replaced the same day with a version that queues that call like any
-          other change. So the hour of notice is also an hour in which you can
-          leave.
+          instant admin powers are the brakes — pause, removing a pool,
+          revoking a keeper, revoking a token allowance — and a handful of
+          tuning knobs: the performance fee (capped at 50% in the contract),
+          the allowed band widths, the price-check and slippage
+          settings, position caps and fee exemptions. None of them can stop a
+          withdrawal, and none of them can move funds; the fee knob is the one
+          worth knowing about, since a fee change applies to the next claim
+          without notice. The September 2026 review found one brake that
+          could block exits, pulling a position adapter&apos;s approval, and
+          the timelock was replaced the same day with a version that queues
+          that call like any other change. So the hour of notice is also an
+          hour in which you can leave.
         </p>
 
         <h2 id="audit">Security review</h2>
@@ -984,7 +996,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           web app, log relay — went through a full review on 7 September 2026:
           five independent passes, one per area, each reporting only defects
           with a concrete failure scenario, then a sixth pass over the fixes.
-          No critical finding in any area. Nine high-severity findings, none in
+          No critical finding in any area. Eight high-severity findings, none in
           the contracts, all fixed and deployed the same day; every medium
           outside the contracts likewise.
         </p>
@@ -996,15 +1008,32 @@ export default function Docs({ onHome, scrollTo = null }: {
           mattered most, an instant brake that could block exits for the notice
           hour, is closed: the timelock contract was replaced the same evening.
           The emergency-unstake path that could strand a position if the gauge
-          refuses has its fix written and tested, waiting for the next adapter
-          deployment, with a runbook guard until then; and a handful of
-          liveness edges remain. The full write-up, including what was checked and
+          refuses is fixed in a new adapter that every pool listed from now on
+          uses; the sixteen gauged pools listed before it keep the old adapter and a
+          runbook guard, because moving a live position between adapters is
+          what would strand it; and a handful of liveness edges remain. The full write-up, including what was checked and
           found sound and the short list left open, is{' '}
           <a href="/final_audit_2026-09-07.md" target="_blank" rel="noreferrer">
             final_audit_2026-09-07.md
           </a>{' '}
-          (the same file is docs/final_audit_2026-09-07.md in the repository). A second review of the same shape is due before
-          any app-store build.
+          (the same file is docs/final_audit_2026-09-07.md in the repository).
+        </p>
+        <p>
+          The second review, the one the launch gate asks for again before any
+          app-store build, ran the same evening over the code as it stood
+          after the first batch, timelock v5 and adapter v2 included. No
+          critical or high finding in the contracts, which now match the
+          repository build byte for byte; the two highs it did find were in
+          the numbers you see, not in the vault: the yield model had been
+          crediting trading fees to positions that are staked in a gauge,
+          which on this exchange earn emissions instead, so gauged pools&apos;
+          net figures were overstated; and the recommender was on course to
+          run out of memory on its box within a week. Both are fixed, with the
+          rest of that pass&apos;s findings, in{' '}
+          <a href="/final_audit_2026-09-07_gate2.md" target="_blank" rel="noreferrer">
+            final_audit_2026-09-07_gate2.md
+          </a>. Three contract lows from it wait on a decision and are recorded
+          there with their mitigations.
         </p>
 
         <h2 id="disclaimer">Disclaimer</h2>

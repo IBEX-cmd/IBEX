@@ -98,6 +98,11 @@ function wire(p: EthProvider) {
   if (!p.on || wiredProviders.has(p)) return
   wiredProviders.add(p)
   p.on('accountsChanged', (a) => {
+    // a wired-but-retired provider (injected, after the user moved to
+    // WalletConnect) must not overwrite the live account: the dashboard
+    // would show its address as owner and sign through the other wallet
+    // (gate-2 review 2026-09-07)
+    if (provider !== p) return
     account = ((a as string[])[0] as Address | undefined) ?? null
     if (!account) provider = null
     emit()
@@ -204,12 +209,29 @@ export async function sendTx(req: {
   // the headroom costs nothing.
   const gas = await client.estimateContractGas({ ...req, account } as any)
   const hash = await wc.writeContract({ ...(request as any), gas: (gas * 130n) / 100n })
-  const rcpt = await client.waitForTransactionReceipt({ hash, timeout: 180_000 })
+  let rcpt
+  try {
+    rcpt = await client.waitForTransactionReceipt({ hash, timeout: 180_000 })
+  } catch {
+    // slow inclusion is not failure: keep asking for the receipt, so a caller
+    // (the zap) never re-plans from pre-swap amounts for a swap that mined
+    // (gate-2 review 2026-09-07)
+    const until = Date.now() + 600_000
+    while (!rcpt && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 5_000))
+      rcpt = await client.getTransactionReceipt({ hash }).catch(() => undefined)
+    }
+    if (!rcpt) throw new Error(`Transaction ${hash.slice(0, 10)}… is still pending after 13 minutes — check your wallet before retrying.`)
+  }
   if (rcpt.status !== 'success') throw new Error(`Transaction reverted on-chain (${hash.slice(0, 10)}…)`)
   return hash
 }
 
 export const errText = (e: unknown): string => {
-  const any = e as { shortMessage?: string; message?: string }
-  return (any?.shortMessage || any?.message || String(e)).slice(0, 200)
+  const any = e as { shortMessage?: string; message?: string; cause?: { data?: { errorName?: string } } }
+  const short = (any?.shortMessage || any?.message || String(e)).slice(0, 200)
+  // a decoded custom error keeps its name only in the cause; shortMessage is
+  // the bare 'The contract function "x" reverted.' (gate-2 review 2026-09-07)
+  const n = any?.cause?.data?.errorName
+  return n && !short.includes(n) ? `${short} (${n})` : short
 }

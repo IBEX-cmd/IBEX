@@ -581,6 +581,9 @@ export const VAULT_WRITE_ABI = [
     outputs: [] },
   { name: 'manualSnuggle', type: 'function', stateMutability: 'nonpayable',
     inputs: [{ type: 'uint256' }], outputs: [] },
+  // fee-lane (gaugeless) pools realise trading fees through harvest
+  { name: 'harvest', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'uint256' }], outputs: [] },
   // The library's custom errors, so a revert reaches the user by name instead
   // of as a bare 4-byte signature. Without these viem cannot decode them, and
   // "PoolInactive" — a delisted pool — is not something to leave looking like a
@@ -594,7 +597,8 @@ export const VAULT_WRITE_ABI = [
        'InvalidRangeWidth', 'InvalidRebalanceDelay', 'CannotReferSelf',
        // manualSnuggle's two refusals (2026-09-06): named here so the
        // dashboard can say what they mean instead of showing 0x010f32d0
-       'PositionInRange', 'RebalanceWouldNotChangeRange'] as const)
+       'PositionInRange', 'RebalanceWouldNotChangeRange',
+       'NoFeesToHarvest', 'UseClaimStakingRewards'] as const)
     // `as const` must sit INSIDE the callback: the outer one cannot reach
     // through .map(), so `type` widens to string and fails abitype's Abi union.
     .map((name) => ({ name, type: 'error', inputs: [] } as const)),
@@ -939,7 +943,19 @@ async function fetchRecsFrom(url: string): Promise<BandRecs | null> {
     const r = await fetch(url, { cache: 'no-store' })
     if (!r.ok) return null
     const d = await r.json() as BandRecs
-    return d && d.pools && d.generated ? d : null
+    if (!d || !d.pools || !d.generated) return null
+    // one malformed profile in a published file used to white-page every
+    // visit to that pool (toFixed on a null); drop what does not parse and
+    // keep the rest (gate-2 review 2026-09-07)
+    const fin = (x: unknown) => typeof x === 'number' && Number.isFinite(x)
+    for (const pool of Object.values(d.pools) as { profiles?: Record<string, Partial<BandProfile> | undefined> }[]) {
+      if (!pool || typeof pool !== 'object' || !pool.profiles || typeof pool.profiles !== 'object') { if (pool) pool.profiles = {}; continue }
+      for (const k of Object.keys(pool.profiles)) {
+        const pr = pool.profiles[k]
+        if (!pr || !fin(pr.width_bps) || !fin(pr.delay_s) || !fin(pr.rebal_per_day) || !fin(pr.in_range_pct)) delete pool.profiles[k]
+      }
+    }
+    return d
   } catch { return null }
 }
 
@@ -982,6 +998,14 @@ export const ZAP_ABI = [
       { name: 'spacingOrFee', type: 'int24' }, { name: 'minOut', type: 'uint256' },
       { name: 'deadline', type: 'uint256' }],
     outputs: [{ type: 'uint256' }, { type: 'uint256' }] },
+  // the zap's refusals by name (gate-2 review 2026-09-07): Undersold is the
+  // slippage floor a user will actually meet
+  { name: 'Undersold', type: 'error', inputs: [{ type: 'uint256' }, { type: 'uint256' }] },
+  { name: 'Overspent', type: 'error', inputs: [{ type: 'uint256' }, { type: 'uint256' }] },
+  { name: 'RouterNotAllowed', type: 'error', inputs: [{ type: 'address' }] },
+  { name: 'Residue', type: 'error', inputs: [{ type: 'address' }, { type: 'uint256' }] },
+  ...(['Expired', 'SwapTooLarge', 'NothingIn', 'BadKind', 'Reentrancy'] as const)
+    .map((name) => ({ name, type: 'error', inputs: [] } as const)),
 ] as const
 
 /** Live tick and pool fee — what the zap needs to size the swap. The fee comes

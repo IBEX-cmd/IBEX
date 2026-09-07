@@ -138,7 +138,7 @@ export default function Pools({ onOpen, onHome }: {
             <p className="dim">
               Capacity is how much a pool can absorb before your deposit becomes
               the book — it matters more than any yield figure. The APR is what
-              the balanced band earned over the recorded window, fees plus
+              the balanced band earned over the recorded window (UP emissions on gauged pools, swap fees on fee-lane pools) plus
               emissions, annualised: gross income before impermanent loss and
               gas, today&apos;s rate rather than a promise.
             </p>
@@ -211,7 +211,7 @@ export default function Pools({ onOpen, onHome }: {
                 </span>
                 {bal && incomeApr(bal) != null && (
                   <span className="pcbig apr"
-                    title={`Income at the ${balName} band, annualised: swap fees ${fmtApr((bal.fees_pct_day ?? 0) * 365)} (estimated from the pool's fee growth) + UP emissions ${fmtApr((bal.emis_pct_day ?? 0) * 365)} (measured from the gauge rate and staked share), for a $${recs?.size_usd ?? 1000} position over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days. Before impermanent loss and gas — today's rate, not a forecast.`}>
+                    title={`Income at the ${balName} band, annualised: ${vp.gauged ? 'a staked position earns no swap fees on this exchange, so ' : `swap fees ${fmtApr((bal.fees_pct_day ?? 0) * 365)} (estimated from the pool's fee growth) + `}UP emissions ${fmtApr((bal.emis_pct_day ?? 0) * 365)} (measured from the gauge rate and staked share), for a $${recs?.size_usd ?? 1000} position over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days. Before impermanent loss and gas — today's rate, not a forecast.`}>
                     <span className="pcnum">{fmtApr(incomeApr(bal)!)}</span>
                     <span className="pclbl">APR</span>
                   </span>
@@ -227,7 +227,7 @@ export default function Pools({ onOpen, onHome }: {
                     through the path the position took. */}
                 {bal && netPctDay(bal) != null && (
                   <span className={fmtNetDay(netPctDay(bal)!).startsWith('-') ? 'neg' : ''}
-                    title={`What a $${recs?.size_usd ?? 1000} position at the ${balName} band netted per day over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days: fees + emissions, minus impermanent loss with its rebalances included, against holding the same tokens (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas is not in it (see the pool's dashboard). A daily rate over a short window — the ranking figure, not a forecast.`}>
+                    title={`What a $${recs?.size_usd ?? 1000} position at the ${balName} band netted per day over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days: emissions on gauged pools, swap fees on fee-lane pools, minus impermanent loss with its rebalances included, against holding the same tokens (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas is not in it (see the pool's dashboard). A daily rate over a short window — the ranking figure, not a forecast.`}>
                     <em>{fmtNetDay(netPctDay(bal)!)}</em>/day net of IL
                   </span>
                 )}
@@ -238,10 +238,10 @@ export default function Pools({ onOpen, onHome }: {
                   : thin ? 'thin book — a small deposit is most of it'
                   : rank ? (
                     <span className="pick" title={`Clears the same thresholds the scout applies (capacity ≥ $${PICK_MIN_CAPACITY_USD.toLocaleString()}, in range ≥ ${PICK_MIN_IN_RANGE}%, net ≥ ${PICK_MIN_NET_PCT_DAY}%/day after impermanent loss over the recorded window; keeper gas is separate) and ranks #${rank} by that net figure. Still a statistic, not a promise.`}>
-                      IBEX pick #{rank} · {vp.gauged ? 'fees + emissions' : 'fees only'}
+                      IBEX pick #{rank} · {vp.gauged ? 'emissions' : 'fees only'}
                     </span>
                   )
-                  : vp.gauged ? 'swap fees + UP emissions' : 'swap fees only'}
+                  : vp.gauged ? 'UP emissions' : 'swap fees only'}
                 <span className="pcgo">open →</span>
               </div>
             </button>

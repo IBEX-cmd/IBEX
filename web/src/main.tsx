@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from 'react'
+import { Component, StrictMode, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import Landing from './Landing'
 import Ibex from './Ibex'
@@ -46,4 +46,21 @@ function Router() {
   return <Landing onLaunch={() => go('#/pools')} />
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><Router /></StrictMode>)
+/** A render error in one view must not be a white page for the whole app
+ *  (gate-2 review 2026-09-07): show what happened and a way back. */
+class Boundary extends Component<{ children: ReactNode }, { err: string | null }> {
+  state = { err: null as string | null }
+  static getDerivedStateFromError(e: unknown) { return { err: String((e as { message?: string })?.message ?? e).slice(0, 200) } }
+  render() {
+    if (this.state.err) return (
+      <div style={{ padding: '2rem', fontFamily: 'system-ui, sans-serif' }}>
+        <p><strong>Something went wrong drawing this page.</strong></p>
+        <p style={{ opacity: 0.7 }}>{this.state.err}</p>
+        <p><a href="#/" onClick={() => setTimeout(() => location.reload(), 0)}>Back to the start</a></p>
+      </div>
+    )
+    return this.props.children
+  }
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><Boundary><Router /></Boundary></StrictMode>)

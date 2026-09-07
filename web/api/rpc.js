@@ -39,6 +39,27 @@ const TOPICS = new Set([
 ])
 const EARLIEST_BLOCK = 43_000_000
 const MAX_BODY = 8192
+// Gate-2 review 2026-09-07: the allowlist bounded WHAT could be asked, not
+// HOW MUCH. Swap/Sync are universal DEX events, so "Swap on the busiest pool
+// from block 43M to latest" was a maximal archive scan billed to the key, and
+// the per-IP throttle multiplies by instance count. Two bounds close it: the
+// price-window events (Swap, Sync) must name a numeric toBlock within the
+// dashboard's widest window (vaultdata LOOKBACK max 900_000), and every
+// other event may only be asked of the three contracts that emit it.
+const PRICE_TOPICS = new Set([
+  '0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67', // Swap
+  '0xcf2aa50876cdfbb541206f89af0ee78d44a2abf8d328e37fa4917f982149848a', // Sync
+])
+const MAX_PRICE_SPAN = 900_000
+const VAULT_CONTRACTS = new Set([
+  '0xa5d95af71bba66b1f3b31db657b5fa76f9c5f8ed', // vault proxy
+  '0x78f6e54bd2bd433ac13ac7eb55e7321a34c68fa1', // IbexGasBank (ActionCharged)
+  '0xe1eb68a9203928d4cf88ac4be03ee894d0e6ddb8', // StakingManager (ProtocolFeesDistributed, ReferralPaymentRedirected)
+])
+// a budget for the whole instance, so cost scales with instance count and
+// not with the number of IPs an abuser can bring
+const GLOBAL_PER_WINDOW = 1000
+let globalHits = []
 export const maxDuration = 20   // Vercel: a hung upstream must not hold the function for minutes
 const seen = new Map()
 const WINDOW_MS = 60_000, PER_WINDOW = 120   // a dashboard load is ~10-20 queries
@@ -49,7 +70,9 @@ function throttled(ip) {
   const hits = (seen.get(ip) || []).filter((t) => now - t < WINDOW_MS)
   hits.push(now)
   seen.set(ip, hits)
-  return hits.length > PER_WINDOW
+  globalHits = globalHits.filter((t) => now - t < WINDOW_MS)
+  globalHits.push(now)
+  return hits.length > PER_WINDOW || globalHits.length > GLOBAL_PER_WINDOW
 }
 
 export function validLogsRequest(body) {
@@ -70,7 +93,16 @@ export function validLogsRequest(body) {
   if (!Array.isArray(f.topics) || f.topics.length < 1 || f.topics.length > 4) return 'topics: 1 to 4'
   const ok = (x) => x === null || (typeof x === 'string' && /^0x[0-9a-fA-F]{64}$/.test(x))
   if (!ok(f.topics[0]) || f.topics[0] === null) return 'topics[0]: the event signature'
-  if (!TOPICS.has(f.topics[0].toLowerCase())) return 'topics[0]: not a dashboard event'
+  const topic0 = f.topics[0].toLowerCase()
+  if (!TOPICS.has(topic0)) return 'topics[0]: not a dashboard event'
+  if (PRICE_TOPICS.has(topic0)) {
+    if (typeof f.toBlock !== 'string' || f.toBlock === 'latest') return 'toBlock: a block number for price queries'
+    if (f.fromBlock === 'latest') return 'fromBlock: a block number for price queries'
+    const span = parseInt(f.toBlock, 16) - parseInt(f.fromBlock, 16)
+    if (!(span >= 0 && span <= MAX_PRICE_SPAN)) return `price window: at most ${MAX_PRICE_SPAN} blocks`
+  } else if (!VAULT_CONTRACTS.has(f.address.toLowerCase())) {
+    return 'address: not a vault contract for this event'
+  }
   for (const t of f.topics) {
     if (!(ok(t) || (Array.isArray(t) && t.length <= 8 && t.every(ok)))) return 'topics: 32-byte hex'
   }
