@@ -371,10 +371,10 @@ export default function BandChart({ vp, positions, tick }: {
               {full ? 'exit full screen' : 'full screen'}
             </button>
           )}
-          <button className="fullbtn" onClick={() => setLogScale((v) => !v)}
-            title={logScale ? 'logarithmic price axis: a percentage band is the same height anywhere. Click for linear.' : 'linear price axis. Click for logarithmic, where a percentage band is the same height anywhere.'}>
-            {logScale ? 'log' : 'linear'}
-          </button>
+          <span className="axispick">
+            <button className={logScale ? '' : 'on'} onClick={() => setLogScale(false)} title="linear price axis">linear</button>
+            <button className={logScale ? 'on' : ''} onClick={() => setLogScale(true)} title="logarithmic price axis: a percentage band is the same height anywhere">log</button>
+          </span>
           {viewTouched && (
             <button className="fullbtn" onClick={resetView} title="fit all candles again">reset view</button>
           )}

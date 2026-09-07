@@ -105,6 +105,7 @@
 .charttf button.on { color: var(--ib-green, #3ddc84); border-color: var(--ib-green-dim, #1f7a4c); }
 .chartbar a { color: var(--ib-dim, #8b9a92); }
 .charttf .fullbtn { margin-left: 8px; }
+.charttf .axispick { margin-left: 8px; }   /* linear | log, the active one lit like the timeframes */
 @media (max-width: 600px) { .bandchart { height: 210px; } }
 /* full screen: the chart takes the whole display, the bar stays under it */
 .chartwrap:fullscreen {
