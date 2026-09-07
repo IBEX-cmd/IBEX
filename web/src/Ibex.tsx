@@ -238,10 +238,10 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
   )
 }
 
-function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, onDone }: {
+function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, status, onDone }: {
   vp: VaultPool; account: `0x${string}`; balances: Balances | null
   recs: PoolRecs | null; recAge: string; expert: boolean; onExpert: (b: boolean) => void
-  run: Runner; busy: string; onDone: () => void
+  run: Runner; busy: string; status: string; onDone: () => void
 }) {
   const [v0, setV0] = useState('')
   const [v1, setV1] = useState('')
@@ -555,6 +555,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </span>
         </div>
       )}
+      {/* the page-level lines sit under the nav, out of view when the form is
+          scrolled to; a stuck 'depositing…' looked like dead buttons (user,
+          2026-09-08). Repeated here, where the click happened. */}
+      {busy && <div className="busy">{busy}… (the wallet may be waiting for you)</div>}
+      {status && <div className="err">{status}</div>}
     </div>
   )
 }
@@ -1330,7 +1335,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                 <DepositForm vp={vp} account={account} balances={balFor(vp)}
                   recs={recs?.pools[vp.pool] ?? null} recAge={recAge}
                   expert={expert} onExpert={setExpert}
-                  run={run} busy={busy} onDone={() => setOpenForm(null)} />
+                  run={run} busy={busy} status={status} onDone={() => setOpenForm(null)} />
               )}
 
               {(!isOwner || mine.length === 0) && openForm !== vp.poolId && recs?.pools[vp.pool] && (
