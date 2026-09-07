@@ -36,8 +36,10 @@ each lane earns.
 **The recommender loaded the whole telemetry history.** Parsed into memory it had reached
 one gigabyte on a box with under two gigabytes and no swap, growing fifty megabytes a day: an
 out-of-memory kill within about a week, after which the served file would have aged silently.
-Fixed: a seven-day window, which is also a better answer (a recent rate rather than a
-lifetime average).
+Fixed: a bounded window, which is also a better answer (a recent rate rather than a
+lifetime average). The first run with seven days still peaked at 1 GB because the daily files
+have grown with the pool count, so the window is five days; memory scales with pools times
+days and the unit's peak is worth watching as the scout keeps listing.
 
 ## Fixed in this batch
 
