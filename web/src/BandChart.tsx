@@ -171,7 +171,7 @@ export default function BandChart({ vp, positions, tick }: {
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
       },
       grid: { vertLines: { color: LINE }, horzLines: { color: LINE } },
-      // linear axis, one version (user, 2026-09-08). A small bottom margin:
+      // linear axis, one version (user, 2026-09-07). A small bottom margin:
       // the deep one that made room for volume was what dragged a token down
       // 8x below zero on a linear axis; volume now overlaps the lowest
       // candles instead, the usual charting look
@@ -181,7 +181,7 @@ export default function BandChart({ vp, positions, tick }: {
       // set on an empty chart, fixed edges throw inside the library's draw loop
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
       crosshair: { horzLine: { labelBackgroundColor: GREEN_DIM }, vertLine: { labelBackgroundColor: GREEN_DIM } },
-      // the wheel zooms the chart, always (user, 2026-09-08: the click-first
+      // the wheel zooms the chart, always (user, 2026-09-07: the click-first
       // version "moved only a tiny bit"; page scrolling over the chart is the
       // accepted cost). Safe now because zoom-out is capped at 'all candles
       // visible' and the edges are fixed, so a stray wheel can no longer
@@ -236,7 +236,7 @@ export default function BandChart({ vp, positions, tick }: {
     const mark = () => { if (!touched.current) { touched.current = true; setViewTouched(true) } }
     // a wheel counts only if it moved the view: at the zoom-out cap the
     // library ignores a wheel-out, and a page scroll over the chart must not
-    // freeze the automatic fit for nothing (review, 2026-09-08)
+    // freeze the automatic fit for nothing (review, 2026-09-07)
     // the library's own wheel listener sits on an inner element and updates
     // the time scale synchronously, so: read the range in the capture phase
     // (before it runs), compare in the bubble phase (after)

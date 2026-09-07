@@ -389,18 +389,21 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [VAULT, amt] })
       }
     }
+    // a vault refusal in plain words (the raw "reverted with signature 0x…"
+    // is what the user saw for a pool with too short an observation ring)
+    const plain = (e: unknown) => { const s = depositRefusal(e, 'Press max again to re-price, then try again.'); throw s ? new Error(s) : e }
     if (d0 > 0n && d1 > 0n) {
       await sendTx({
         address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'deposit',
         // the referrer travels only on the first deposit; the vault ignores it after that
         args: [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, referrerFor(account)],
-      })
+      }).catch(plain)
     } else {
       const tok = d0 > 0n ? vp.token0 : vp.token1
       await sendTx({
         address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'depositSingleSided',
         args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, effWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, referrerFor(account)],
-      })
+      }).catch(plain)
     }
     zapped.current = null
     setV0(''); setV1(''); onDone()
@@ -557,7 +560,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       )}
       {/* the page-level lines sit under the nav, out of view when the form is
           scrolled to; a stuck 'depositing…' looked like dead buttons (user,
-          2026-09-08). Repeated here, where the click happened. */}
+          2026-09-07). Repeated here, where the click happened. */}
       {busy && <div className="busy">{busy}… (the wallet may be waiting for you)</div>}
       {status && <div className="err">{status}</div>}
     </div>
@@ -747,23 +750,8 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
       // rewrite PoolInactive and TWAPDivergence — a delisted pool and a pool
       // being manipulated — into "try again in a moment", which is the opposite
       // of what either deserves.
-      const m = (e as { shortMessage?: string })?.shortMessage ?? ''
-      // The two the vault raises that a depositor can actually act on. Now that
-      // the ABI names them, a bare "PoolInactive()" would read as jargon for a
-      // transient when it means the opposite. The name is read from the decoded
-      // cause (2026-09-06): shortMessage never carried it, so these two branches
-      // had silently fallen into the generic "pool moved" text below.
-      const name = revertName(e)
-      if (name === 'PoolInactive') throw new Error(
-        'This pool has been delisted, so adds are switched off. Your position and '
-        + 'withdrawals are unaffected.')
-      if (name === 'TWAPDivergence') throw new Error(
-        'The pool price has moved sharply away from its recent average. Adds are held '
-        + 'until it settles — try again in a few minutes.')
-      if (m.endsWith('reverted.')) {
-        throw new Error('The pool moved and this band cannot mint from these amounts. '
-          + 'Close and reopen Add funds to re-price, then try again.')
-      }
+      const said = depositRefusal(e, 'Close and reopen Add funds to re-price, then try again.')
+      if (said) throw new Error(said)
       throw e
     }
     setV0(''); setV1(''); setClamped(''); onDone()
@@ -819,6 +807,33 @@ interface DepositTrace { base: PnlBase | null; real: RealPnlInputs | null }
  *  current one after snapping to the pool's tick spacing — so on a coarse pool
  *  the price must clear a whole grid step before either the keeper or this
  *  button can act. Anything else passes through as viem's own text. */
+/** The vault reverts a depositor can act on, in plain words; null when the
+ *  error is something else (callers rethrow it). `reprice` is the caller's own
+ *  hint for the empty-revert case. The name comes from the decoded cause
+ *  (2026-09-06): shortMessage never carries it. */
+function depositRefusal(e: unknown, reprice: string): string | null {
+  const name = revertName(e)
+  if (name === 'PoolInactive') return (
+    'This pool has been delisted, so adds are switched off. Your position and '
+    + 'withdrawals are unaffected.')
+  if (name === 'TWAPDivergence') return (
+    'The pool price has moved sharply away from its recent average. Adds are held '
+    + 'until it settles — try again in a few minutes.')
+  // the pool's observation ring is too short for the vault's 5-minute price
+  // check — a pool-setup gap, fixed by raising the ring (2026-09-07: seven
+  // listed pools had it, and it read as "reverted with signature 0x28658908")
+  if (name === 'TWAPObservationFailed') return (
+    'This pool cannot give the vault a 5-minute average price yet, so deposits are '
+    + 'refused for safety. This is a pool setting, not your wallet — it is being '
+    + 'raised; try again in a few minutes.')
+  // Only an EMPTY revert gets rewritten: viem ends that one message with
+  // "reverted." and nothing else; matching loosely would swallow the named
+  // errors above
+  const m = (e as { shortMessage?: string })?.shortMessage ?? ''
+  if (m.endsWith('reverted.')) return `The pool moved and this band cannot mint from these amounts. ${reprice}`
+  return null
+}
+
 function rebalanceRefusal(e: unknown): string {
   const name = revertName(e)
   if (name === 'PositionInRange') return 'In range — nothing to rebalance. The band only moves once the price has left it.'

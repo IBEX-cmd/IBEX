@@ -493,7 +493,7 @@ export function positionAmounts(liquidity: bigint, tick: number, lower: number, 
 export const tickToPrice = (tick: number, dec0: number, dec1: number) =>
   Math.pow(1.0001, tick) * Math.pow(10, dec0 - dec1)
 
-/** Which way round a pool's price reads naturally (2026-09-08): quote in the
+/** Which way round a pool's price reads naturally (2026-09-07): quote in the
  *  more money-like token — USDG over WETH over anything else. A pool whose
  *  token0 is the natural quote (WETH/AI: AI per WETH is the raw order) is
  *  shown inverted, as WETH per AI, which is how DexScreener and every trader
@@ -548,7 +548,7 @@ export const VAULT_WRITE_ABI = [
   // "PoolInactive" — a delisted pool — is not something to leave looking like a
   // transient failure.
   ...(['RestakeFailed', 'NotOwner', 'Expired', 'NoGauge', 'PoolInactive',
-       'TWAPDivergence', 'NoSuchPosition', 'AlreadyInGauge',
+       'TWAPDivergence', 'TWAPObservationFailed', 'NoSuchPosition', 'AlreadyInGauge',
        // manualSnuggle's two refusals (2026-09-06): named here so the
        // dashboard can say what they mean instead of showing 0x010f32d0
        'PositionInRange', 'RebalanceWouldNotChangeRange'] as const)
