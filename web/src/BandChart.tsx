@@ -198,11 +198,29 @@ export default function BandChart({ vp, positions, tick }: {
     // The library's own observer applies the new size in the same tick, so
     // the check runs a frame later.
     let fitW = -1
-    const fit = () => { c.timeScale().fitContent(); fitW = c.timeScale().width() }
+    // a drag on the price axis switches the library's autoscale off for good;
+    // a fit is only a fit if it turns it back on (review, 2026-09-07)
+    const fit = () => {
+      c.priceScale('right').applyOptions({ autoScale: true })
+      c.timeScale().fitContent(); fitW = c.timeScale().width()
+    }
     fitRef.current = fit
     touched.current = false
     const mark = () => { if (!touched.current) { touched.current = true; setViewTouched(true) } }
-    for (const ev of ['mousedown', 'touchstart'] as const) el.addEventListener(ev, mark, { passive: true })
+    // touch counts only when the chart consumes the gesture — a sideways drag
+    // or a pinch. A vertical swipe passes through to the page (vertTouchDrag
+    // is off) and must not switch the automatic fit off (review, 2026-09-07)
+    let t0: { x: number; y: number } | null = null
+    const onTouchStart = (e: TouchEvent) => {
+      t0 = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+      if (e.touches.length > 1) mark()
+    }
+    const onTouchMove = (e: TouchEvent) => {
+      if (t0 && e.touches.length === 1 && Math.abs(e.touches[0].clientX - t0.x) > Math.abs(e.touches[0].clientY - t0.y)) mark()
+    }
+    el.addEventListener('mousedown', mark, { passive: true })
+    el.addEventListener('touchstart', onTouchStart, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: true })
     const ro = new ResizeObserver(() => requestAnimationFrame(() => {
       if (chart.current !== c || touched.current) return
       const tw = c.timeScale().width()
@@ -211,7 +229,9 @@ export default function BandChart({ vp, positions, tick }: {
     ro.observe(el)
     return () => {
       ro.disconnect()
-      for (const ev of ['wheel', 'mousedown', 'touchstart'] as const) el.removeEventListener(ev, mark)
+      el.removeEventListener('mousedown', mark)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
       lines.current = []
       chart.current = null; candles.current = null; volume.current = null; bands.current = null
       c.remove()
