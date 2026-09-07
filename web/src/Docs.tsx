@@ -7,7 +7,7 @@ import feather from './assets/feather-dark.png'
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
 const ZAP = '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f'
-const ADMIN = '0x337f6b624EE166827f3BFe5c472171483E9eD2D9'   // IbexAdminSatellite v5 (2026-09-07)
+const ADMIN = '0x0D82A65fB3436Cb9692D777452e102788ffA8c68'   // IbexAdminSatellite v6 (2026-09-07)
 const scan = (a: string) => `https://robinhoodchain.blockscout.com/address/${a}`
 
 const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
@@ -977,17 +977,18 @@ export default function Docs({ onHome, scrollTo = null }: {
           change — has to be queued there and sits in public view for an hour
           before it can run. Anyone watching the contract sees it coming. The
           instant admin powers are the brakes — pause, removing a pool,
-          revoking a keeper, revoking a token allowance — and a handful of
-          tuning knobs: the performance fee (capped at 50% in the contract),
-          the allowed band widths, the price-check and slippage
-          settings, position caps and fee exemptions. None of them can stop a
-          withdrawal, and none of them can move funds; the fee knob is the one
-          worth knowing about, since a fee change applies to the next claim
-          without notice. The September 2026 review found one brake that
+          revoking a keeper, revoking a token allowance — and three small
+          knobs: position caps, fee exemptions and clearing a referrer. None
+          of them can stop a withdrawal, and none of them can move funds. The
+          performance fee (capped at 50% in the contract) and the tuning
+          settings — allowed band widths, the price-check and slippage bounds
+          — are queued too, so a fee change gets the same hour of notice as
+          everything else. The September 2026 review found one brake that
           could block exits, pulling a position adapter&apos;s approval, and
           the timelock was replaced the same day with a version that queues
-          that call like any other change. So the hour of notice is also an
-          hour in which you can leave.
+          that call like any other change, then again that night to queue the
+          fee and tuning knobs. So the hour of notice is also an hour in which
+          you can leave.
         </p>
 
         <h2 id="audit">Security review</h2>

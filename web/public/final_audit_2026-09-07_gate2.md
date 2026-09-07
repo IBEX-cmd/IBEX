@@ -108,13 +108,32 @@ All low. They are recorded here and in the deployment runbook's standing caution
 - Also for v6, from the web review: queue the performance-fee and config setters, so a fee
   change gets the same hour of notice as everything else.
 
+## Follow-up, the same night: the contract lows, closed
+
+All three contract lows and the vault-side candidate were decided and shipped the same
+night, each reviewed independently before deployment and verified on chain byte for byte
+against the build.
+
+- **Admin satellite v6** at `0x0D82A65fB3436Cb9692D777452e102788ffA8c68` (block 57111251), handover from v5 by the same three-call
+  sequence. A re-listing under a known id must keep the pool and both adapters, with the
+  gauge-liveness probe applied only to a new reward adapter so a removed pool whose gauge died
+  stays re-listable. The token-allowance revoke aimed at the fee-transfer helper is queue-only;
+  other spenders stay instant. The performance fee and the tuning settings are queued, so a fee
+  change gets the hour of notice. 23 fork tests, five new.
+- **Vault implementation** at `0xd9251709415ef508c17b6151b06fbdc8Dd3Bb212` linked to a new rebalance library at `0x492880185A571E0D11272B85dfcF37542fC752CD`, upgraded
+  through the v6 queue. `removePool` now stops the keeper's and the owner's own rebalances on the
+  pool as well as deposits; withdrawals are untouched. The manual rebalance gate moved into the
+  library, which freed 212 bytes in a vault that was 12 bytes from its size limit. Storage layout
+  unchanged, all 14 fork suites green (135 tests), the keeper treats the new revert as a benign
+  hold. Decision recorded with it: a pool is retired quietly by hiding it in the app, not by
+  removing it, since removal now stops keeping.
+- The box was rebooted onto the pending kernel with both services back, and the retired
+  host's ssh alias is gone from the operator's machine.
+
 ## Left to the operator
 
-- The box has a pending kernel and libc update; auto-reboot is off by design. Reboot in a
-  quiet window after confirming no pending keeper transaction; every unit is enabled and
-  every timer persistent.
-- The Mac's ssh config still carries the retired host's alias. Remove it; the old host key
-  in known_hosts is the only guard against the reflex fix landing on a stranger's machine.
+- Both items (the pending kernel reboot and the retired ssh alias) were done the same night;
+  see the follow-up above.
 
 ## The review of the fixes
 
