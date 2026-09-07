@@ -101,6 +101,7 @@ const AUSD = '0x4f11d7603D1B0D0f021Db552D8A6d88d7fa38ecf' as const  // Arrow USD
 const STRIKE = '0x5aeD379A72BD2533371d153135c47d5EB61BaBc8' as const  // Strike (OAKToken, fixed supply; scout candidate, user-added 2026-09-03)
 const DJT = '0x1D11f0496982706C5e14A514D4E79F2e6BdE4516' as const    // Trump Media wrapper (scout candidate, listed 2026-09-04)
 const RBLX = '0xF0C4BF4C582cb3836e98394b1d4e7B7281101bE8' as const   // Roblox wrapper (scout candidate, listed 2026-09-04)
+const MICRODUCK = '0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-07)
 
 /** Pools the vault has approved. poolId = keccak256 of the label used at
  *  addPoolDirect; the phantom fee-helper entry is deliberately excluded.
@@ -135,6 +136,25 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     pool: '0x29e3F3d9891cAcF213361Bcbcb7728970D53BaA8',
     token0: { symbol: 'aUSD', decimals: 18, addr: AUSD }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: true,
+  },
+  // User-added 2026-09-07 (vetted: both tokens already listed elsewhere; fork
+  // LP probe 100% back; gauge alive; cardinality raised to 360 the same day)
+  {
+    poolId: pid('up:WETH/cbBTC:ts10'),
+    label: 'WETH / cbBTC', venue: 'up',
+    pool: '0xCA56c414FBd2ecB49Be6AFf2B53cf1694876AE05',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'cbBTC', decimals: 8, addr: CBBTC },
+    tickSpacing: 10, gauged: true,
+  },
+  // User-added 2026-09-07: Pons launcher token (verified, fixed supply, burn
+  // only, no owner/tax), fork LP probe 100% back, gauge alive ~1,050 UP/day,
+  // 0.75% fee; young pool (created 2026-09-03), cardinality raised to 360
+  {
+    poolId: pid('up:USDG/microduck:ts60'),
+    label: 'USDG / microduck', venue: 'up',
+    pool: '0x96A075e458Ec5d18D120F2Ea933d269C69272A8D',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'microduck', decimals: 18, addr: MICRODUCK },
+    tickSpacing: 60, gauged: true,
   },
   // Scout candidate 2026-09-03: emissions-driven (fees ~$10/d, UP ~$750/d
   // pool-wide), capacity ~$2.6k. Token vetted: plain fixed-supply ERC-20,
