@@ -13,6 +13,11 @@ const req = (filter, extra = {}) => ({ jsonrpc: '2.0', id: 1, method: 'eth_getLo
 
 // the dashboard's own shapes pass
 assert.equal(validLogsRequest(req({ address: VAULT, topics: [CREATED, null, ['0x' + '11'.repeat(32)]], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
+// V2's events are dashboard events, but only on a vault contract (the diamond
+// joins the set through V2_CONTRACTS at deploy time; here the V1 address stands in)
+const CREATED_V2 = '0x1e6ef06fa06eece793902e47d72efe539f3891c9645b389e91d80e51d0e01237'
+assert.equal(validLogsRequest(req({ address: VAULT, topics: [CREATED_V2, ['0x' + '00'.repeat(31) + '01']], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
+assert.match(validLogsRequest(req({ address: POOL, topics: [CREATED_V2], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
 assert.equal(validLogsRequest(req({ address: POOL, topics: [SWAP], fromBlock: '0x3000000', toBlock: '0x30dbba0' })), null) // 900_000 span
 // refusals
 const cases = [

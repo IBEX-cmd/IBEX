@@ -36,6 +36,9 @@ const TOPICS = new Set([
   '0xb19e120424dc7206efc350c5362f1b686aeea718d4c37d6c9600ffb67a97ee65', // ReferralPaymentFailed
   '0x91e3d97d7860a7a9e20d5d98626c5e9adea931f192e89142f86f865168b47fbd', // ReferralPaymentRedirected
   '0x5f7165288eef601591cf549e15ff19ef9060b7f71b9c115be946fa1fe7ebf68a', // ReferrerSet
+  // IBEX V2 (the diamond): same names, different shapes — the position id leads
+  '0x1e6ef06fa06eece793902e47d72efe539f3891c9645b389e91d80e51d0e01237', // PositionCreated (V2)
+  '0xd09e9af93a5888750fc32a89d11de4f2e7cb13f654a0090dbd479dfdcc512bcb', // SnuggleRebalanced (V2)
 ])
 const EARLIEST_BLOCK = 43_000_000
 const MAX_BODY = 8192
@@ -55,6 +58,10 @@ const VAULT_CONTRACTS = new Set([
   '0xa5d95af71bba66b1f3b31db657b5fa76f9c5f8ed', // vault proxy
   '0x78f6e54bd2bd433ac13ac7eb55e7321a34c68fa1', // IbexGasBank (ActionCharged)
   '0xe1eb68a9203928d4cf88ac4be03ee894d0e6ddb8', // StakingManager (ProtocolFeesDistributed, ReferralPaymentRedirected)
+  // IBEX V2 once deployed: the diamond, its gas bank and its StakingManager, from
+  // the Vercel env (V2_CONTRACTS, comma-separated) so no redeploy is needed to
+  // admit them; malformed entries are dropped, never widened
+  ...String(process.env.V2_CONTRACTS || '').split(',').map((s) => s.trim().toLowerCase()).filter((s) => /^0x[0-9a-f]{40}$/.test(s)),
 ])
 // a budget for the whole instance, so cost scales with instance count and
 // not with the number of IPs an abuser can bring

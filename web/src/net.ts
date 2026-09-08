@@ -12,7 +12,22 @@ export const IS_TESTNET = import.meta.env.VITE_NET === 'testnet'
  *  identifier, not a secret. An env value overrides it. */
 export const WC_PROJECT_ID: string = import.meta.env.VITE_WC_PROJECT_ID ?? 'd22add412ef82a7fee111dd7da9ce7b7'   // Reown project "IBEX", domain-allowlisted to ibex.farm
 
+/** IBEX V2 (the diamond) beside V1. Null until deployed: every V2 surface in the
+ *  app is hidden while these are null, so the build is inert. Set at deploy time
+ *  (here, with the deploy block) or per build through VITE_VAULT2 / VITE_GAS_BANK2 /
+ *  VITE_VAULT2_BLOCK for a preview against a fork. */
+const envAddr = (k: string): `0x${string}` | null => {
+  const v = (import.meta.env as Record<string, string | undefined>)[k]
+  return v && /^0x[0-9a-fA-F]{40}$/.test(v) ? (v as `0x${string}`) : null
+}
+const V2 = {
+  vault2: envAddr('VITE_VAULT2'),
+  gasBank2: envAddr('VITE_GAS_BANK2'),
+  vault2DeployBlock: BigInt((import.meta.env as Record<string, string | undefined>).VITE_VAULT2_BLOCK || '0'),
+}
+
 export const NET = IS_TESTNET ? {
+  ...V2,
   chainId: TESTNET.chainId,
   name: TESTNET.name,
   rpcs: TESTNET.rpcs as unknown as string[],
@@ -31,6 +46,7 @@ export const NET = IS_TESTNET ? {
   upRouter: TESTNET.router02 as `0x${string}`,
   voter: null as `0x${string}` | null,
 } : {
+  ...V2,
   chainId: 4663,
   name: 'Robinhood Chain',
   // publicnode first (2026-09-05): reverts never fall through, and the official

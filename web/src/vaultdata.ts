@@ -16,6 +16,14 @@ const pid = (preimage: string) => keccak256(toBytes(preimage))
 
 export const VAULT = NET.vault
 export const GAS_BANK = NET.gasBank
+/** IBEX V2 (the diamond) and its own gas bank; null until deployed (net.ts).
+ *  While null nothing V2 renders and every write goes to V1 exactly as before. */
+export const VAULT2: `0x${string}` | null = NET.vault2
+export const GAS_BANK2: `0x${string}` | null = NET.gasBank2
+export const VAULT2_DEPLOY_BLOCK: bigint = NET.vault2DeployBlock
+export const V2_ON = VAULT2 !== null && GAS_BANK2 !== null
+
+export type VaultKind = 'v1' | 'v2'
 
 export const VAULT_ABI = [
   { name: 'positions', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }],
@@ -50,6 +58,36 @@ export const GAS_BANK_ABI = [
   { name: 'tank', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] },
   { name: 'MIN_TANK_WEI', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
 ] as const
+
+/** The V2 diamond's read surface. Positions are keyed by the diamond's own
+ *  POSITION id (stable across rebalances); the range's NFT id sits inside
+ *  `ranges[0]`. `approvedPools`, `referrer`, `twapInterval` and `paused` keep
+ *  V1's shapes, so VAULT_ABI's entries for those work on the diamond too. */
+export const VAULT2_ABI = [
+  { name: 'getPosition', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }],
+    outputs: [{ type: 'tuple', components: [
+      { name: 'owner', type: 'address' }, { name: 'poolId', type: 'bytes32' }, { name: 'strategy', type: 'uint8' },
+      { name: 'rangeWidthBps', type: 'uint24' }, { name: 'rebalanceDelay', type: 'uint64' },
+      { name: 'autoSnuggle', type: 'bool' }, { name: 'autoCompound', type: 'bool' }, { name: 'closeOnFill', type: 'bool' },
+      { name: 'expiry', type: 'uint64' }, { name: 'outOfRangeSince', type: 'uint64' }, { name: 'depositTimestamp', type: 'uint64' },
+      { name: 'totalRebalances', type: 'uint32' }, { name: 'lastRebalanceTime', type: 'uint32' },
+      { name: 'cumulativeFees0', type: 'uint128' }, { name: 'cumulativeFees1', type: 'uint128' }, { name: 'cumulativeRewards', type: 'uint128' },
+      { name: 'ranges', type: 'tuple[]', components: [
+        { name: 'tokenId', type: 'uint256' }, { name: 'lower', type: 'int24' }, { name: 'upper', type: 'int24' },
+        { name: 'weightBps', type: 'uint16' }, { name: 'manager', type: 'address' }] },
+    ] }] },
+  { name: 'userPositions', type: 'function', stateMutability: 'view',
+    inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [{ type: 'uint256' }] },
+  { name: 'positionOwner', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'address' }] },
+  { name: 'approvedPools', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes32' }],
+    outputs: [
+      { name: 'pool', type: 'address' }, { name: 'token0', type: 'address' },
+      { name: 'token1', type: 'address' }, { name: 'fee', type: 'uint24' },
+      { name: 'tickSpacing', type: 'int24' }, { name: 'active', type: 'bool' },
+      { name: 'positionAdapter', type: 'address' }, { name: 'rewardAdapter', type: 'address' }] },
+] as const
+/** V2 strategy 0 is Spot — the only shape this app manages until leg D. */
+export const STRATEGY_SPOT = 0
 
 export const NFPM_MIN_ABI = [
   { name: 'positions', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }],
@@ -402,6 +440,11 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
 ]
 
 export interface VaultPosition {
+  /** which vault holds it; every write goes to that vault's address and ABI (vaultFor) */
+  kind: VaultKind
+  /** the key every action takes: V1's NFT id, V2's position id */
+  id: bigint
+  /** the range's NFT id (== id on V1) — what the NFPM, the gauge and the PnL trace key off */
   tokenId: bigint
   poolId: `0x${string}`
   owner: `0x${string}`
@@ -432,12 +475,19 @@ export interface VaultPosition {
  *  failure throws to the caller — a flaky RPC must never masquerade as an
  *  empty account. Cap matches the vault's own 500-per-user limit. */
 export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosition[]> {
+  const [v1, v2] = await Promise.all([fetchV1Positions(who), V2_ON ? fetchV2Positions(who) : Promise.resolve([])])
+  // V2 first: it is where new deposits go once it is live
+  return [...v2, ...v1]
+}
+
+/** The user's position ids on one vault, from its own per-user index. */
+async function enumerateIds(vault: `0x${string}`, who: `0x${string}`): Promise<bigint[]> {
   const ids: bigint[] = []
   const CHUNK = 50
   for (let base = 0; base < 500; base += CHUNK) {
     const chunk = await client.multicall({
       contracts: Array.from({ length: CHUNK }, (_, j) => ({
-        address: VAULT, abi: VAULT_ABI, functionName: 'userPositions', args: [who, BigInt(base + j)],
+        address: vault, abi: VAULT_ABI, functionName: 'userPositions', args: [who, BigInt(base + j)],
       } as const)),
       allowFailure: true,
     })
@@ -458,27 +508,51 @@ export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosi
     }
     if (ended) break
   }
+  return ids
+}
+
+/** Liquidity of each range NFT, read on the manager of its venue. tokenIds are
+ *  per-NFPM: a uni-venue id resolved on the wrong manager returns a STRANGER's
+ *  liquidity, not an error. */
+async function fetchLiquidity(entries: { poolId: string; tokenId: bigint }[]): Promise<(bigint | undefined)[]> {
+  if (!entries.length) return []
+  const liq = await client.multicall({
+    contracts: entries.map((e) => {
+      const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === e.poolId.toLowerCase())
+      return { address: vp?.venue === 'uni' ? UNI_NFPM : UP_NFPM,
+               abi: NFPM_MIN_ABI, functionName: 'positions', args: [e.tokenId] } as const
+    }),
+    allowFailure: true,
+  })
+  return liq.map((l) => l.status === 'success' ? ((l.result as readonly unknown[])[7] as bigint) : undefined)
+}
+
+/** Unclaimed gauge UP rides along with every position so the row, not just the
+ *  PnL panel, shows income from day one (2026-09-02: a fresh position read
+ *  "earned 0" while the gauge already held 0.011 UP for it). */
+async function attachPendingUp(positions: VaultPosition[]) {
+  await Promise.all(positions.map(async (pos) => {
+    const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === pos.poolId.toLowerCase())
+    if (vp) {
+      const r = await fetchPendingUp(vp, pos.tokenId, pos.kind === 'v2' ? VAULT2! : VAULT)
+      pos.pendingUp = r ?? 0n
+      pos.staked = r !== null
+    }
+  }))
+}
+
+async function fetchV1Positions(who: `0x${string}`): Promise<VaultPosition[]> {
+  const ids = await enumerateIds(VAULT, who)
   if (!ids.length) return []
   const rows = await client.multicall({
     contracts: ids.map((id) => ({ address: VAULT, abi: VAULT_ABI, functionName: 'positions', args: [id] } as const)),
     allowFailure: false,
   })
-  // tokenIds are per-NFPM: a uni-venue position's id must be resolved on the
-  // Uni NFPM (ids collide across managers — reading the wrong one returns a
-  // STRANGER's liquidity, not an error)
-  const liq = await client.multicall({
-    contracts: rows.map((r, i) => {
-      const poolId = ((r as readonly unknown[])[1] as string).toLowerCase()
-      const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === poolId)
-      return { address: vp?.venue === 'uni' ? UNI_NFPM : UP_NFPM,
-               abi: NFPM_MIN_ABI, functionName: 'positions', args: [ids[i]] } as const
-    }),
-    allowFailure: true,
-  })
-  const positions = rows.map((r, i) => {
+  const liq = await fetchLiquidity(rows.map((r, i) => ({ poolId: (r as readonly unknown[])[1] as string, tokenId: ids[i] })))
+  const positions: VaultPosition[] = rows.map((r, i) => {
     const p = r as readonly unknown[]
-    const l = liq[i]
     return {
+      kind: 'v1' as const, id: p[0] as bigint,
       tokenId: p[0] as bigint, poolId: p[1] as `0x${string}`, owner: p[2] as `0x${string}`,
       widthBps: Number(p[3]), tickLower: Number(p[4]), tickUpper: Number(p[5]),
       autoSnuggle: p[6] as boolean, autoCompound: p[7] as boolean,
@@ -488,29 +562,69 @@ export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosi
       cumulativeRewards: p[15] as bigint,
       pendingUp: 0n,
       staked: true,
-      liquidity: l.status === 'success' ? ((l.result as readonly unknown[])[7] as bigint) : undefined,
+      liquidity: liq[i],
     }
   }).reverse()
-  // unclaimed gauge UP rides along with every position so the row, not just
-  // the PnL panel, shows income from day one (2026-09-02: a fresh position
-  // read "earned 0" while the gauge already held 0.011 UP for it)
-  await Promise.all(positions.map(async (pos) => {
-    const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === pos.poolId.toLowerCase())
-    if (vp) {
-      const r = await fetchPendingUp(vp, pos.tokenId)
-      pos.pendingUp = r ?? 0n
-      pos.staked = r !== null
-    }
-  }))
+  await attachPendingUp(positions)
   return positions
 }
 
-/** Gas tank state for a user: balance, floor, and whether keeping is paused. */
-export async function fetchTank(who: `0x${string}`) {
+type V2Range = { tokenId: bigint; lower: number; upper: number; weightBps: number; manager: `0x${string}` }
+type V2Position = {
+  owner: `0x${string}`; poolId: `0x${string}`; strategy: number; rangeWidthBps: number; rebalanceDelay: bigint
+  autoSnuggle: boolean; autoCompound: boolean; closeOnFill: boolean; expiry: bigint; outOfRangeSince: bigint
+  depositTimestamp: bigint; totalRebalances: number; lastRebalanceTime: number
+  cumulativeFees0: bigint; cumulativeFees1: bigint; cumulativeRewards: bigint; ranges: readonly V2Range[]
+}
+
+/** The user's V2 positions. Spot positions only: a shape group (leg D) has
+ *  several ranges and its own card, and is skipped here rather than shown as
+ *  a spot position with the wrong band. */
+async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
+  const vault = VAULT2!
+  const ids = await enumerateIds(vault, who)
+  if (!ids.length) return []
+  const rows = await client.multicall({
+    contracts: ids.map((id) => ({ address: vault, abi: VAULT2_ABI, functionName: 'getPosition', args: [id] } as const)),
+    allowFailure: false,
+  })
+  const kept: { id: bigint; p: V2Position }[] = []
+  rows.forEach((r, i) => {
+    const p = r as unknown as V2Position
+    if (p.strategy === STRATEGY_SPOT && p.ranges.length === 1) kept.push({ id: ids[i], p })
+  })
+  const liq = await fetchLiquidity(kept.map(({ p }) => ({ poolId: p.poolId, tokenId: p.ranges[0].tokenId })))
+  const positions: VaultPosition[] = kept.map(({ id, p }, i) => ({
+    kind: 'v2' as const, id,
+    tokenId: p.ranges[0].tokenId, poolId: p.poolId, owner: p.owner,
+    widthBps: Number(p.rangeWidthBps), tickLower: Number(p.ranges[0].lower), tickUpper: Number(p.ranges[0].upper),
+    autoSnuggle: p.autoSnuggle, autoCompound: p.autoCompound,
+    delaySec: Number(p.rebalanceDelay), outOfRangeSince: Number(p.outOfRangeSince), rebalances: Number(p.totalRebalances),
+    depositedAt: Number(p.depositTimestamp),
+    cumulativeFees0: p.cumulativeFees0, cumulativeFees1: p.cumulativeFees1, cumulativeRewards: p.cumulativeRewards,
+    pendingUp: 0n,
+    staked: true,
+    liquidity: liq[i],
+  })).reverse()
+  await attachPendingUp(positions)
+  return positions
+}
+
+/** Where a position's writes go. */
+export function vaultFor(p: { kind: VaultKind }): { address: `0x${string}`; abi: typeof VAULT_WRITE_ABI | typeof VAULT2_WRITE_ABI } {
+  return p.kind === 'v2' ? { address: VAULT2!, abi: VAULT2_WRITE_ABI } : { address: VAULT, abi: VAULT_WRITE_ABI }
+}
+/** Where a NEW deposit goes: V2 once it is live, V1 until then. */
+export const DEPOSIT_VAULT: `0x${string}` = VAULT2 ?? VAULT
+export const DEPOSIT_KIND: VaultKind = VAULT2 ? 'v2' : 'v1'
+
+/** Gas tank state for a user on one bank (V1's by default; V2 has its own):
+ *  balance, floor, and whether keeping is paused. */
+export async function fetchTank(who: `0x${string}`, bank: `0x${string}` = GAS_BANK) {
   const [bal, floor] = await client.multicall({
     contracts: [
-      { address: GAS_BANK, abi: GAS_BANK_ABI, functionName: 'tank', args: [who] },
-      { address: GAS_BANK, abi: GAS_BANK_ABI, functionName: 'MIN_TANK_WEI' },
+      { address: bank, abi: GAS_BANK_ABI, functionName: 'tank', args: [who] },
+      { address: bank, abi: GAS_BANK_ABI, functionName: 'MIN_TANK_WEI' },
     ],
     allowFailure: false,
   })
@@ -604,6 +718,17 @@ export const VAULT_WRITE_ABI = [
     .map((name) => ({ name, type: 'error', inputs: [] } as const)),
 ] as const
 
+/** The V2 diamond's write surface: V1's calls by the same names and shapes,
+ *  keyed by the POSITION id, plus `remint` (the owner's "apply my width now")
+ *  and the diamond's own refusals. */
+export const VAULT2_WRITE_ABI = [
+  ...VAULT_WRITE_ABI,
+  { name: 'remint', type: 'function', stateMutability: 'nonpayable', inputs: [{ type: 'uint256' }], outputs: [] },
+  ...(['NotSpot', 'PositionDoesNotExist', 'NotAuthorized', 'NotPositionOwner', 'Paused', 'Reentrancy',
+       'ManagerMismatch', 'TokenIdCollision', 'PoolAlreadyAdded', 'InvalidActionType', 'InvalidAddress'] as const)
+    .map((name) => ({ name, type: 'error', inputs: [] } as const)),
+] as const
+
 export const GAS_BANK_WRITE_ABI = [
   { name: 'depositGas', type: 'function', stateMutability: 'payable',
     inputs: [{ type: 'address' }], outputs: [] },
@@ -693,27 +818,46 @@ export interface PnlBase {
  *  owner→vault ERC20 transfers. Pure event reads — works for any viewer. */
 const CREATED_TOPIC = '0x122df793e932991c659ba0d9c044844fa40f9e9d8ef31c49a72f20eaf0731064'
 
-export async function fetchDepositBase(
-  tokenId: bigint, owner: `0x${string}`, expectPoolId?: `0x${string}`,
-): Promise<PnlBase | null> {
-  const rebals = await logClient.getLogs({
-    address: VAULT, event: REBALANCED_EVT, args: { owner },
-    fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest',
-  })
-  const oldByNew = new Map<bigint, bigint>()
-  for (const l of rebals) {
-    if (l.args.newTokenId !== undefined && l.args.oldTokenId !== undefined)
-      oldByNew.set(l.args.newTokenId, l.args.oldTokenId)
-  }
-  let root = tokenId
-  const lineage = [tokenId]
-  for (let i = 0; i < 100000 && oldByNew.has(root); i++) { root = oldByNew.get(root)!; lineage.push(root) }
+/** V2's creation event: the position id is the key and never changes, so the
+ *  trace is one log — no lineage walk. */
+const CREATED_V2_EVT = {
+  name: 'PositionCreated', type: 'event',
+  inputs: [
+    { name: 'positionId', type: 'uint256', indexed: true },
+    { name: 'owner', type: 'address', indexed: true },
+    { name: 'poolId', type: 'bytes32', indexed: true },
+    { name: 'strategy', type: 'uint8' }, { name: 'tokenId', type: 'uint256' },
+    { name: 'tickLower', type: 'int24' }, { name: 'tickUpper', type: 'int24' },
+    { name: 'liquidity', type: 'uint128' }, { name: 'autoSnuggle', type: 'bool' },
+  ],
+} as const
+const CREATED_V2_TOPIC = '0x1e6ef06fa06eece793902e47d72efe539f3891c9645b389e91d80e51d0e01237'
 
-  const created = await logClient.getLogs({
-    address: VAULT, event: CREATED_EVT, args: { tokenId: root },
-    fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest',
-  })
+export async function fetchDepositBase(
+  id: bigint, owner: `0x${string}`, expectPoolId?: `0x${string}`, kind: VaultKind = 'v1',
+): Promise<PnlBase | null> {
+  const vault = kind === 'v2' ? VAULT2! : VAULT
+  const fromBlock = kind === 'v2' ? VAULT2_DEPLOY_BLOCK : VAULT_DEPLOY_BLOCK
+  let root = id
+  const lineage = [id]
+  if (kind === 'v1') {
+    const rebals = await logClient.getLogs({
+      address: vault, event: REBALANCED_EVT, args: { owner },
+      fromBlock, toBlock: 'latest',
+    })
+    const oldByNew = new Map<bigint, bigint>()
+    for (const l of rebals) {
+      if (l.args.newTokenId !== undefined && l.args.oldTokenId !== undefined)
+        oldByNew.set(l.args.newTokenId, l.args.oldTokenId)
+    }
+    for (let i = 0; i < 100000 && oldByNew.has(root); i++) { root = oldByNew.get(root)!; lineage.push(root) }
+  }
+
+  const created = kind === 'v2'
+    ? await logClient.getLogs({ address: vault, event: CREATED_V2_EVT, args: { positionId: root }, fromBlock, toBlock: 'latest' })
+    : await logClient.getLogs({ address: vault, event: CREATED_EVT, args: { tokenId: root }, fromBlock, toBlock: 'latest' })
   if (!created.length) return null
+  const createdTopic = kind === 'v2' ? CREATED_V2_TOPIC : CREATED_TOPIC
   const poolId = created[0].args.poolId as `0x${string}`
   // lineage-poisoning guard: tokenIds are per-NFPM and can collide across
   // venues, so a walk can jump chains — a root in a different pool than the
@@ -727,7 +871,7 @@ export async function fetchDepositBase(
   // the transfers impossible — better no baseline than a shared one
   let creates = 0
   for (const l of rcpt.logs) {
-    if (l.address.toLowerCase() === VAULT.toLowerCase() && l.topics[0] === CREATED_TOPIC) creates++
+    if (l.address.toLowerCase() === vault.toLowerCase() && l.topics[0] === createdTopic) creates++
   }
   if (creates !== 1) return null
 
@@ -740,8 +884,8 @@ export async function fetchDepositBase(
     const to = `0x${l.topics[2]!.slice(26)}`.toLowerCase()
     const amt = BigInt(l.data)
     let sign = 0n
-    if (from === owner.toLowerCase() && to === VAULT.toLowerCase()) sign = 1n
-    else if (from === VAULT.toLowerCase() && to === owner.toLowerCase()) sign = -1n
+    if (from === owner.toLowerCase() && to === vault.toLowerCase()) sign = 1n
+    else if (from === vault.toLowerCase() && to === owner.toLowerCase()) sign = -1n
     else continue
     if (l.address.toLowerCase() === vp.token0.addr.toLowerCase()) amount0 += sign * amt
     else if (l.address.toLowerCase() === vp.token1.addr.toLowerCase()) amount1 += sign * amt
@@ -841,8 +985,12 @@ export interface RealPnlInputs {
 /** The deposit valued at its own moment, plus the keeper gas it has cost since.
  *  Pure event reads. Null when the pool's or the hub's price at that block
  *  cannot be read — the panel then says so rather than guessing. */
-export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0x${string}`): Promise<RealPnlInputs | null> {
+export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0x${string}`, kind: VaultKind = 'v1'): Promise<RealPnlInputs | null> {
   const HUBS = new Set(['USDG', 'WETH', 'UP'])
+  // each vault meters gas through its own bank; the V2 bank's ActionCharged
+  // names the POSITION id, which is what base.lineage holds for a V2 trace
+  const bank = kind === 'v2' ? GAS_BANK2! : GAS_BANK
+  const fromBlock = kind === 'v2' ? VAULT2_DEPLOY_BLOCK : VAULT_DEPLOY_BLOCK
   const [priceAt, blk, charged] = await Promise.all([
     fetchPoolPriceAt(vp.pool, vp.token0.decimals, vp.token1.decimals, base.block),
     client.getBlock({ blockNumber: base.block }),
@@ -851,8 +999,8 @@ export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0
     // need chunking under the RPC's 10k-log cap; a failed read yields null,
     // never a partial sum
     logClient.getLogs({
-      address: GAS_BANK, event: ACTION_CHARGED_EVT, args: { posOwner: owner },
-      fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest',
+      address: bank, event: ACTION_CHARGED_EVT, args: { posOwner: owner },
+      fromBlock, toBlock: 'latest',
     }).catch(() => null),
   ])
   if (priceAt === null || !(priceAt > 0) || charged === null) return null
@@ -1070,22 +1218,25 @@ const gaugeInfo = new Map<string, { gauge: `0x${string}`; adapter: `0x${string}`
  *  know the position — the deposit-time stake failed (a documented live case)
  *  and it earns nothing until stakePosition() is called. A transport failure
  *  reads as 0n, never as unstaked (audit 2026-09-07). */
-export async function fetchPendingUp(vp: VaultPool, tokenId: bigint): Promise<bigint | null> {
+export async function fetchPendingUp(vp: VaultPool, tokenId: bigint, vault: `0x${string}` = VAULT): Promise<bigint | null> {
   if (!vp.gauged || !NET.voter) return 0n
   try {
-    let info = gaugeInfo.get(vp.poolId)
+    // each vault stakes through its own reward adapter, and the gauge's earned()
+    // is keyed by that adapter — so the cache is per vault as well as per pool
+    const key = `${vault.toLowerCase()}:${vp.poolId}`
+    let info = gaugeInfo.get(key)
     if (info === undefined) {
       const [gauge, cfg] = await client.multicall({
         contracts: [
           { address: NET.voter, abi: VOTER_ABI, functionName: 'gauges', args: [vp.pool] },
-          { address: VAULT, abi: VAULT_ABI, functionName: 'approvedPools', args: [vp.poolId] },
+          { address: vault, abi: VAULT_ABI, functionName: 'approvedPools', args: [vp.poolId] },
         ],
         allowFailure: false,
       })
       const g = gauge as `0x${string}`
       const adapter = (cfg as readonly unknown[])[7] as `0x${string}`
-      info = /^0x0{40}$/.test(g) ? null : { gauge: g, adapter }
-      gaugeInfo.set(vp.poolId, info)
+      info = /^0x0{40}$/.test(g) || /^0x0{40}$/.test(adapter) ? null : { gauge: g, adapter }
+      gaugeInfo.set(key, info)
     }
     if (!info) return 0n
     try {
