@@ -21,7 +21,9 @@ export const GAS_BANK = NET.gasBank
 export const VAULT2: `0x${string}` | null = NET.vault2
 export const GAS_BANK2: `0x${string}` | null = NET.gasBank2
 export const VAULT2_DEPLOY_BLOCK: bigint = NET.vault2DeployBlock
-export const V2_ON = VAULT2 !== null && GAS_BANK2 !== null
+// the deploy block is part of the switch: the PnL traces read logs from it, and a
+// zero would ask the relay for "before the vault" and get every V2 trace refused
+export const V2_ON = VAULT2 !== null && GAS_BANK2 !== null && VAULT2_DEPLOY_BLOCK > 0n
 
 export type VaultKind = 'v1' | 'v2'
 
@@ -76,8 +78,9 @@ export const VAULT2_ABI = [
         { name: 'tokenId', type: 'uint256' }, { name: 'lower', type: 'int24' }, { name: 'upper', type: 'int24' },
         { name: 'weightBps', type: 'uint16' }, { name: 'manager', type: 'address' }] },
     ] }] },
+  // the diamond returns the whole per-user index in one call (V1 indexes it by slot)
   { name: 'userPositions', type: 'function', stateMutability: 'view',
-    inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [{ type: 'uint256' }] },
+    inputs: [{ type: 'address' }], outputs: [{ type: 'uint256[]' }] },
   { name: 'positionOwner', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'address' }] },
   { name: 'approvedPools', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes32' }],
     outputs: [
@@ -514,12 +517,13 @@ async function enumerateIds(vault: `0x${string}`, who: `0x${string}`): Promise<b
 /** Liquidity of each range NFT, read on the manager of its venue. tokenIds are
  *  per-NFPM: a uni-venue id resolved on the wrong manager returns a STRANGER's
  *  liquidity, not an error. */
-async function fetchLiquidity(entries: { poolId: string; tokenId: bigint }[]): Promise<(bigint | undefined)[]> {
+async function fetchLiquidity(entries: { poolId: string; tokenId: bigint; manager?: `0x${string}` }[]): Promise<(bigint | undefined)[]> {
   if (!entries.length) return []
   const liq = await client.multicall({
     contracts: entries.map((e) => {
+      // V2 records the manager each range was minted on; V1 is inferred from the venue
       const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === e.poolId.toLowerCase())
-      return { address: vp?.venue === 'uni' ? UNI_NFPM : UP_NFPM,
+      return { address: e.manager ?? (vp?.venue === 'uni' ? UNI_NFPM : UP_NFPM),
                abi: NFPM_MIN_ABI, functionName: 'positions', args: [e.tokenId] } as const
     }),
     allowFailure: true,
@@ -582,7 +586,7 @@ type V2Position = {
  *  a spot position with the wrong band. */
 async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
   const vault = VAULT2!
-  const ids = await enumerateIds(vault, who)
+  const ids = [...(await client.readContract({ address: vault, abi: VAULT2_ABI, functionName: 'userPositions', args: [who] }) as readonly bigint[])]
   if (!ids.length) return []
   const rows = await client.multicall({
     contracts: ids.map((id) => ({ address: vault, abi: VAULT2_ABI, functionName: 'getPosition', args: [id] } as const)),
@@ -593,7 +597,7 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
     const p = r as unknown as V2Position
     if (p.strategy === STRATEGY_SPOT && p.ranges.length === 1) kept.push({ id: ids[i], p })
   })
-  const liq = await fetchLiquidity(kept.map(({ p }) => ({ poolId: p.poolId, tokenId: p.ranges[0].tokenId })))
+  const liq = await fetchLiquidity(kept.map(({ p }) => ({ poolId: p.poolId, tokenId: p.ranges[0].tokenId, manager: p.ranges[0].manager })))
   const positions: VaultPosition[] = kept.map(({ id, p }, i) => ({
     kind: 'v2' as const, id,
     tokenId: p.ranges[0].tokenId, poolId: p.poolId, owner: p.owner,

@@ -278,7 +278,7 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
 
 /** What "Move to V2" hands the deposit form after the V1 withdraw: the amounts
  *  that came back and the band the position had. */
-type MoveSeed = { key: string; v0: string; v1: string; widthPct: string; delay: number; auto: boolean; comp: boolean }
+type MoveSeed = { key: string; poolId: string; v0: string; v1: string; widthPct: string; delay: number; auto: boolean; comp: boolean }
 
 function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, status, onDone, seed }: {
   vp: VaultPool; account: `0x${string}`; balances: Balances | null
@@ -299,7 +299,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // band it had; expert mode so the width is visible, zap off so nothing is
   // swapped — the tokens are already in the right ratio for that band
   useEffect(() => {
-    if (!seed) return
+    // only this pool's seed: a stale one must not pre-fill another pool's form
+    // with the wrong tokens (review 2026-09-09)
+    if (!seed || seed.poolId.toLowerCase() !== vp.poolId.toLowerCase()) return
     setV0(seed.v0); setV1(seed.v1); setWidthPct(seed.widthPct); setDelay(seed.delay)
     setAuto(seed.auto); setComp(seed.comp); setProfile(null); setZapOn(false)
     onExpert(true)
@@ -673,14 +675,18 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
           title="saves, then re-mints the band at this width around the current price in a second transaction"
           onClick={() => run('saving and applying now', async () => {
             const changed = effWidth !== p.widthBps || delay !== p.delaySec || auto !== p.autoSnuggle || comp !== p.autoCompound
-            if (changed) await sendTx({ ...vaultFor(p), functionName: 'updateParameters', args: [p.id, BigInt(delay), effWidth, auto, comp] })
+            let saved = false
+            if (changed) { await sendTx({ ...vaultFor(p), functionName: 'updateParameters', args: [p.id, BigInt(delay), effWidth, auto, comp] }); saved = true }
             await sendTx({ ...vaultFor(p), functionName: 'remint', args: [p.id] })
-              .catch((e) => { throw new Error(remintRefusal(e)) })
+              .catch((e) => {
+                // the save is on chain either way; say so, and that it applies at the next rebalance
+                throw new Error((saved ? 'Settings saved (they apply at the next rebalance). The re-mint was refused: ' : '') + remintRefusal(e))
+              })
           }).then((ok) => { if (ok) onDone() })}>Save and apply now</button>
       )}
       <span className="dim depnote">
         {p.kind === 'v2'
-          ? 'Save alone applies the width at the next rebalance. Save and apply now re-mints the band around the current price straight away; the share of your tokens the new band cannot hold comes back to your wallet.'
+          ? 'Save alone applies the width at the next rebalance. Save and apply now re-mints the band around the current price straight away (it counts as a rebalance); the share of your tokens the new band cannot hold comes back to your wallet.'
           : 'a new width applies when the position next rebalances; the band you hold keeps its edges until then. To reshape it now, withdraw and deposit again.'}
       </span>
     </div>
@@ -810,7 +816,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
     ;(side === 0 ? setV1 : setV0)(formatUnits(want, otherTok.decimals))
   }
 
-  const submit = () => run(`adding to #${p.tokenId}`, async () => {
+  const submit = () => run(`adding to #${p.id}`, async () => {
     // Re-price against the live pool. The verdict above rests on a snapshot up
     // to 20s old, and a band boundary crossed in that window puts the original
     // unreadable revert straight back.
@@ -1428,7 +1434,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   {vp.gauged && <span className="tag">gauged</span>}
                   {isOwner && (
                     <button className="act newpos" disabled={!!busy}
-                      onClick={() => setOpenForm(openForm === vp.poolId ? null : vp.poolId)}>
+                      onClick={() => { setOpenForm(openForm === vp.poolId ? null : vp.poolId); setMoveSeed(null) }}>
                       {openForm === vp.poolId ? 'close' : '+ new position'}
                     </button>
                   )}
@@ -1613,7 +1619,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           onClick={() => setAdding(adding === pk(p) ? null : pk(p))}>
                           {adding === pk(p) ? 'close' : 'Add funds'}
                         </button>
-                        {V2_ON && p.kind === 'v1' && focusPool && account && (
+                        {V2_ON && p.kind === 'v1' && account && (
                           // the "move to V2" helper: close on V1, then the deposit form opens
                           // pre-filled with what came back and the band it had, aimed at V2
                           <button className="act" disabled={!!busy}
@@ -1625,17 +1631,23 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                                   throw e
                                 })
                               const rcpt = await client.getTransactionReceipt({ hash })
-                              // what the vault handed back = the V1->owner transfers in that tx
+                              // what came back = every token0/token1 transfer INTO the wallet in that
+                              // tx, whoever sent it: the principal comes straight from the pool
+                              // (NFPM.collect pays the owner), only the fee legs pass through the
+                              // vault (review 2026-09-09) — net of anything that left the wallet
                               let r0 = 0n, r1 = 0n
                               for (const l of rcpt.logs) {
                                 if (l.topics[0] !== TRANSFER_TOPIC || l.topics.length !== 3) continue
                                 const from = `0x${l.topics[1]!.slice(26)}`.toLowerCase()
                                 const to = `0x${l.topics[2]!.slice(26)}`.toLowerCase()
-                                if (from !== VAULT.toLowerCase() || to !== account.toLowerCase()) continue
-                                if (l.address.toLowerCase() === vp.token0.addr.toLowerCase()) r0 += BigInt(l.data)
-                                else if (l.address.toLowerCase() === vp.token1.addr.toLowerCase()) r1 += BigInt(l.data)
+                                const sign = to === account.toLowerCase() ? 1n : from === account.toLowerCase() ? -1n : 0n
+                                if (sign === 0n) continue
+                                if (l.address.toLowerCase() === vp.token0.addr.toLowerCase()) r0 += sign * BigInt(l.data)
+                                else if (l.address.toLowerCase() === vp.token1.addr.toLowerCase()) r1 += sign * BigInt(l.data)
                               }
-                              setMoveSeed({ key: hash, v0: formatUnits(r0, vp.token0.decimals), v1: formatUnits(r1, vp.token1.decimals),
+                              if (r0 < 0n) r0 = 0n
+                              if (r1 < 0n) r1 = 0n
+                              setMoveSeed({ key: hash, poolId: vp.poolId, v0: formatUnits(r0, vp.token0.decimals), v1: formatUnits(r1, vp.token1.decimals),
                                             widthPct: (p.widthBps / 100).toString(), delay: p.delaySec, auto: p.autoSnuggle, comp: p.autoCompound })
                               setOpenForm(vp.poolId)
                             })}>Move to V2</button>
