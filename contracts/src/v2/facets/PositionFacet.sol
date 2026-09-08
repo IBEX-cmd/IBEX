@@ -148,6 +148,10 @@ contract PositionFacet is Base {
     // ---------- views ----------
 
     function getPosition(uint256 positionId) external view returns (Position memory) { return s.positions[positionId]; }
+    /// @notice The owner of a V2 position id (zero when there is none). The gas bank
+    ///         charges by owner and must key on the same id `executeKeeperAction` takes;
+    ///         `positions(uint256)` below is keyed by NFT id and is the wrong lookup for it.
+    function positionOwner(uint256 positionId) external view returns (address) { return s.positions[positionId].owner; }
     function userPositions(address owner) external view returns (uint256[] memory) { return s.userPositions[owner]; }
     function userPositionCount(address owner) external view returns (uint256) { return s.userPositions[owner].length; }
     function positionOfNft(address nftManager, uint256 tokenId) external view returns (uint256) {

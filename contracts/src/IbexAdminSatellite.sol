@@ -191,8 +191,15 @@ contract IbexAdminSatellite {
         return ret;
     }
 
+    /// EIP-2535 `diamondCut((address,uint8,bytes4[])[],address,bytes)`: the V2 diamond's
+    /// only path to new code. Owner-gated on the diamond, so once this contract owns it
+    /// an upgrade is queue → 1h → execute, like ProxyAdmin.upgrade on V1 (v7, 2026-09-08).
+    /// On the V1 proxy the selector does not exist and an execute simply reverts.
+    bytes4 internal constant DIAMOND_CUT_SEL = 0x1f931c1c;
+
     function _requireQueueableVaultCall(bytes calldata data) internal pure {
         bytes4 sel = bytes4(data);
+        if (sel == DIAMOND_CUT_SEL) return;
         if (sel == IVaultAdmin.setKeeper.selector) {
             // only a GRANT is queueable; a revoke has the instant path and
             // must not be parked in the queue where it would wait an hour

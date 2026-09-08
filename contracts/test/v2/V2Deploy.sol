@@ -51,9 +51,10 @@ library V2Deploy {
     }
 
     function positionSigs() internal pure returns (string[] memory a) {
-        a = new string[](10);
+        a = new string[](11);
         a[8] = "onERC721Received(address,address,uint256,bytes)";
         a[9] = "positions(uint256)";
+        a[10] = "positionOwner(uint256)";
         a[0] = "deposit(bytes32,uint256,uint256,uint24,uint256,bool,bool,uint256,address)";
         a[1] = "depositSingleSided(bytes32,address,uint256,uint24,uint256,bool,bool,uint256,address)";
         a[2] = "withdraw(uint256,bool)"; a[3] = "getPosition(uint256)"; a[4] = "userPositions(address)";
@@ -93,10 +94,22 @@ library V2Deploy {
 
     struct Out { Diamond diamond; address cutFacet; address loupe; address ownership; address admin; address init; }
 
-    function deploy(address owner, address treasury, address keeper, address satellite, address stakingManager,
-                    address[] memory positionManagers) internal returns (Out memory o) {
+    /// The bare diamond (cut facet only). Split from the init cut so a deployer can
+    /// learn the diamond's address before choosing what to initialise it with.
+    function createDiamond(address owner) internal returns (Out memory o) {
         o.cutFacet = address(new DiamondCutFacet());
         o.diamond = new Diamond(owner, o.cutFacet);
+    }
+
+    function deploy(address owner, address treasury, address keeper, address satellite, address stakingManager,
+                    address[] memory positionManagers) internal returns (Out memory o) {
+        o = createDiamond(owner);
+        cutAndInit(o, treasury, keeper, satellite, stakingManager, positionManagers);
+    }
+
+    /// Loupe + two-step ownership + admin facets, then the initializer, in one cut.
+    function cutAndInit(Out memory o, address treasury, address keeper, address satellite, address stakingManager,
+                        address[] memory positionManagers) internal {
         o.loupe = address(new DiamondLoupeFacet());
         o.ownership = address(new OwnershipTwoStepFacet());
         o.admin = address(new AdminFacet());

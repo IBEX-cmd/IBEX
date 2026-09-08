@@ -117,7 +117,7 @@ contract IbexGasBank {
         if (msg.sender != bot) revert NotBot();
         uint256 g0 = gasleft();
 
-        (, , address posOwner, , , , , , , , , , , , , , ) = vault.positions(tokenId);
+        address posOwner = _positionOwner(tokenId);
         if (posOwner == address(0)) revert PositionDoesNotExist();
         if (tank[posOwner] < MIN_TANK_WEI) revert TankTooLow();
 
@@ -137,6 +137,15 @@ contract IbexGasBank {
         tank[posOwner] -= charge;
         keeperCredit += charge;
         emit ActionCharged(tokenId, posOwner, actionType, used, price, charge);
+    }
+
+    /// @dev Who owns the position the action names — the tank that is charged.
+    ///      V1 keys positions by NFT id (the 17-field tuple); the V2 diamond keys
+    ///      them by its own position id and overrides this (IbexGasBankV2).
+    ///      The V1 bank on mainnet predates this hook; its bytecode is unchanged
+    ///      in behaviour (same call, same field).
+    function _positionOwner(uint256 id) internal view virtual returns (address posOwner) {
+        (, , posOwner, , , , , , , , , , , , , , ) = vault.positions(id);
     }
 
     // ---------- ops ----------
