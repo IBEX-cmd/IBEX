@@ -369,14 +369,25 @@ library SnuggleRebalanceLib {
         result.updatedCumulativeRewards = ctx.cumulativeRewards;
 
         int24 currentTick = ctx.adapter.getTWAPTick(ctx.pool, ctx.twapInterval);
+        int24 spotTick = ctx.adapter.getCurrentTick(ctx.pool);
         {
-            int24 spotTick = ctx.adapter.getCurrentTick(ctx.pool);
             int24 div = currentTick > spotTick ? currentTick - spotTick : spotTick - currentTick;
             int24 maxDiv = ctx.tickSpacing * 10;
             if (maxDiv > MAX_TWAP_SPOT_DIVERGENCE_TICKS) maxDiv = MAX_TWAP_SPOT_DIVERGENCE_TICKS;
             if (div > maxDiv) revert TWAPSpotDivergence();
         }
+        (result.newTickLower, result.newTickUpper) = TickMath.calculateCenteredRange(
+            currentTick, ctx.tickSpacing, ctx.rangeWidthBps
+        );
+        // the band is centred on the TWAP but the pool mints at SPOT: a spot outside the
+        // band (a narrow width, a fast move) would mint single-sided, refund half the
+        // principal and leave the position out of range from birth (review 2026-09-09)
+        if (spotTick < result.newTickLower || spotTick >= result.newTickUpper) revert TWAPSpotDivergence();
 
+        // fees: an in-range position's fees are harvested to the owner net of the
+        // performance fee (the compounding path only compounds an out-of-range
+        // position's fees, see StakingManager.processFeesForCompounding), so
+        // compound0/1 are zero here and the whole principal is what re-mints
         (uint256 compound0, uint256 compound1) = _collectEarningsAndFees(ctx, tokenId, currentTick, result);
 
         (,,,,, uint128 liquidity) = ctx.adapter.getPosition(tokenId);
@@ -384,10 +395,6 @@ library SnuggleRebalanceLib {
         (uint256 amount0, uint256 amount1) = ctx.adapter.collect(tokenId, address(this));
         uint256 remainingAmount0 = amount0 + compound0;
         uint256 remainingAmount1 = amount1 + compound1;
-
-        (result.newTickLower, result.newTickUpper) = TickMath.calculateCenteredRange(
-            currentTick, ctx.tickSpacing, ctx.rangeWidthBps
-        );
 
         uint256 amount0Used;
         uint256 amount1Used;

@@ -25,6 +25,7 @@ contract KeeperFacet is Base {
     error InvalidActionType();
     error PoolInactive();
     error NotSpot();
+    error MinimumHoldTimeNotMet();   // same selector as PositionFacet's
 
     event OutOfRangeStatusUpdated(uint256 indexed positionId, bool outOfRange, uint256 since);
     event SnuggleRebalanced(uint256 indexed positionId, address indexed owner, uint256 oldTokenId, uint256 newTokenId,
@@ -87,10 +88,17 @@ contract KeeperFacet is Base {
         PoolConfig memory pc = s.approvedPools[pos.poolId];
         if (!pc.active) revert PoolInactive();
         if (pos.strategy != Strategy.Spot) revert NotSpot();
+        // the deposit's same-block hold applies here too: deposit → width 1 → remint in
+        // one block would hand most of the principal straight back (review 2026-09-09)
+        if (block.timestamp < pos.depositTimestamp + MIN_POSITION_HOLD_TIME) revert MinimumHoldTimeNotMet();
         RangeSlot storage r = pos.ranges[0];
         int24 tick = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
-        bool inRange = !(tick < r.lower || tick >= r.upper);
-        _rebalance(positionId, pos, pc, true, inRange);
+        int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
+        // centred whenever EITHER tick is inside the band: the snuggle path refuses a
+        // spot-in position and the centred path bounds the TWAP/spot pair itself, so
+        // a TWAP-out / spot-in moment must not turn "apply now" into a revert
+        bool centred = !(tick < r.lower || tick >= r.upper) || !(spot < r.lower || spot >= r.upper);
+        _rebalance(positionId, pos, pc, true, centred);
     }
 
     /// @param centred in-range re-mint on the deposit geometry (remint) rather than the snuggle

@@ -13,6 +13,7 @@ import { StakingManager } from "../../src/StakingManager.sol";
 import { FeeTransferHelper } from "../../src/FeeTransferHelper.sol";
 import { AerodromePositionAdapter } from "../../src/adapters/AerodromePositionAdapter.sol";
 import { AerodromeRewardAdapter } from "../../src/adapters/AerodromeRewardAdapter.sol";
+import { SnuggleRebalanceLib } from "../../src/libraries/SnuggleRebalanceLib.sol";
 import { V2Deploy } from "./V2Deploy.sol";
 
 interface IERC20Like { function balanceOf(address) external view returns (uint256); function transfer(address, uint256) external returns (bool); function approve(address, uint256) external returns (bool); }
@@ -392,6 +393,10 @@ contract V2KeepingTest is Test {
         vm.prank(bob);
         vm.expectRevert(Base.NotPositionOwner.selector);
         kf.remint(id);
+        vm.prank(alice);
+        vm.expectRevert(KeeperFacet.MinimumHoldTimeNotMet.selector);   // the deposit's one-minute hold
+        kf.remint(id);
+        vm.warp(block.timestamp + 61);
         admin.pause();
         vm.prank(alice);
         vm.expectRevert();
@@ -410,9 +415,14 @@ contract V2KeepingTest is Test {
         assertEq(pf.positionOfNft(UP_NFPM, oldTid), 0, "old NFT unregistered");
         assertEq(pf.positionOfNft(UP_NFPM, p2.ranges[0].tokenId), id, "new NFT registered");
         assertTrue(rewAdp.isStaked(p2.ranges[0].tokenId), "new NFT staked");
-        // the side the narrower band could not hold came back to the owner, nothing stranded
-        assertTrue(IERC20Like(WETH).balanceOf(alice) >= w0 && IERC20Like(USDG).balanceOf(alice) >= u0);
+        // the side the narrower band could not hold came back to the owner (a narrower
+        // centred band wants a different ratio, so one side is always left over), nothing
+        // stranded, and the new NFT holds both tokens (two-sided, not a snuggle)
+        uint256 refund = (IERC20Like(WETH).balanceOf(alice) - w0) + (IERC20Like(USDG).balanceOf(alice) - u0);
+        assertTrue(refund > 0, "no refund: the mint used both sides exactly, which a width change cannot do");
         assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+        (,,,,, uint128 liq) = posAdp.getPosition(p2.ranges[0].tokenId);
+        assertTrue(liq > 0, "liquidity minted");
         // withdraw still works afterwards
         vm.warp(block.timestamp + 61);
         vm.prank(alice);
@@ -428,12 +438,38 @@ contract V2KeepingTest is Test {
         vm.prank(alice);
         kf.remint(id);
         Position memory p1 = pf.getPosition(id);
-        (, int24 tick,,,,) = ICLPoolLike(POOL).slot0();
         assertTrue(p1.ranges[0].tokenId != p0.ranges[0].tokenId, "NFT swapped");
-        // the snuggle parks the band against the price, single-sided, not centred on it
-        assertTrue(p1.ranges[0].lower != p0.ranges[0].lower, "range moved");
-        assertTrue(tick < p1.ranges[0].lower || p1.ranges[0].upper - p1.ranges[0].lower == 200, "snuggle geometry at the configured width");
+        // the snuggle parks the band against the price at the configured width
+        assertTrue(p1.ranges[0].lower < p0.ranges[0].lower, "band moved down to the price");
+        assertEq(uint256(int256(p1.ranges[0].upper - p1.ranges[0].lower)), 200, "configured width kept");
         assertEq(p1.totalRebalances, 1);
+    }
+
+    function test_remint_refusesSpotOutsideTheNewBand() public {
+        uint256 id = _deposit(alice, 0, true, address(0));
+        vm.warp(block.timestamp + 61);
+        vm.prank(alice);
+        ff.updateParameters(id, 0, 100, true, true);        // ±50 ticks around the TWAP
+        (, int24 spot,,,,) = ICLPoolLike(POOL).slot0();
+        // a TWAP 80 ticks away passes the divergence bound (10 x spacing) but the pool
+        // would mint at spot, outside the centred band: refused, nothing moves
+        vm.mockCall(address(posAdp), abi.encodeWithSelector(posAdp.getTWAPTick.selector), abi.encode(int24(spot + 80)));
+        uint256 tid = pf.getPosition(id).ranges[0].tokenId;
+        vm.prank(alice);
+        vm.expectRevert(SnuggleRebalanceLib.TWAPSpotDivergence.selector);
+        kf.remint(id);
+        vm.clearMockedCalls();
+        assertEq(pf.getPosition(id).ranges[0].tokenId, tid, "nothing moved");
+    }
+
+    function test_remint_unstakedPosition_restakes() public {
+        uint256 id = _depositUnstaked(alice, true);
+        vm.clearMockedCalls();
+        vm.warp(block.timestamp + 61);
+        vm.prank(alice);
+        kf.remint(id);
+        uint256 tid = pf.getPosition(id).ranges[0].tokenId;
+        assertTrue(rewAdp.isStaked(tid), "remint restakes a position that was earning fees unstaked");
     }
 
     function test_remint_gates_removedPool() public {
