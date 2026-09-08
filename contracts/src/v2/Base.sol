@@ -28,6 +28,8 @@ abstract contract Base {
     error Reentrancy();
     error PositionDoesNotExist();
     error NotPositionOwner();
+    error TokenIdCollision();       // two managers minted the same id while both are held (V1: PositionAlreadyExists)
+    error ManagerMismatch();        // a range's manager is not the pool's current adapter's manager (relisted to another venue)
 
     event PoolAdded(bytes32 indexed poolId, address indexed pool, address positionAdapter, address rewardAdapter);
     event PoolRemoved(bytes32 indexed poolId);

@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import "../Base.sol";
+import "../../libraries/SnuggleRebalanceLib.sol";
+import "../../libraries/SnuggleLogic.sol";
+import "../../StakingManager.sol";
+
+interface INFPMIncreaseV2 {
+    struct IncreaseLiquidityParams { uint256 tokenId; uint256 amount0Desired; uint256 amount1Desired; uint256 amount0Min; uint256 amount1Min; uint256 deadline; }
+    function increaseLiquidity(IncreaseLiquidityParams calldata) external payable returns (uint128, uint256, uint256);
+}
+
+/// @notice Add funds to a live position and change its parameters — V1's
+///         increaseLiquidity and updateParameters on the V2 model. Adding funds is
+///         spot-only here (one range); a shape adds through the strategy facet so the
+///         weights hold.
+contract FundsFacet is Base {
+    using SafeERC20 for IERC20;
+
+    int24 internal constant MAX_TWAP_SPOT_DIVERGENCE_TICKS = 1000;
+
+    error Expired();
+    error PoolInactive();
+    error TWAPDivergence();
+    error RestakeFailed();
+    error NotSpot();
+
+    event LiquidityIncreased(uint256 indexed positionId, address indexed owner, uint128 liquidity, uint256 used0, uint256 used1);
+    event ParametersUpdated(uint256 indexed positionId, uint256 rebalanceDelay, uint24 rangeWidthBps, bool autoSnuggle, bool autoCompound);
+
+    function increaseLiquidity(uint256 positionId, uint256 amount0Desired, uint256 amount1Desired, uint256 deadline)
+        external nonReentrant whenNotPaused returns (uint128 liquidity)
+    {
+        Position storage pos = s.positions[positionId];
+        if (pos.owner != msg.sender) revert NotPositionOwner();
+        if (block.timestamp > deadline) revert Expired();
+        PoolConfig memory pc = s.approvedPools[pos.poolId];
+        if (!pc.active) revert PoolInactive();
+        if (pos.strategy != Strategy.Spot) revert NotSpot();
+        {
+            int24 twapTick = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
+            int24 spotTick = pc.positionAdapter.getCurrentTick(pc.pool);
+            int24 div = twapTick > spotTick ? twapTick - spotTick : spotTick - twapTick;
+            int24 maxDiv = pc.tickSpacing * 10;
+            if (maxDiv > MAX_TWAP_SPOT_DIVERGENCE_TICKS) maxDiv = MAX_TWAP_SPOT_DIVERGENCE_TICKS;
+            if (div > maxDiv) revert TWAPDivergence();
+        }
+        uint256 tid = pos.ranges[0].tokenId;
+        address nfpm = pc.positionAdapter.positionManager();
+        // the NFPM's increaseLiquidity has no owner check: never add funds to an id on a manager
+        // other than the one this range was minted on (a relist to another venue)
+        if (pos.ranges[0].manager != nfpm) revert ManagerMismatch();
+        StakingManager sm = StakingManager(s.stakingManager);
+        bool wasStaked = address(pc.rewardAdapter) != address(0) && pc.rewardAdapter.isStaked(tid);
+        uint256 earned; uint256 f0; uint256 f1;
+        if (wasStaked) (earned, f0, f1) = sm.tryUnstake(tid, pc.rewardAdapter, pc.pool, address(this));
+        (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards,,) =
+            SnuggleRebalanceLib.processAllEarnings(SnuggleRebalanceLib.EarningsContext({
+                tokenId: positionId, posOwner: msg.sender, token0: pc.token0, token1: pc.token1,
+                rewardsEarned: earned, fees0: f0, fees1: f1,
+                rewardAdapter: pc.rewardAdapter, stakingManager: sm,
+                performanceFeeBps: s.performanceFeeBps, referralFeeBps: s.referralFeeBps,
+                referrerAddr: s.referrer[msg.sender], treasury: s.treasury, isExempt: s.feeExempt[msg.sender],
+                cumulativeFees0: pos.cumulativeFees0, cumulativeFees1: pos.cumulativeFees1, cumulativeRewards: pos.cumulativeRewards
+            }));
+        uint256 have0 = _pullExact(pc.token0, amount0Desired);
+        uint256 have1 = _pullExact(pc.token1, amount1Desired);
+        if (have0 > 0) IERC20(pc.token0).forceApprove(nfpm, have0);
+        if (have1 > 0) IERC20(pc.token1).forceApprove(nfpm, have1);
+        uint256 used0; uint256 used1;
+        (liquidity, used0, used1) = INFPMIncreaseV2(nfpm).increaseLiquidity(INFPMIncreaseV2.IncreaseLiquidityParams({
+            tokenId: tid, amount0Desired: have0, amount1Desired: have1, amount0Min: 0, amount1Min: 0, deadline: deadline }));
+        if (have0 > 0) IERC20(pc.token0).forceApprove(nfpm, 0);
+        if (have1 > 0) IERC20(pc.token1).forceApprove(nfpm, 0);
+        if (have0 > used0) IERC20(pc.token0).safeTransfer(msg.sender, have0 - used0);
+        if (have1 > used1) IERC20(pc.token1).safeTransfer(msg.sender, have1 - used1);
+        if (wasStaked) {
+            sm.tryStake(tid, pc.rewardAdapter, pc.positionAdapter, pc.pool);
+            if (!pc.rewardAdapter.isStaked(tid)) revert RestakeFailed();
+        }
+        emit LiquidityIncreased(positionId, msg.sender, liquidity, used0, used1);
+    }
+
+    function updateParameters(uint256 positionId, uint256 newRebalanceDelay, uint24 newRangeWidthBps, bool newAutoSnuggle, bool newAutoCompound)
+        external nonReentrant
+    {
+        Position storage pos = s.positions[positionId];
+        if (pos.owner != msg.sender) revert NotPositionOwner();
+        SnuggleLogic.validateParameters(newRangeWidthBps, newRebalanceDelay,
+            SnuggleLogic.ValidationBounds(s.minRangeWidthBps, s.maxRangeWidthBps));
+        pos.rebalanceDelay = uint64(newRebalanceDelay);
+        pos.rangeWidthBps = newRangeWidthBps;
+        pos.autoSnuggle = newAutoSnuggle;
+        pos.autoCompound = newAutoCompound;
+        if (!newAutoSnuggle) pos.outOfRangeSince = 0;
+        emit ParametersUpdated(positionId, newRebalanceDelay, newRangeWidthBps, newAutoSnuggle, newAutoCompound);
+    }
+
+    function _pullExact(address token, uint256 amount) internal returns (uint256 got) {
+        if (amount == 0) return 0;
+        uint256 before = IERC20(token).balanceOf(address(this));
+        IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+        got = IERC20(token).balanceOf(address(this)) - before;
+    }
+}

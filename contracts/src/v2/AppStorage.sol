@@ -20,6 +20,7 @@ struct RangeSlot {
     int24 lower;
     int24 upper;
     uint16 weightBps;       // share of the position's capital this range carries (sum = 10_000)
+    address manager;        // the position manager this NFT lives on: the registry key uses THIS, never the pool's current adapter (V2 review)
 }
 
 /// A V2 position is keyed by its OWN id, never by an NFT id: rebalances mint new
@@ -74,6 +75,12 @@ struct AppStorage {
     mapping(bytes32 => uint256) nftToPosition;           // LibAppStorage.nftKey(manager, tokenId) -> position id; written on mint, moved on rebalance, deleted on withdraw — the rescue guard is only as good as this discipline
     mapping(address => uint256[]) userPositions;
     mapping(uint256 => uint256) positionIndexInUser;    // position id -> index in its owner's list (swap-and-pop removal)
+    // Compatibility index for the shared StakingManager, which asks the vault for
+    // `positions(tokenId)` (V1 shape, NFT-keyed) on the compounding path. Keyed by
+    // bare token id like V1, so it carries V1's caveat: two managers minting the
+    // same id at the same time collide (the manager-qualified nftToPosition above
+    // is the one the vault's own logic uses).
+    mapping(uint256 => uint256) tokenToPosition;
 }
 
 library LibAppStorage {
