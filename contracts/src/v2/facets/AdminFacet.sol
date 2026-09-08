@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import "../Base.sol";
+import "../../interfaces/IPositionAdapter.sol";
+import "../../interfaces/IRewardAdapter.sol";
+
+/// @notice IBEX V2 admin plane — V1's admin surface, same names, same guards, same
+///         satellite gating, so the live IbexAdminSatellite drives the diamond
+///         unchanged. Two V2 differences: a relist never appends a duplicate pool id,
+///         and every ERC-20 approval goes through OpenZeppelin's forceApprove (the
+///         facet has room for it; V1 needed a delegatecalled library).
+contract AdminFacet is Base {
+    using SafeERC20 for IERC20;
+
+    // ---------- pools (satellite) ----------
+
+    function addPoolDirect(
+        bytes32 poolId, address pool, address token0, address token1, uint24 fee, int24 tickSpacing,
+        address positionAdapter, address rewardAdapter, address nftManager
+    ) external onlyAdminSatellite {
+        PoolConfig storage pc = s.approvedPools[poolId];
+        if (pc.active) revert PoolAlreadyAdded();
+        bool fresh = pc.pool == address(0);
+        s.approvedPools[poolId] = PoolConfig({
+            pool: pool, token0: token0, token1: token1, fee: fee, tickSpacing: tickSpacing, active: true,
+            positionAdapter: IPositionAdapter(positionAdapter), rewardAdapter: IRewardAdapter(rewardAdapter)
+        });
+        if (fresh) s.poolIds.push(poolId);
+        IERC721(nftManager).setApprovalForAll(positionAdapter, true);
+        IERC20(token0).forceApprove(positionAdapter, type(uint256).max);
+        IERC20(token1).forceApprove(positionAdapter, type(uint256).max);
+        s.allowedPositionManagers[nftManager] = true;
+        if (rewardAdapter != address(0)) {
+            IERC721(nftManager).setApprovalForAll(rewardAdapter, true);
+            emit AdapterApproved(rewardAdapter, nftManager);
+        }
+        emit AdapterApproved(positionAdapter, nftManager);
+        emit PoolAdded(poolId, pool, positionAdapter, rewardAdapter);
+    }
+
+    /// @notice The per-pool kill switch: deposits, adds, repairs AND rebalances stop;
+    ///         withdrawals never do.
+    function removePool(bytes32 poolId) external onlyAdminSatellite {
+        s.approvedPools[poolId].active = false;
+        emit PoolRemoved(poolId);
+    }
+
+    /// @dev Never repoint a pool that has live positions staked in the old adapter
+    ///      (V1 standing caution): the new adapter does not know them.
+    function updatePoolRewardAdapter(bytes32 poolId, address newRewardAdapter) external onlyAdminSatellite {
+        PoolConfig storage pc = s.approvedPools[poolId];
+        if (!pc.active) revert PoolNotApproved();
+        if (newRewardAdapter != address(0)) {
+            address nftManager = pc.positionAdapter.positionManager();
+            IERC721(nftManager).setApprovalForAll(newRewardAdapter, true);
+            emit AdapterApproved(newRewardAdapter, nftManager);
+        }
+        pc.rewardAdapter = IRewardAdapter(newRewardAdapter);
+        emit PoolRewardAdapterUpdated(poolId, newRewardAdapter);
+    }
+
+    // ---------- config (satellite) ----------
+
+    function setPerformanceFee(uint256 newFeeBps) external onlyAdminSatellite {
+        if (newFeeBps > MAX_PROTOCOL_FEE_BPS) revert ConfigOutOfBounds();
+        emit PerformanceFeeUpdated(s.performanceFeeBps, newFeeBps);
+        s.performanceFeeBps = newFeeBps;
+    }
+
+    /// @dev V1 semantics: 0 / max sentinels skip a field.
+    function setConfig(uint24 rangeMin, uint24 rangeMax, uint256 newReferralFeeBps,
+        uint32 newTwapInterval, uint256 newSlippageBps) external onlyAdminSatellite {
+        if (rangeMin != 0 || rangeMax != 0) {
+            if (rangeMin == 0 || rangeMax == 0 || rangeMin > rangeMax) revert ConfigOutOfBounds();
+            s.minRangeWidthBps = rangeMin; s.maxRangeWidthBps = rangeMax;
+            emit RangeWidthBoundsUpdated(rangeMin, rangeMax);
+        }
+        if (newReferralFeeBps != type(uint256).max) {
+            if (newReferralFeeBps > MAX_PROTOCOL_FEE_BPS) revert ConfigOutOfBounds();
+            emit ReferralFeeUpdated(s.referralFeeBps, newReferralFeeBps);
+            s.referralFeeBps = newReferralFeeBps;
+        }
+        if (newTwapInterval != 0) {
+            if (newTwapInterval < MIN_TWAP_INTERVAL || newTwapInterval > MAX_TWAP_INTERVAL) revert ConfigOutOfBounds();
+            emit TWAPIntervalUpdated(s.twapInterval, newTwapInterval);
+            s.twapInterval = newTwapInterval;
+        }
+        if (newSlippageBps != type(uint256).max && newSlippageBps != 0) {   // V1: 0 and max both skip
+            if (newSlippageBps > MAX_SLIPPAGE_BPS) revert ConfigOutOfBounds();
+            emit SlippageUpdated(s.slippageBps, newSlippageBps);
+            s.slippageBps = newSlippageBps;
+        }
+    }
+
+    function setMaxTotalPositions(uint256 newMax) external onlyAdminSatellite {
+        emit MaxTotalPositionsUpdated(s.maxTotalPositions, newMax);
+        s.maxTotalPositions = newMax;
+    }
+
+    function setTreasury(address newTreasury) external onlyAdminSatellite {
+        if (newTreasury == address(0)) revert InvalidAddress();
+        emit TreasuryUpdated(s.treasury, newTreasury);
+        s.treasury = newTreasury;
+    }
+
+    function setStakingManager(address newManager) external onlyAdminSatellite {
+        emit StakingManagerUpdated(s.stakingManager, newManager);
+        s.stakingManager = newManager;
+    }
+
+    function setKeeper(address keeper, bool authorized) external onlyAdminSatellite {
+        if (keeper == address(0)) revert InvalidAddress();
+        s.authorizedKeepers[keeper] = authorized;
+        emit KeeperUpdated(keeper, authorized);
+    }
+
+    function setFeeExempt(address user, bool exempt) external onlyAdminSatellite {
+        s.feeExempt[user] = exempt;
+        emit FeeExemptUpdated(user, exempt);
+    }
+
+    function clearReferrer(address user) external onlyAdminSatellite {
+        address old = s.referrer[user];
+        delete s.referrer[user];
+        emit ReferrerCleared(user, old);
+    }
+
+    // ---------- brakes ----------
+
+    function pause() external onlyOwner { s.paused = true; emit PausedSet(true); }
+    function unpause() external onlyOwner { s.paused = false; emit PausedSet(false); }
+
+    function emergencyRevokeApproval(address token, address spender) external onlyAdminSatellite {
+        IERC20(token).forceApprove(spender, 0);
+        emit ApprovalRevoked(token, spender);
+    }
+
+    function emergencyRevokeNFTApproval(address nftManager, address operator) external onlyAdminSatellite {
+        IERC721(nftManager).setApprovalForAll(operator, false);
+        emit ApprovalRevoked(nftManager, operator);
+    }
+
+    /// @dev A live position's NFT is never rescuable: the registry says whose it is.
+    function rescueERC721(address nftContract, uint256 tokenId, address to) external onlyAdminSatellite {
+        if (to == address(0)) revert InvalidAddress();
+        if (s.nftToPosition[LibAppStorage.nftKey(nftContract, tokenId)] != 0) revert NotAuthorized();
+        IERC721(nftContract).safeTransferFrom(address(this), to, tokenId);
+    }
+
+    // ---------- owner plane ----------
+
+    function setAdminSatellite(address newSatellite) external onlyOwner {
+        if (newSatellite == address(0)) revert InvalidAddress();
+        emit AdminSatelliteUpdated(s.adminSatellite, newSatellite);
+        s.adminSatellite = newSatellite;
+    }
+
+    // ---------- views (V1-compatible shapes) ----------
+
+    function approvedPools(bytes32 poolId) external view returns (
+        address pool, address token0, address token1, uint24 fee, int24 tickSpacing, bool active,
+        IPositionAdapter positionAdapter, IRewardAdapter rewardAdapter)
+    {
+        PoolConfig storage pc = s.approvedPools[poolId];
+        return (pc.pool, pc.token0, pc.token1, pc.fee, pc.tickSpacing, pc.active, pc.positionAdapter, pc.rewardAdapter);
+    }
+    function poolIds(uint256 i) external view returns (bytes32) { return s.poolIds[i]; }
+    function poolIdsCount() external view returns (uint256) { return s.poolIds.length; }
+    function adminSatellite() external view returns (address) { return s.adminSatellite; }
+    function treasury() external view returns (address) { return s.treasury; }
+    function stakingManager() external view returns (address) { return s.stakingManager; }
+    function performanceFeeBps() external view returns (uint256) { return s.performanceFeeBps; }
+    function referralFeeBps() external view returns (uint256) { return s.referralFeeBps; }
+    function twapInterval() external view returns (uint32) { return s.twapInterval; }
+    function slippageBps() external view returns (uint256) { return s.slippageBps; }
+    function rangeWidthBounds() external view returns (uint24, uint24) { return (s.minRangeWidthBps, s.maxRangeWidthBps); }
+    function maxTotalPositions() external view returns (uint256) { return s.maxTotalPositions; }
+    function totalPositions() external view returns (uint256) { return s.totalPositions; }
+    function paused() external view returns (bool) { return s.paused; }
+    function authorizedKeepers(address k) external view returns (bool) { return s.authorizedKeepers[k]; }
+    function allowedPositionManagers(address m) external view returns (bool) { return s.allowedPositionManagers[m]; }
+    function feeExempt(address u) external view returns (bool) { return s.feeExempt[u]; }
+    function referrer(address u) external view returns (address) { return s.referrer[u]; }
+}

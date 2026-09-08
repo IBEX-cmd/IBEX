@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "../libraries/SnuggleTypes.sol";   // PoolConfig, shared with V1 so the satellite's views are identical
+
+/// @notice IBEX V2 — the one storage struct every facet reads (AppStorage pattern,
+///         slot 0 of the diamond). Facets hold no state of their own; LibDiamond's
+///         own bookkeeping sits at its hashed slot. Append-only from the first deploy:
+///         a field is never removed, reordered or retyped, only added at the end of
+///         its struct.
+enum Strategy { Spot, Curve, BidAsk, Limit }
+
+/// One range of a position: its NFT and its band. A spot position has one; a
+/// curve or bid-ask position has several; a limit order has one.
+/// FROZEN at two slots: elements sit contiguously inside `Position.ranges`, so a
+/// field appended here would shift every later element of every existing
+/// position. New per-range data goes in a parallel mapping keyed by nftKey.
+struct RangeSlot {
+    uint256 tokenId;
+    int24 lower;
+    int24 upper;
+    uint16 weightBps;       // share of the position's capital this range carries (sum = 10_000)
+}
+
+/// A V2 position is keyed by its OWN id, never by an NFT id: rebalances mint new
+/// NFTs, and V1's tokenId keying is what made lineage tracking a chore.
+struct Position {
+    address owner;
+    bytes32 poolId;
+    Strategy strategy;
+    uint24 rangeWidthBps;
+    uint64 rebalanceDelay;
+    bool autoSnuggle;
+    bool autoCompound;
+    bool closeOnFill;       // limit orders: withdraw to the owner once fully crossed
+    uint64 expiry;          // limit orders: 0 = none
+    uint64 outOfRangeSince;
+    uint64 depositTimestamp;
+    uint32 totalRebalances;
+    uint32 lastRebalanceTime;
+    uint128 cumulativeFees0;
+    uint128 cumulativeFees1;
+    uint128 cumulativeRewards;
+    RangeSlot[] ranges;
+}
+
+struct AppStorage {
+    // ---- access and lifecycle ----
+    address adminSatellite;
+    bool paused;
+    uint256 reentrancy;                                  // 1 = free, 2 = entered
+    mapping(address => bool) authorizedKeepers;
+    mapping(address => bool) allowedPositionManagers;
+    // ---- economics (V1 semantics, same bounds) ----
+    address treasury;
+    address stakingManager;
+    uint256 performanceFeeBps;
+    uint256 referralFeeBps;
+    uint32 twapInterval;
+    uint256 slippageBps;
+    uint24 minRangeWidthBps;
+    uint24 maxRangeWidthBps;
+    uint256 maxPositionsPerUser;
+    uint256 maxTotalPositions;
+    uint256 totalPositions;
+    mapping(address => bool) feeExempt;
+    mapping(address => address) referrer;
+    // ---- pools ----
+    mapping(bytes32 => PoolConfig) approvedPools;
+    bytes32[] poolIds;                                   // one entry per id, ever (a relist re-activates, never appends)
+    // ---- positions ----
+    uint256 nextPositionId;                              // starts at 1; 0 = "no position"
+    mapping(uint256 => Position) positions;
+    mapping(bytes32 => uint256) nftToPosition;           // LibAppStorage.nftKey(manager, tokenId) -> position id; written on mint, moved on rebalance, deleted on withdraw — the rescue guard is only as good as this discipline
+    mapping(address => uint256[]) userPositions;
+    mapping(uint256 => uint256) positionIndexInUser;    // position id -> index in its owner's list (swap-and-pop removal)
+}
+
+library LibAppStorage {
+    function s() internal pure returns (AppStorage storage st) {
+        assembly { st.slot := 0 }
+    }
+    /// The ONE key for the NFT registry. Token ids collide across position managers.
+    function nftKey(address positionManager, uint256 tokenId) internal pure returns (bytes32) {
+        return keccak256(abi.encode(positionManager, tokenId));
+    }
+}
