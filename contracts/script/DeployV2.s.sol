@@ -5,6 +5,7 @@ import "forge-std/Script.sol";
 import { DeployV2Lib } from "./DeployV2Lib.sol";
 import { OwnershipTwoStepFacet } from "../src/v2/facets/OwnershipTwoStepFacet.sol";
 import { AdminFacet } from "../src/v2/facets/AdminFacet.sol";
+import { IbexGasBankV2 } from "../src/v2/IbexGasBankV2.sol";
 
 /// @notice IBEX V2 on Robinhood Chain: the diamond, its facets, V2's own StakingManager /
 ///         adapters / FeeTransferHelper / GasBank, V1's live listings ported under the
@@ -29,6 +30,13 @@ contract DeployV2 is Script {
     address constant UNI_NFPM = 0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3;
     address constant UNI_FACTORY = 0x1f7d7550B1b028f7571E69A784071F0205FD2EfA;
     address constant REF_POOL = 0x16679e2ac1A798865eCf1c1639e67693ddB1C220;   // up:WETH/USDG ts10
+    /// The V1 keeper's hot key. The V2 loop is a second process with its own key
+    /// (a single-nonce wallet cannot be shared), so this address must not be
+    /// handed to V2: it would revert NotBot on every action and the repair is a
+    /// queued setKeeper plus bank.setBot (review 2026-09-08).
+    address constant V1_KEEPER = 0x99b984C51aA3dA43D909FAe251538298Ec4cBa1b;
+    /// SnuggleRebalanceLib v3 as linked into V1's impl; the facets link it too.
+    address constant LIB = 0x492880185A571E0D11272B85dfcF37542fC752CD;
 
     function venues() internal pure returns (DeployV2Lib.Venues memory v) {
         v = DeployV2Lib.Venues({
@@ -37,10 +45,33 @@ contract DeployV2 is Script {
         });
     }
 
+    /// keccak of `code` with every occurrence of `a` zeroed: a library's runtime code
+    /// carries its own address (the delegatecall guard) where the artifact has zeros.
+    function _maskedHash(bytes memory code, address a) internal pure returns (bytes32) {
+        bytes20 want = bytes20(a);
+        for (uint256 i = 0; i + 20 <= code.length; i++) {
+            bytes20 got;
+            assembly { got := mload(add(add(code, 32), i)) }
+            if (got == want) {
+                for (uint256 j = 0; j < 20; j++) code[i + j] = 0;
+                i += 19;
+            }
+        }
+        return keccak256(code);
+    }
+
     function run() external {
         address owner = vm.envAddress("OWNER");
         address treasury = vm.envAddress("TREASURY");
         address keeper = vm.envAddress("KEEPER");
+        require(keeper != V1_KEEPER, "KEEPER is V1's key: generate the V2 keeper's own key first");
+        require(keeper != address(0) && treasury != address(0), "zero address");
+        // the facets are linked against LIB by address: prove it is the library the
+        // rehearsal compiled, not a stale or mistyped one, before anything is sent
+        bytes memory onchain = LIB.code;
+        require(onchain.length > 0, "LIB has no code");
+        require(_maskedHash(onchain, LIB) == keccak256(vm.getDeployedCode("SnuggleRebalanceLib.sol:SnuggleRebalanceLib")),
+                "LIB bytecode != compiled SnuggleRebalanceLib");
 
         vm.startBroadcast();
         DeployV2Lib.World memory w = DeployV2Lib.build(owner, V1_VAULT, treasury, keeper, venues());
@@ -48,6 +79,8 @@ contract DeployV2 is Script {
 
         require(OwnershipTwoStepFacet(w.diamond).owner() == w.satellite, "owner != satellite");
         require(AdminFacet(w.diamond).adminSatellite() == w.satellite, "admin != satellite");
+        require(IbexGasBankV2(w.gasBank).bot() == keeper, "bank bot != keeper");
+        require(AdminFacet(w.diamond).authorizedKeepers(keeper) && AdminFacet(w.diamond).authorizedKeepers(w.gasBank), "keeper auth");
 
         console2.log("diamond           ", w.diamond);
         console2.log("  cut facet       ", w.cutFacet);
@@ -68,5 +101,6 @@ contract DeployV2 is Script {
         console2.log("satellite (v7)    ", w.satellite);
         console2.log("pools ported      ", w.ported);
         console2.log("pools skipped     ", w.skipped);
+        console2.log("reward adp dropped", w.rewardDropped);
     }
 }

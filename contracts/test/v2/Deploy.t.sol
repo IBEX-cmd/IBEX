@@ -104,7 +104,7 @@ contract DeployV2Test is Test {
     }
 
     /// True when the V1 entry should have been ported; asserts the V2 entry matches it.
-    function _checkPorted(bytes32 id, address v1Helper) internal view returns (bool) {
+    function _checkPorted(bytes32 id, address v1Helper) internal returns (bool) {
         V1Entry memory e = _v1(id);
         if (!e.active) return false;
         address mgr = e.pa == v1Helper ? UP_NFPM : IPositionAdapter(e.pa).positionManager();
@@ -117,11 +117,18 @@ contract DeployV2Test is Test {
         else if (mgr == UP_NFPM) assertEq(address(pa2), w.posAdapter, "up adapter");
         else assertEq(address(pa2), w.uniAdapter, "uni adapter");
         if (e.ra == address(0) || e.pa == v1Helper) assertEq(address(ra2), address(0), "no reward adapter");
-        else assertTrue(address(ra2) == w.rewAdapter || address(ra2) == address(0), "V2 reward adapter or dropped");
+        else {
+            // exactly what the port decides: V2's adapter iff its gauge probe passes today
+            bool alive;
+            try IRewardAdapter(w.rewAdapter).validatePool(e.pool) { alive = true; } catch {}
+            assertEq(address(ra2), alive ? w.rewAdapter : address(0), "reward adapter follows the gauge probe");
+            if (!alive) dropped++;
+        }
         return true;
     }
+    uint256 dropped;
 
-    function test_portsEveryLiveV1Pool_underTheSameId() public view {
+    function test_portsEveryLiveV1Pool_underTheSameId() public {
         IV1VaultView old = IV1VaultView(V1);
         address v1Helper = ISMHelperView(old.stakingManager()).feeTransferHelper();
         uint256 n = old.poolIdsCount();
@@ -132,7 +139,19 @@ contract DeployV2Test is Test {
         assertTrue(expected > 0, "fixture: V1 has live pools at the fork block");
         assertEq(w.ported, expected, "ported count");
         assertEq(w.ported + w.skipped, n, "every V1 id was considered");
+        assertEq(w.rewardDropped, dropped, "reward-adapter drops counted");
         assertEq(AdminFacet(w.diamond).poolIdsCount(), w.ported);
+    }
+
+    function test_port_toleratesARelistedId() public {
+        // V1 pushes an id again on relist; a second copy must be skipped, not revert
+        bytes32 id = POOL_ID;
+        vm.expectRevert();  // the diamond itself refuses a duplicate from the satellite path
+        vm.prank(w.satellite);
+        AdminFacet(w.diamond).addPoolDirect(id, POOL, WETH, USDG, uint24(10), int24(10), w.posAdapter, w.rewAdapter, UP_NFPM);
+        // the port's own guard: an id already active on V2 counts as skipped
+        (,,,,, bool already,,) = AdminFacet(w.diamond).approvedPools(id);
+        assertTrue(already);
     }
 
     function test_depositOnPortedPool_stakesInGauge() public {

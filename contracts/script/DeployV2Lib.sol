@@ -49,11 +49,13 @@ library DeployV2Lib {
         address position; address rewards; address keeperFacet; address funds;
         address stakingManager; address posAdapter; address rewAdapter; address uniAdapter; address feeHelper;
         address gasBank; address satellite;
-        uint256 ported; uint256 skipped;
+        uint256 ported; uint256 skipped; uint256 rewardDropped;
     }
 
     event PoolPorted(bytes32 indexed poolId, address pool, address positionAdapter, address rewardAdapter);
     event PoolSkipped(bytes32 indexed poolId, address pool, string why);
+    /// V1 named a reward adapter but V2's refuses the pool today (gauge gone): listed fee-lane.
+    event RewardAdapterDropped(bytes32 indexed poolId, address pool, bytes reason);
 
     function build(address deployer, address v1, address treasury, address keeper, Venues memory v)
         internal returns (World memory w)
@@ -101,6 +103,10 @@ library DeployV2Lib {
             bytes32 id = old.poolIds(i);
             (address pool, address t0, address t1, uint24 fee, int24 sp, bool active, address pa, address ra) = old.approvedPools(id);
             if (!active) { w.skipped++; emit PoolSkipped(id, pool, "inactive on V1"); continue; }
+            // V1 pushes the id again on a relist after removePool, so a live id can
+            // appear twice in poolIds; the second copy would revert PoolAlreadyAdded
+            (,,,,, bool already,,) = AdminFacet(w.diamond).approvedPools(id);
+            if (already) { w.skipped++; emit PoolSkipped(id, pool, "duplicate id (V1 relist)"); continue; }
             address pa2; address mgr;
             if (pa == v1Helper) {
                 // the phantom entry that grants the fee helper its allowances
@@ -113,8 +119,11 @@ library DeployV2Lib {
             }
             address ra2 = address(0);
             if (ra != address(0) && pa2 == w.posAdapter) {
-                // V1 named a reward adapter: V2's own, if the gauge is still alive today
-                try IRewardAdapter(w.rewAdapter).validatePool(pool) { ra2 = w.rewAdapter; } catch {}
+                // V1 named a reward adapter: V2's own, if the gauge is still alive today.
+                // A drop is counted and logged so a wrong voter/adapter constant cannot
+                // silently turn every gauged pool into a fee-lane listing.
+                try IRewardAdapter(w.rewAdapter).validatePool(pool) { ra2 = w.rewAdapter; }
+                catch (bytes memory reason) { w.rewardDropped++; emit RewardAdapterDropped(id, pool, reason); }
             }
             AdminFacet(w.diamond).addPoolDirect(id, pool, t0, t1, fee, sp, pa2, ra2, mgr);
             w.ported++;
