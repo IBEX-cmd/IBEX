@@ -375,6 +375,75 @@ contract V2KeepingTest is Test {
         kf.manualSnuggle(id);
     }
 
+    // ---- remint: "apply my width now" (decided 2026-09-08) ----
+
+    function test_remint_inRange_appliesTheEditedWidth_centred() public {
+        uint256 id = _deposit(alice, 0, true, address(0));
+        Position memory p0 = pf.getPosition(id);
+        uint256 oldTid = p0.ranges[0].tokenId;
+        assertEq(uint256(int256(p0.ranges[0].upper - p0.ranges[0].lower)), 200, "fixture: 200-tick band");
+        // the edit alone moves nothing (V1 semantics kept)
+        vm.prank(alice);
+        ff.updateParameters(id, 0, 100, true, true);
+        Position memory p1 = pf.getPosition(id);
+        assertEq(p1.rangeWidthBps, 100);
+        assertEq(p1.ranges[0].tokenId, oldTid, "an edit must not move liquidity");
+        // gates
+        vm.prank(bob);
+        vm.expectRevert(Base.NotPositionOwner.selector);
+        kf.remint(id);
+        admin.pause();
+        vm.prank(alice);
+        vm.expectRevert();
+        kf.remint(id);
+        admin.unpause();
+        // the re-mint
+        uint256 w0 = IERC20Like(WETH).balanceOf(alice); uint256 u0 = IERC20Like(USDG).balanceOf(alice);
+        vm.prank(alice);
+        kf.remint(id);
+        Position memory p2 = pf.getPosition(id);
+        (, int24 tick,,,,) = ICLPoolLike(POOL).slot0();
+        assertTrue(p2.ranges[0].tokenId != oldTid, "NFT swapped");
+        assertEq(uint256(int256(p2.ranges[0].upper - p2.ranges[0].lower)), 100, "new band is the edited width");
+        assertTrue(p2.ranges[0].lower <= tick && tick < p2.ranges[0].upper, "centred on the price");
+        assertEq(p2.totalRebalances, 1, "counts as a rebalance");
+        assertEq(pf.positionOfNft(UP_NFPM, oldTid), 0, "old NFT unregistered");
+        assertEq(pf.positionOfNft(UP_NFPM, p2.ranges[0].tokenId), id, "new NFT registered");
+        assertTrue(rewAdp.isStaked(p2.ranges[0].tokenId), "new NFT staked");
+        // the side the narrower band could not hold came back to the owner, nothing stranded
+        assertTrue(IERC20Like(WETH).balanceOf(alice) >= w0 && IERC20Like(USDG).balanceOf(alice) >= u0);
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+        // withdraw still works afterwards
+        vm.warp(block.timestamp + 61);
+        vm.prank(alice);
+        pf.withdraw(id, false);
+        assertEq(pf.userPositionCount(alice), 0);
+    }
+
+    function test_remint_outOfRange_isTheSnuggle() public {
+        uint256 id = _deposit(alice, 0, true, address(0));
+        Position memory p0 = pf.getPosition(id);
+        _pushPriceBelow(p0.ranges[0].lower);
+        vm.warp(block.timestamp + 600);
+        vm.prank(alice);
+        kf.remint(id);
+        Position memory p1 = pf.getPosition(id);
+        (, int24 tick,,,,) = ICLPoolLike(POOL).slot0();
+        assertTrue(p1.ranges[0].tokenId != p0.ranges[0].tokenId, "NFT swapped");
+        // the snuggle parks the band against the price, single-sided, not centred on it
+        assertTrue(p1.ranges[0].lower != p0.ranges[0].lower, "range moved");
+        assertTrue(tick < p1.ranges[0].lower || p1.ranges[0].upper - p1.ranges[0].lower == 200, "snuggle geometry at the configured width");
+        assertEq(p1.totalRebalances, 1);
+    }
+
+    function test_remint_gates_removedPool() public {
+        uint256 id = _deposit(alice, 0, true, address(0));
+        admin.removePool(POOL_ID);
+        vm.prank(alice);
+        vm.expectRevert(KeeperFacet.PoolInactive.selector);
+        kf.remint(id);
+    }
+
     function test_claim_pays_user_minus_4pct_andReferrer() public {
         uint256 id = _deposit(alice, 0, true, bob);
         uint256 tid = pf.getPosition(id).ranges[0].tokenId;

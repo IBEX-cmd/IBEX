@@ -35,8 +35,9 @@ contract DeployV2 is Script {
     /// handed to V2: it would revert NotBot on every action and the repair is a
     /// queued setKeeper plus bank.setBot (review 2026-09-08).
     address constant V1_KEEPER = 0x99b984C51aA3dA43D909FAe251538298Ec4cBa1b;
-    /// SnuggleRebalanceLib v3 as linked into V1's impl; the facets link it too.
-    address constant LIB = 0x492880185A571E0D11272B85dfcF37542fC752CD;
+    /// SnuggleRebalanceLib as linked into the facets (`--libraries ...:LIB`). V2 needs the
+    /// build with `executeRemint` — deploy it first (`forge create`), pass it as LIB in
+    /// both the env and the --libraries flag. V1's impl stays on its own v3 (0x4928…).
 
     function venues() internal pure returns (DeployV2Lib.Venues memory v) {
         v = DeployV2Lib.Venues({
@@ -66,12 +67,16 @@ contract DeployV2 is Script {
         address keeper = vm.envAddress("KEEPER");
         require(keeper != V1_KEEPER, "KEEPER is V1's key: generate the V2 keeper's own key first");
         require(keeper != address(0) && treasury != address(0), "zero address");
-        // the facets are linked against LIB by address: prove it is the library the
-        // rehearsal compiled, not a stale or mistyped one, before anything is sent
-        bytes memory onchain = LIB.code;
-        require(onchain.length > 0, "LIB has no code");
-        require(_maskedHash(onchain, LIB) == keccak256(vm.getDeployedCode("SnuggleRebalanceLib.sol:SnuggleRebalanceLib")),
-                "LIB bytecode != compiled SnuggleRebalanceLib");
+        // the facets are linked against LIB by address: prove it is the library this
+        // build compiled, not a stale or mistyped one, before anything is sent.
+        // LIB_CHECK=0 only for a rehearsal run before the library is deployed.
+        address lib = vm.envAddress("LIB");
+        if (vm.envOr("LIB_CHECK", true)) {
+            bytes memory onchain = lib.code;
+            require(onchain.length > 0, "LIB has no code");
+            require(_maskedHash(onchain, lib) == keccak256(vm.getDeployedCode("SnuggleRebalanceLib.sol:SnuggleRebalanceLib")),
+                    "LIB bytecode != compiled SnuggleRebalanceLib");
+        }
 
         vm.startBroadcast();
         DeployV2Lib.World memory w = DeployV2Lib.build(owner, V1_VAULT, treasury, keeper, venues());

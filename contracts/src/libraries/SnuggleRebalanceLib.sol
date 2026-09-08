@@ -347,6 +347,67 @@ library SnuggleRebalanceLib {
         ctx.adapter.burn(tokenId);
     }
 
+    /// @notice The owner's IN-RANGE re-mint (V2 `remint`): the same collect / fee / burn /
+    ///         mint cycle as a rebalance, without the out-of-range and range-unchanged
+    ///         gates, on the deposit-time geometry — a band CENTRED on the current tick at
+    ///         the position's configured width, two-sided, both tokens kept. A width edit is
+    ///         a storage write that only the next re-mint honours; this is that re-mint on
+    ///         demand (decided 2026-09-08). Out of range the caller routes to
+    ///         executeRebalance instead (the snuggle geometry is the right one there).
+    /// @dev Called via delegatecall from the vault. Two-sided mint as on deposit (INT-07):
+    ///      amountMin 0, the pool takes what fits at spot and the unused side goes back to
+    ///      the owner — for a band narrower than the holdings' ratio that refund can be a
+    ///      real share of the principal, which the front end must say before the click.
+    ///      The TWAP/spot divergence check is the MEV bound, as on deposit. Not in V1's
+    ///      bytecode: V1's deployed lib (v3) predates this function; V2 links the build
+    ///      that has it.
+    function executeRemint(RebalanceContext memory ctx, uint256 tokenId)
+        public returns (RebalanceResult memory result)
+    {
+        result.updatedCumulativeFees0 = ctx.cumulativeFees0;
+        result.updatedCumulativeFees1 = ctx.cumulativeFees1;
+        result.updatedCumulativeRewards = ctx.cumulativeRewards;
+
+        int24 currentTick = ctx.adapter.getTWAPTick(ctx.pool, ctx.twapInterval);
+        {
+            int24 spotTick = ctx.adapter.getCurrentTick(ctx.pool);
+            int24 div = currentTick > spotTick ? currentTick - spotTick : spotTick - currentTick;
+            int24 maxDiv = ctx.tickSpacing * 10;
+            if (maxDiv > MAX_TWAP_SPOT_DIVERGENCE_TICKS) maxDiv = MAX_TWAP_SPOT_DIVERGENCE_TICKS;
+            if (div > maxDiv) revert TWAPSpotDivergence();
+        }
+
+        (uint256 compound0, uint256 compound1) = _collectEarningsAndFees(ctx, tokenId, currentTick, result);
+
+        (,,,,, uint128 liquidity) = ctx.adapter.getPosition(tokenId);
+        ctx.adapter.decreaseLiquidity(tokenId, liquidity, 0, 0, block.timestamp + 1 hours);
+        (uint256 amount0, uint256 amount1) = ctx.adapter.collect(tokenId, address(this));
+        uint256 remainingAmount0 = amount0 + compound0;
+        uint256 remainingAmount1 = amount1 + compound1;
+
+        (result.newTickLower, result.newTickUpper) = TickMath.calculateCenteredRange(
+            currentTick, ctx.tickSpacing, ctx.rangeWidthBps
+        );
+
+        uint256 amount0Used;
+        uint256 amount1Used;
+        (result.newTokenId, , amount0Used, amount1Used) = ctx.adapter.mint(
+            ctx.token0, ctx.token1, ctx.fee,
+            result.newTickLower, result.newTickUpper,
+            remainingAmount0, remainingAmount1,
+            0, 0,
+            address(this), block.timestamp + 1 hours
+        );
+
+        // the side the centred band could not hold goes back to the owner. Not
+        // best-effort: this can be principal, so a frozen owner reverts the remint
+        // (they can still withdraw) rather than leaving it in the vault
+        if (remainingAmount0 > amount0Used) IERC20(ctx.token0).safeTransfer(ctx.posOwner, remainingAmount0 - amount0Used);
+        if (remainingAmount1 > amount1Used) IERC20(ctx.token1).safeTransfer(ctx.posOwner, remainingAmount1 - amount1Used);
+
+        ctx.adapter.burn(tokenId);
+    }
+
     /// @dev V22-M-01: Handle skipped rebalance — re-stake position and return stranded tokens
     /// V23-M-01: Route rewards/fees through performance fee pipeline (not direct transfer)
     /// V23-L-03: Emit events for off-chain tracking

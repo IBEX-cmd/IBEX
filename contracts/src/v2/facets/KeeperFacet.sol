@@ -50,7 +50,7 @@ contract KeeperFacet is Base {
             if (!oor) revert PositionInRange();
             if (pos.outOfRangeSince == 0) revert OutOfRangeNotTracked();
             if (block.timestamp < pos.outOfRangeSince + pos.rebalanceDelay) revert DelayNotMet();
-            _rebalance(positionId, pos, pc, false);
+            _rebalance(positionId, pos, pc, false, false);
         } else if (actionType == 3) {
             if (oor) revert StillOutOfRange();
             if (pos.outOfRangeSince > 0 && block.timestamp < pos.outOfRangeSince + MIN_OOR_TRACKING_INTERVAL) revert TooSoonToResetTracking();
@@ -72,17 +72,35 @@ contract KeeperFacet is Base {
         RangeSlot storage r = pos.ranges[0];
         int24 tick = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
         if (!(tick < r.lower || tick >= r.upper)) revert PositionInRange();
-        _rebalance(positionId, pos, pc, true);
+        _rebalance(positionId, pos, pc, true, false);
     }
 
-    function _rebalance(uint256 positionId, Position storage pos, PoolConfig memory pc, bool isManual) internal {
+    /// @notice "Apply my settings now": the owner re-mints the position at its configured
+    ///         width around the current price, whatever the range state. In range it is a
+    ///         centred two-sided re-mint (the unused side comes back to the owner); out of
+    ///         range it is the manual snuggle. Same fees, same gauge round trip, same TWAP
+    ///         bound; the owner pays the gas and it counts as a rebalance (decided 2026-09-08:
+    ///         a width edit alone never moves liquidity).
+    function remint(uint256 positionId) external nonReentrant whenNotPaused {
+        Position storage pos = s.positions[positionId];
+        if (pos.owner != msg.sender) revert NotPositionOwner();
+        PoolConfig memory pc = s.approvedPools[pos.poolId];
+        if (!pc.active) revert PoolInactive();
+        if (pos.strategy != Strategy.Spot) revert NotSpot();
+        RangeSlot storage r = pos.ranges[0];
+        int24 tick = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
+        bool inRange = !(tick < r.lower || tick >= r.upper);
+        _rebalance(positionId, pos, pc, true, inRange);
+    }
+
+    /// @param centred in-range re-mint on the deposit geometry (remint) rather than the snuggle
+    function _rebalance(uint256 positionId, Position storage pos, PoolConfig memory pc, bool isManual, bool centred) internal {
         RangeSlot storage r = pos.ranges[0];
         uint256 oldTid = r.tokenId;
         StakingManager sm = StakingManager(s.stakingManager);
         uint256 rewards; uint256 uf0; uint256 uf1;
         if (address(sm) != address(0)) (rewards, uf0, uf1) = sm.tryUnstake(oldTid, pc.rewardAdapter, pc.pool, address(this));
-        SnuggleRebalanceLib.RebalanceResult memory res = SnuggleRebalanceLib.executeRebalance(
-            SnuggleRebalanceLib.RebalanceContext({
+        SnuggleRebalanceLib.RebalanceContext memory ctx = SnuggleRebalanceLib.RebalanceContext({
                 posOwner: pos.owner, poolId: pos.poolId, rangeWidthBps: pos.rangeWidthBps,
                 currentTickLower: r.lower, currentTickUpper: r.upper, autoCompoundEnabled: pos.autoCompound,
                 totalRebalances: pos.totalRebalances,
@@ -94,7 +112,10 @@ contract KeeperFacet is Base {
                 treasury: s.treasury, stakingManager: sm, isExempt: s.feeExempt[pos.owner],
                 referrerAddr: s.referrer[pos.owner],
                 rewardsEarned: rewards, unstakeFees0: uf0, unstakeFees1: uf1
-            }), oldTid, isManual);
+            });
+        SnuggleRebalanceLib.RebalanceResult memory res = centred
+            ? SnuggleRebalanceLib.executeRemint(ctx, oldTid)
+            : SnuggleRebalanceLib.executeRebalance(ctx, oldTid, isManual);
         pos.cumulativeFees0 = res.updatedCumulativeFees0;
         pos.cumulativeFees1 = res.updatedCumulativeFees1;
         pos.cumulativeRewards = res.updatedCumulativeRewards;

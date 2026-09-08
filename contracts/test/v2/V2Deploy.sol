@@ -74,8 +74,8 @@ library V2Deploy {
         a[0] = "stakePosition(uint256)"; a[1] = "claimStakingRewards(uint256)"; a[2] = "harvest(uint256)";
     }
     function keeperSigs() internal pure returns (string[] memory a) {
-        a = new string[](2);
-        a[0] = "executeKeeperAction(uint256,uint8)"; a[1] = "manualSnuggle(uint256)";
+        a = new string[](3);
+        a[0] = "executeKeeperAction(uint256,uint8)"; a[1] = "manualSnuggle(uint256)"; a[2] = "remint(uint256)";
     }
     function fundsSigs() internal pure returns (string[] memory a) {
         a = new string[](2);
