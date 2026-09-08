@@ -90,6 +90,12 @@ function Range({ tick, p }: { tick: number; p: VaultPosition }) {
   const pct = (t: number) => Math.min(99, Math.max(1, ((t - lo) / (hi - lo)) * 100))
   const inRange = tick >= p.tickLower && tick < p.tickUpper
   const side = tick < p.tickLower ? 'below' : 'above'
+  // A saved width is the instruction for the NEXT re-mint; the band on screen
+  // keeps the edges it was minted with (one tick per bp). After an edit the
+  // two differ, and showing only the saved number beside the old band read as
+  // "the edit did nothing" (user, 2026-09-08). Name both until they agree.
+  const pctOf = (bps: number) => (bps / 100).toFixed(2) + '%'
+  const pending = w !== p.widthBps
   return (
     <div className="rangewrap">
       <div className="range">
@@ -98,7 +104,12 @@ function Range({ tick, p }: { tick: number; p: VaultPosition }) {
       </div>
       <div className="rangemeta">
         <span className={inRange ? 'ok' : 'warn'}>{inRange ? 'in range' : `out of range (${side})`}</span>
-        <span className="dim">width {(p.widthBps / 100).toFixed(2)}% · delay {p.delaySec ? `${p.delaySec / 60}m` : 'none'}</span>
+        <span className="dim">
+          {pending
+            ? <>band {pctOf(w)} (minted) · next rebalance {pctOf(p.widthBps)}</>
+            : <>width {pctOf(p.widthBps)}</>}
+          {' · '}delay {p.delaySec ? `${p.delaySec / 60}m` : 'none'}
+        </span>
       </div>
     </div>
   )
@@ -630,6 +641,10 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
           address: VAULT, abi: VAULT_WRITE_ABI, functionName: 'updateParameters',
           args: [p.tokenId, BigInt(delay), effWidth, auto, comp],
         })).then((ok) => { if (ok) onDone() })}>Save</button>
+      <span className="dim depnote">
+        a new width applies when the position next rebalances; the band you hold keeps its
+        edges until then. To reshape it now, withdraw and deposit again.
+      </span>
     </div>
   )
 }

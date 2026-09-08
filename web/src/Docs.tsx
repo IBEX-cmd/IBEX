@@ -378,6 +378,16 @@ export default function Docs({ onHome, scrollTo = null }: {
           If you would rather set width yourself, expert mode exposes the raw
           inputs and gets out of the way.
         </p>
+        <p>
+          <strong>Editing a live position&apos;s width does not move it.</strong>
+          The band you hold is a minted range with fixed edges; the width you
+          save is the instruction for the next re-mint. Moving liquidity means
+          collecting, burning, minting and restaking, which costs gas and takes
+          the performance fee on whatever fees were collected, so the vault never
+          does it as a side effect of a settings change. The card shows both
+          numbers when they differ: the band as minted, and the width the next
+          rebalance will use. To reshape it now, withdraw and deposit again.
+        </p>
 
         <h2 id="snuggle">Not a rebalancer</h2>
         <p>
