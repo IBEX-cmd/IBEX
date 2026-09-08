@@ -1566,6 +1566,12 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               onClick={() => setConfirmW(p.tokenId)}>Close position</button>}
                       </div>
                     )}
+                    {!isOwner && (
+                      // the actions live on the card but only for the owner; a watcher
+                      // otherwise sees a card with no buttons and no reason (user,
+                      // 2026-09-09: "edit band is not available" in read-only view)
+                      <div className="dim readonlynote">viewing read-only · connect {short(addr)} to manage this position</div>
+                    )}
                     {isOwner && editing === p.tokenId && (
                       <ParamsEditor p={p} vp={vp} run={run} busy={busy} onDone={() => setEditing(null)} />
                     )}
