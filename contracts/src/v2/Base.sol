@@ -28,7 +28,10 @@ abstract contract Base {
     error Reentrancy();
     error PositionDoesNotExist();
     error NotPositionOwner();
-    error TokenIdCollision();       // two managers minted the same id while both are held (V1: PositionAlreadyExists)
+    error TokenIdCollision();       // kept for the ABI; since the gate review the bare index is first-come and never reverts
+    error PositionInRange();        // the band holds the price: nothing to move (keeper, manual, and a one-sided re-cut on remint)
+    error ListingInvalid();         // a listing's adapter, manager, tokens or vault binding do not fit this diamond
+    error RelistChangesConfig();    // a relist under a known id must keep pool, tokens, spacing and manager
     error ManagerMismatch();        // a range's manager is not the pool's current adapter's manager (relisted to another venue)
 
     event PoolAdded(bytes32 indexed poolId, address indexed pool, address positionAdapter, address rewardAdapter);

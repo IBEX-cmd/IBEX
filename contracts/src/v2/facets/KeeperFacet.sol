@@ -28,7 +28,6 @@ import "../../StakingManager.sol";
 contract KeeperFacet is PositionBase {
     uint64 internal constant MIN_OOR_TRACKING_INTERVAL = 5 minutes;
 
-    error PositionInRange();
     error AlreadyTracking();
     error OutOfRangeNotTracked();
     error DelayNotMet();
@@ -152,8 +151,10 @@ contract KeeperFacet is PositionBase {
         RangeSlot storage r = pos.ranges[0];
         uint256 oldTid = r.tokenId;
         StakingManager sm = StakingManager(s.stakingManager);
-        uint256 rewards; uint256 uf0; uint256 uf1;
-        if (address(sm) != address(0)) (rewards, uf0, uf1) = sm.tryUnstake(oldTid, pc.rewardAdapter, pc.pool, address(this));
+        (uint256 rewards, uint256 uf0, uint256 uf1) = _unstake(pc, r.manager, oldTid);
+        // the library's compounding read asks the StakingManager, which asks this diamond
+        // for positions(oldTid) by bare id: name the position so the answer is this one
+        s.activePosition = positionId;
         SnuggleRebalanceLib.RebalanceContext memory ctx = SnuggleRebalanceLib.RebalanceContext({
                 posOwner: pos.owner, poolId: pos.poolId, rangeWidthBps: pos.rangeWidthBps,
                 currentTickLower: r.lower, currentTickUpper: r.upper, autoCompoundEnabled: pos.autoCompound,
@@ -170,20 +171,20 @@ contract KeeperFacet is PositionBase {
         SnuggleRebalanceLib.RebalanceResult memory res = centred
             ? SnuggleRebalanceLib.executeRemint(ctx, oldTid)
             : SnuggleRebalanceLib.executeRebalance(ctx, oldTid, isManual);
+        s.activePosition = 0;
         pos.cumulativeFees0 = res.updatedCumulativeFees0;
         pos.cumulativeFees1 = res.updatedCumulativeFees1;
         pos.cumulativeRewards = res.updatedCumulativeRewards;
-        if (res.skipped) return;   // the library re-staked the old NFT and journaled why
-        if (address(sm) != address(0)) sm.tryStake(res.newTokenId, pc.rewardAdapter, pc.positionAdapter, pc.pool);
+        if (res.skipped) { _noteStake(pc, r.manager, oldTid); return; }   // the library re-staked the old NFT and journaled why
         // the range swaps its NFT in place; the position id does not change. The old key
         // goes under the manager the range was minted on, the new one under the manager
         // the pool's adapter mints on today (they differ only after a relist to another venue)
         address newMgr = pc.positionAdapter.positionManager();
+        _stake(pc, newMgr, res.newTokenId);
         delete s.nftToPosition[LibAppStorage.nftKey(r.manager, oldTid)];
         if (s.tokenToPosition[oldTid] == positionId) delete s.tokenToPosition[oldTid];
         s.nftToPosition[LibAppStorage.nftKey(newMgr, res.newTokenId)] = positionId;
-        if (s.tokenToPosition[res.newTokenId] != 0 && s.tokenToPosition[res.newTokenId] != positionId) revert TokenIdCollision();
-        s.tokenToPosition[res.newTokenId] = positionId;
+        if (s.tokenToPosition[res.newTokenId] == 0) s.tokenToPosition[res.newTokenId] = positionId;   // first-come, see _addRange
         r.tokenId = res.newTokenId; r.lower = res.newTickLower; r.upper = res.newTickUpper; r.manager = newMgr;
         pos.outOfRangeSince = 0;
         pos.totalRebalances += 1;

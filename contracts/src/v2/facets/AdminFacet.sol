@@ -2,6 +2,11 @@
 pragma solidity ^0.8.20;
 
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "../../libraries/TickMath.sol";
+import "../../StakingManager.sol";
+
+/// Every adapter, helper and manager IBEX deploys binds to ONE vault.
+interface IVaultBound { function vault() external view returns (address); }
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import "../Base.sol";
@@ -25,6 +30,20 @@ contract AdminFacet is Base {
         PoolConfig storage pc = s.approvedPools[poolId];
         if (pc.active) revert PoolAlreadyAdded();
         bool fresh = pc.pool == address(0);
+        // the facet's own guards (gate review 2026-09-09): the satellite validates too, but a
+        // thinner satellite one day must not be able to list a pool that bricks exits
+        if (pool == address(0) || token0 == address(0) || token1 == address(0) || positionAdapter == address(0) || nftManager == address(0)) revert InvalidAddress();
+        if (token0 >= token1) revert ListingInvalid();
+        if (IPositionAdapter(positionAdapter).positionManager() != nftManager) revert ListingInvalid();
+        if (IVaultBound(positionAdapter).vault() != address(this)) revert ListingInvalid();
+        if (rewardAdapter != address(0) && IVaultBound(rewardAdapter).vault() != address(this)) revert ListingInvalid();
+        if (!fresh) {
+            // a relist keeps pool, tokens, spacing and the manager its live ranges sit on:
+            // withdraw and the group unwind walk every range through the pool's CURRENT
+            // adapter, so a relist onto another venue would brick every exit in the pool
+            if (pool != pc.pool || token0 != pc.token0 || token1 != pc.token1 || tickSpacing != pc.tickSpacing
+                || pc.positionAdapter.positionManager() != nftManager) revert RelistChangesConfig();
+        }
         s.approvedPools[poolId] = PoolConfig({
             pool: pool, token0: token0, token1: token1, fee: fee, tickSpacing: tickSpacing, active: true,
             positionAdapter: IPositionAdapter(positionAdapter), rewardAdapter: IRewardAdapter(rewardAdapter)
@@ -33,6 +52,17 @@ contract AdminFacet is Base {
         IERC721(nftManager).setApprovalForAll(positionAdapter, true);
         IERC20(token0).forceApprove(positionAdapter, type(uint256).max);
         IERC20(token1).forceApprove(positionAdapter, type(uint256).max);
+        // the StakingManager's fee helper pays owners' trading fees out of this vault by
+        // allowance; V1 granted it through "phantom" listings per token pair, and a pool
+        // whose tokens lacked one stranded its owners' fees silently (gate review). Grant
+        // it with the listing itself; addPool is timelocked, so the notice is the same.
+        if (s.stakingManager != address(0)) {
+            address helper = address(StakingManager(s.stakingManager).feeTransferHelper());
+            if (helper != address(0)) {
+                IERC20(token0).forceApprove(helper, type(uint256).max);
+                IERC20(token1).forceApprove(helper, type(uint256).max);
+            }
+        }
         s.allowedPositionManagers[nftManager] = true;
         if (rewardAdapter != address(0)) {
             IERC721(nftManager).setApprovalForAll(rewardAdapter, true);
@@ -54,7 +84,10 @@ contract AdminFacet is Base {
     function updatePoolRewardAdapter(bytes32 poolId, address newRewardAdapter) external onlyAdminSatellite {
         PoolConfig storage pc = s.approvedPools[poolId];
         if (!pc.active) revert PoolNotApproved();
+        // ranges already staked keep exiting through the adapter that holds them
+        // (PositionBase.stakedVia); a repoint only changes where NEW stakes go
         if (newRewardAdapter != address(0)) {
+            if (IVaultBound(newRewardAdapter).vault() != address(this)) revert ListingInvalid();
             address nftManager = pc.positionAdapter.positionManager();
             IERC721(nftManager).setApprovalForAll(newRewardAdapter, true);
             emit AdapterApproved(newRewardAdapter, nftManager);
@@ -75,7 +108,8 @@ contract AdminFacet is Base {
     function setConfig(uint24 rangeMin, uint24 rangeMax, uint256 newReferralFeeBps,
         uint32 newTwapInterval, uint256 newSlippageBps) external onlyAdminSatellite {
         if (rangeMin != 0 || rangeMax != 0) {
-            if (rangeMin == 0 || rangeMax == 0 || rangeMin > rangeMax) revert ConfigOutOfBounds();
+            // above the usable tick span the shape paths' int24 cast wraps (gate review)
+            if (rangeMin == 0 || rangeMax == 0 || rangeMin > rangeMax || rangeMax > uint24(TickMath.MAX_WIDTH_TICKS)) revert ConfigOutOfBounds();
             s.minRangeWidthBps = rangeMin; s.maxRangeWidthBps = rangeMax;
             emit RangeWidthBoundsUpdated(rangeMin, rangeMax);
         }
@@ -108,6 +142,11 @@ contract AdminFacet is Base {
     }
 
     function setStakingManager(address newManager) external onlyAdminSatellite {
+        // every deposit and withdraw calls it: never zero, never another vault's (V1's
+        // manager has the same ABI and the same satellite ABI — one queued typo bricked
+        // every exit for an hour in the gate review's scenario)
+        if (newManager == address(0)) revert InvalidAddress();
+        if (IVaultBound(newManager).vault() != address(this)) revert ListingInvalid();
         emit StakingManagerUpdated(s.stakingManager, newManager);
         s.stakingManager = newManager;
     }

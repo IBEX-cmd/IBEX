@@ -94,6 +94,10 @@ library DeployV2Lib {
         AdminFacet(w.diamond).setAdminSatellite(address(sat));
         OwnershipTwoStepFacet(w.diamond).transferOwnership(address(sat));
         sat.acceptVaultOwnership();
+        // the bank's setBot is a keeper grant: under the satellite it gets the same hour of
+        // notice as the diamond's (gate review). Two-step: the ops EOA queues acceptOwner()
+        // on the satellite after the deploy; until then the EOA still owns the bank.
+        bank.transferOwner(address(sat));
     }
 
     function _portPools(World memory w, address v1, Venues memory v) private {

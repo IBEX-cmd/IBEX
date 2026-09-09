@@ -67,9 +67,10 @@ contract PositionFacet is PositionBase {
             }), deadline);
         if (r.liquidity == 0) revert ZeroLiquidityMinted();
         positionId = _create(poolId, Strategy.Spot, rangeWidthBps, rebalanceDelay, autoSnuggleEnabled, autoCompoundEnabled);
-        _addRange(positionId, pc.positionAdapter.positionManager(), r.tokenId, r.tickLower, r.tickUpper, 10_000);
+        address mgr = pc.positionAdapter.positionManager();
+        _addRange(positionId, mgr, r.tokenId, r.tickLower, r.tickUpper, 10_000);
         // stake sits in the manager's try/catch, as in V1: a failed stake never fails the deposit
-        StakingManager(s.stakingManager).tryStake(r.tokenId, pc.rewardAdapter, pc.positionAdapter, pc.pool);
+        _stake(pc, mgr, r.tokenId);
         emit PositionCreated(positionId, msg.sender, poolId, Strategy.Spot, r.tokenId, r.tickLower, r.tickUpper, r.liquidity, autoSnuggleEnabled);
     }
 
@@ -89,10 +90,8 @@ contract PositionFacet is PositionBase {
         // legs 1-2 per range: unstake (rewards + any fees the adapter returns) and collect fees to the vault
         for (uint256 i = 0; i < n; i++) {
             uint256 tid = pos.ranges[i].tokenId;
-            if (address(sm) != address(0)) {
-                (uint256 rw, uint256 f0, uint256 f1) = sm.tryUnstake(tid, pc.rewardAdapter, pc.pool, address(this));
-                rewards += rw; fees0 += f0; fees1 += f1;
-            }
+            (uint256 rw, uint256 f0, uint256 f1) = _unstake(pc, pos.ranges[i].manager, tid);
+            rewards += rw; fees0 += f0; fees1 += f1;
             (uint256 c0, uint256 c1) = pc.positionAdapter.collect(tid, address(this));
             fees0 += c0; fees1 += c1;
         }
@@ -160,7 +159,11 @@ contract PositionFacet is PositionBase {
     function positions(uint256 tokenId) external view returns (
         uint256, bytes32, address, uint24, int24, int24, bool, bool, uint64, uint64, uint32, uint32, uint64, uint128, uint128, uint128, uint128)
     {
-        uint256 id = s.tokenToPosition[tokenId];
+        // the position the diamond is acting on first (a spot rebalance's compounding read
+        // arrives from the StakingManager mid-call), the bare first-come index otherwise
+        uint256 id = s.activePosition;
+        if (id != 0 && !_holdsToken(id, tokenId)) id = 0;
+        if (id == 0) id = s.tokenToPosition[tokenId];
         Position storage p = s.positions[id];
         int24 lo; int24 hi;
         for (uint256 i = 0; i < p.ranges.length; i++) {
@@ -169,5 +172,11 @@ contract PositionFacet is PositionBase {
         return (tokenId, p.poolId, p.owner, p.rangeWidthBps, lo, hi, p.autoSnuggle, p.autoCompound, p.rebalanceDelay,
             p.outOfRangeSince, p.totalRebalances, p.lastRebalanceTime, p.depositTimestamp,
             p.cumulativeFees0, p.cumulativeFees1, p.cumulativeRewards, 0);
+    }
+
+    function _holdsToken(uint256 id, uint256 tokenId) internal view returns (bool) {
+        RangeSlot[] storage r = s.positions[id].ranges;
+        for (uint256 i = 0; i < r.length; i++) if (r[i].tokenId == tokenId) return true;
+        return false;
     }
 }

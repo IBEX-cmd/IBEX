@@ -318,10 +318,10 @@ contract StrategyTest is Test {
         vm.prank(alice);
         uint256 id = sf.depositShape(_params(Strategy.BidAsk, 0.3 ether, 900e6, 30, 0, LibShapes.Side.Buy));
         vm.prank(keeper);
-        vm.expectRevert(KeeperFacet.PositionInRange.selector);   // the price sits between the flanks
+        vm.expectRevert(Base.PositionInRange.selector);   // the price sits between the flanks
         kf.executeKeeperAction(id, 1);
         vm.prank(alice);
-        vm.expectRevert(KeeperFacet.PositionInRange.selector);
+        vm.expectRevert(Base.PositionInRange.selector);
         kf.manualSnuggle(id);
         vm.prank(keeper);
         vm.expectRevert(ShapeKeeperFacet.NotALimit.selector);

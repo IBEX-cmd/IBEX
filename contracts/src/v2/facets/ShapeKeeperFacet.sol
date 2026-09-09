@@ -36,7 +36,8 @@ contract ShapeKeeperFacet is PositionBase {
 
     /// Everything a group re-mint reads once: the two ticks, the sqrt price, what the
     /// unwind produced and its worth in token1.
-    struct Ctx { int24 twap; int24 spot; uint160 sqrtP; uint256 tot0; uint256 tot1; uint256 totV; }
+    struct Ctx { int24 twap; int24 spot; uint160 sqrtP; uint256 tot0; uint256 tot1; uint256 totV; bool spotInBand; }
+    event DustSkipped(uint256 indexed positionId, address indexed token, uint256 amount);
 
     error NotALimit();
     error NotFilled();          // action 4 on an order that is neither fully crossed (with closeOnFill) nor expired
@@ -88,7 +89,9 @@ contract ShapeKeeperFacet is PositionBase {
         if (_sameAsPlan(pos, pc, c.twap, c.spot)) revert RangeUnchanged();
         uint256 n = pos.ranges.length;
         uint8 shells;
-        for (uint256 i = 0; i < n; i++) if (pos.ranges[i].weightBps != 0) shells++;
+        int24 bandLo = pos.ranges[0].lower; int24 bandHi = pos.ranges[0].upper;
+        for (uint256 i = 0; i < n; i++) if (pos.ranges[i].weightBps != 0) { shells++; if (pos.strategy == Strategy.BidAsk) bandHi = pos.ranges[i].upper; }
+        c.spotInBand = !(c.spot < bandLo || c.spot >= bandHi);
         uint256[] memory oldIds = new uint256[](n);
         (c.tot0, c.tot1) = _unwindRanges(positionId, pos, pc, oldIds);
         delete pos.ranges;
@@ -100,13 +103,21 @@ contract ShapeKeeperFacet is PositionBase {
         (uint256 dust0, uint256 dust1) = _mintGroup(positionId, pc, r, c, newIds);
         uint256 count;
         (dust0, dust1, count) = _mintTails(positionId, pos, pc, dust0, dust1, c, newIds);
-        if (dust0 > 0) IERC20(pc.token0).safeTransfer(pos.owner, dust0);
-        if (dust1 > 0) IERC20(pc.token1).safeTransfer(pos.owner, dust1);
+        // best effort, as the spot library's remainders: a frozen owner (a blocklisted
+        // stable) must not make the group un-keepable over a wei of dust (gate review)
+        if (dust0 > 0 && !_tryTransfer(pc.token0, pos.owner, dust0)) emit DustSkipped(positionId, pc.token0, dust0);
+        if (dust1 > 0 && !_tryTransfer(pc.token1, pos.owner, dust1)) emit DustSkipped(positionId, pc.token1, dust1);
         assembly { mstore(newIds, count) }   // trim to the ranges actually minted
         pos.outOfRangeSince = 0;
         pos.totalRebalances += 1;
         pos.lastRebalanceTime = uint32(block.timestamp);
         emit ShapeRebalanced(positionId, pos.owner, oldIds, newIds, isManual, pos.totalRebalances);
+    }
+
+    /// A transfer that never reverts (SnuggleRebalanceLib._tryTransfer, V35-01 decoding).
+    function _tryTransfer(address token, address to, uint256 amount) internal returns (bool) {
+        (bool ok, bytes memory data) = token.call(abi.encodeWithSelector(IERC20.transfer.selector, to, amount));
+        return ok && (data.length == 0 || (data.length >= 32 && abi.decode(data, (uint256)) != 0));
     }
 
     /// TWAP and spot, bounded against each other as the spot library bounds them.
@@ -182,16 +193,13 @@ contract ShapeKeeperFacet is PositionBase {
     function _unwindRanges(uint256 positionId, Position storage pos, PoolConfig memory pc, uint256[] memory oldIds)
         internal returns (uint256 tot0, uint256 tot1)
     {
-        StakingManager sm = StakingManager(s.stakingManager);
         uint256 rewards; uint256 fees0; uint256 fees1;
         uint256 n = oldIds.length;
         for (uint256 i = 0; i < n; i++) {
             uint256 tid = pos.ranges[i].tokenId;
             oldIds[i] = tid;
-            if (address(sm) != address(0)) {
-                (uint256 rw, uint256 f0, uint256 f1) = sm.tryUnstake(tid, pc.rewardAdapter, pc.pool, address(this));
-                rewards += rw; fees0 += f0; fees1 += f1;
-            }
+            (uint256 rw, uint256 f0, uint256 f1) = _unstake(pc, pos.ranges[i].manager, tid);
+            rewards += rw; fees0 += f0; fees1 += f1;
             (uint256 c0, uint256 c1) = pc.positionAdapter.collect(tid, address(this));
             fees0 += c0; fees1 += c1;
         }
@@ -225,13 +233,17 @@ contract ShapeKeeperFacet is PositionBase {
                 if (!(c.spot < r[0].lower || c.spot >= r[0].upper)) return r;   // centred, both tokens, spot in the core
                 revert TWAPSpotDivergence();   // TWAP and spot disagree on where the core goes: try again later
             }
-            // one token (or nearly): the shells hug the price on its side; the other rides in a tail
+            // one token (or nearly): the shells hug the price on its side; the other rides in a
+            // tail. Not while the band still holds the price (only remint reaches this with
+            // spot inside): that would yank the shells off a price that had just reached them
+            if (c.spotInBand) revert PositionInRange();
             return _oneSided(pos, pc, shells, v0 >= c.tot1 ? LibShapes.Side.Sell : LibShapes.Side.Buy, c.twap, c.spot);
         }
         // bid-ask: a flank for each token worth holding (both, or the one the fill left)
         bool has0 = v0 * LibShapes.BPS >= c.totV * DUST_BPS;
         bool has1 = c.tot1 * LibShapes.BPS >= c.totV * DUST_BPS;
         uint256 count = (has1 ? 1 : 0) + (has0 ? 1 : 0);
+        if (count == 1 && c.spotInBand) revert PositionInRange();   // same rule for a flank being filled
         r = new LibShapes.Range[](count);
         uint256 i;
         if (has1) { r[i] = _oneSided(pos, pc, 0, LibShapes.Side.Buy, c.twap, c.spot)[0]; r[i].weightBps = count == 2 ? LibShapes.BPS / 2 : LibShapes.BPS; i++; }
@@ -309,8 +321,9 @@ contract ShapeKeeperFacet is PositionBase {
         (tid, liq, u0, u1) = pc.positionAdapter.mint(
             pc.token0, pc.token1, pc.fee, lower, upper, a0, a1, 0, 0, address(this), block.timestamp + 1 hours);
         if (liq == 0) revert ZeroLiquidityMinted();
-        _addRange(positionId, pc.positionAdapter.positionManager(), tid, lower, upper, weightBps);
-        StakingManager(s.stakingManager).tryStake(tid, pc.rewardAdapter, pc.positionAdapter, pc.pool);
+        address mgr = pc.positionAdapter.positionManager();
+        _addRange(positionId, mgr, tid, lower, upper, weightBps);
+        _stake(pc, mgr, tid);
     }
 
     /// The earnings pass's inputs (fees and rewards net of the performance fee go to the
@@ -346,9 +359,7 @@ contract ShapeKeeperFacet is PositionBase {
         }
         address owner = pos.owner;
         uint256 tid = rs.tokenId;
-        StakingManager sm = StakingManager(s.stakingManager);
-        uint256 rewards; uint256 fees0; uint256 fees1;
-        if (address(sm) != address(0)) (rewards, fees0, fees1) = sm.tryUnstake(tid, pc.rewardAdapter, pc.pool, address(this));
+        (uint256 rewards, uint256 fees0, uint256 fees1) = _unstake(pc, rs.manager, tid);
         (uint256 c0, uint256 c1) = pc.positionAdapter.collect(tid, address(this));
         fees0 += c0; fees1 += c1;
         uint256 total0; uint256 total1;
@@ -356,7 +367,10 @@ contract ShapeKeeperFacet is PositionBase {
         (,,,,, uint128 liq) = pc.positionAdapter.getPosition(tid);
         if (liq > 0) {
             pc.positionAdapter.decreaseLiquidity(tid, liq, 0, 0, block.timestamp + 1 hours);
-            (uint256 a0, uint256 a1) = SnuggleRebalanceLib.collectPrincipalToOwner(pc.positionAdapter, tid, owner);
+            // STRICT collect to the owner: the keeper chose this moment, not the owner, so a
+            // frozen leg must fail the close (the order stays, the owner withdraws when they
+            // can receive) rather than park the principal in the diamond (gate review)
+            (uint256 a0, uint256 a1) = pc.positionAdapter.collect(tid, owner);
             total0 += a0; total1 += a1;
         }
         uint256[] memory ids = new uint256[](1); ids[0] = tid;

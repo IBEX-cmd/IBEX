@@ -10,7 +10,7 @@
 // show a referrer what came of it.
 import { isAddress, getAddress, parseAbiItem } from 'viem'
 import { client, logClient, UP_TOKEN } from './chain'
-import { VAULT, VAULT_ABI, VAULT_DEPLOY_BLOCK, VAULT_POOLS } from './vaultdata'
+import { V2_ON, VAULT, VAULT2, VAULT2_DEPLOY_BLOCK, VAULT_ABI, VAULT_DEPLOY_BLOCK, VAULT_POOLS } from './vaultdata'
 
 const REF_KEY = 'ibex.ref'
 
@@ -82,16 +82,27 @@ const chunk = <T,>(xs: T[], n: number) => xs.reduce<T[][]>((acc, x, i) => (i % n
  *  their positions (created + every rebalance successor), and the fee
  *  collections on those positions that carried a referral share. */
 export async function fetchReferralStats(addr: `0x${string}`): Promise<ReferralStats> {
-  const [referredBy, shareBps, feeBps] = await Promise.all([
+  const zero = '0x0000000000000000000000000000000000000000'
+  // each vault keeps its own referrer record (set at the wallet's first deposit on
+  // THAT vault); with V2 live the card reads both — V1's first, then the diamond's
+  // (the diamond answers V1's referrer / fee views) (gate review 2026-09-09)
+  const [referredBy1, shareBps, feeBps, referredBy2] = await Promise.all([
     client.readContract({ address: VAULT, abi: VAULT_ABI, functionName: 'referrer', args: [addr] }) as Promise<`0x${string}`>,
     client.readContract({ address: VAULT, abi: VAULT_ABI, functionName: 'referralFeeBps' }) as Promise<bigint>,
     client.readContract({ address: VAULT, abi: VAULT_ABI, functionName: 'performanceFeeBps' }) as Promise<bigint>,
+    V2_ON ? client.readContract({ address: VAULT2!, abi: VAULT_ABI, functionName: 'referrer', args: [addr] }) as Promise<`0x${string}`> : Promise.resolve(zero as `0x${string}`),
   ])
   const setLogs = await logClient.getLogs({ address: VAULT, event: REFERRER_SET, args: { referrer: addr }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' })
-  const referred = [...new Set(setLogs.map((l) => getAddress(l.args.user!)))]
-  const paid = referred.length ? await paidTo(addr, referred) : []
-  const zero = '0x0000000000000000000000000000000000000000'
-  return { referredBy: referredBy.toLowerCase() === zero ? null : getAddress(referredBy), shareBps: Number(shareBps), feeBps: Number(feeBps), referred, paid }
+  const setLogs2 = V2_ON
+    ? await logClient.getLogs({ address: VAULT2!, event: REFERRER_SET, args: { referrer: addr }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' })
+    : []
+  const referred = [...new Set([...setLogs, ...setLogs2].map((l) => getAddress(l.args.user!)))]
+  // payouts: V1's positions only — the V2 legs (the diamond's fee events keyed by position
+  // id, its own StakingManager) are not totalled yet, and the card says so
+  const referredV1 = [...new Set(setLogs.map((l) => getAddress(l.args.user!)))]
+  const paid = referredV1.length ? await paidTo(addr, referredV1) : []
+  const referredBy = referredBy1.toLowerCase() !== zero ? getAddress(referredBy1) : referredBy2.toLowerCase() !== zero ? getAddress(referredBy2) : null
+  return { referredBy, shareBps: Number(shareBps), feeBps: Number(feeBps), referred, paid }
 }
 
 const POOL_TOKENS: Record<string, [`0x${string}`, `0x${string}`]> = Object.fromEntries(

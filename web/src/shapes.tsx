@@ -78,6 +78,24 @@ export function previewRanges(strategy: number, tick: number, spacing: number, w
   return r ? [{ lower: r[0], upper: r[1], weightBps: 10_000 }] : []
 }
 
+/** Gas of one keeper re-cut of a shape with `ranges` ranges, from the fork rehearsal
+ *  of 2026-09-09: a 3-shell curve 3.7–3.9M, a curve with a tail 5.2M, one flank 1.7M,
+ *  a spot band 0.85M, a limit close 0.9M. About 1.3M per range plus the unwind. */
+export function recutGas(strategy: number, ranges: number): number {
+  if (strategy === STRATEGY_SPOT) return 850_000
+  if (strategy === STRATEGY_LIMIT) return 900_000
+  return 250_000 + 1_300_000 * Math.max(1, ranges)
+}
+
+/** What the gas bank charges for that re-cut, in wei: gas plus its 60k overhead at the
+ *  price the keeper's transaction pays — the basefee on this chain (a 1559 tx's
+ *  tx.gasprice; the bank caps at min(2 × basefee, 1 gwei), so a busy block can double it). */
+export function recutCostWei(gas: number, baseFee: bigint): bigint {
+  const cap = 1_000_000_000n
+  const price = baseFee < cap ? baseFee : cap
+  return BigInt(gas + 60_000) * price
+}
+
 export const shapeName = (strategy: number): string =>
   strategy === STRATEGY_CURVE ? 'Curve' : strategy === STRATEGY_BIDASK ? 'Bid-ask' : strategy === STRATEGY_LIMIT ? 'Limit' : 'Spot'
 

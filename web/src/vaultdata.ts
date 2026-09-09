@@ -710,8 +710,11 @@ export function vaultFor(p: { kind: VaultKind }): { address: `0x${string}`; abi:
   return p.kind === 'v2' ? { address: VAULT2!, abi: VAULT2_WRITE_ABI } : { address: VAULT, abi: VAULT_WRITE_ABI }
 }
 /** Where a NEW deposit goes: V2 once it is live, V1 until then. */
-export const DEPOSIT_VAULT: `0x${string}` = VAULT2 ?? VAULT
-export const DEPOSIT_KIND: VaultKind = VAULT2 ? 'v2' : 'v1'
+// keyed on the WHOLE switch, not the vault address alone: with the bank or the
+// deploy block missing the app neither reads V2 positions nor funds the V2 tank,
+// and a deposit sent there would vanish from the dashboard (gate review 2026-09-09)
+export const DEPOSIT_VAULT: `0x${string}` = V2_ON ? VAULT2! : VAULT
+export const DEPOSIT_KIND: VaultKind = V2_ON ? 'v2' : 'v1'
 
 /** Gas tank state for a user on one bank (V1's by default; V2 has its own):
  *  balance, floor, and whether keeping is paused. */
@@ -830,6 +833,9 @@ export const VAULT2_WRITE_ABI = [
       { name: 'ref', type: 'address' }] }] },
   ...(['NotSpot', 'PositionDoesNotExist', 'NotAuthorized', 'NotPositionOwner', 'Paused', 'Reentrancy',
        'ManagerMismatch', 'TokenIdCollision', 'PoolAlreadyAdded', 'InvalidActionType', 'InvalidAddress',
+       'MaxTotalPositionsReached', 'MaxPositionsPerUserReached', 'StakingManagerNotSet', 'ZeroDeposit',
+       'TokenNotInPool', 'PositionManagerNotAllowed', 'DelayNotMet', 'AlreadyTracking', 'OutOfRangeNotTracked',
+       'StillOutOfRange', 'TooSoonToResetTracking', 'PriceUnavailable', 'NotFilled', 'NotALimit',
        // the shape facets' own refusals (leg D)
        'NotAShape', 'WrongSideAmounts', 'CloseOnFillOnlyForLimit', 'BadExpiry', 'ShapeTooWide', 'BadRangeCount',
        'BadWidth', 'RangeAtBoundary', 'NotRebalanceable', 'RangeUnchanged', 'InvalidShapeWidth'] as const)

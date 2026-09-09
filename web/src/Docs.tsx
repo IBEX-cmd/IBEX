@@ -386,7 +386,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           the performance fee on whatever fees were collected, so the vault never
           does it as a side effect of a settings change. The card shows both
           numbers when they differ: the band as minted, and the width the next
-          rebalance will use. To reshape it now, withdraw and deposit again.
+          rebalance will use. To reshape it now, withdraw and deposit again (on
+          IBEX V2, once it opens, &ldquo;Save and apply now&rdquo; re-mints the band
+          around the current price in one go).
         </p>
 
         <h2 id="snuggle">Not a rebalancer</h2>
@@ -617,8 +619,10 @@ export default function Docs({ onHome, scrollTo = null }: {
           phone, for Rabby Mobile, MetaMask Mobile and the rest. IBEX never
           holds a key either way; your wallet signs every transaction. The keeper spends
           gas on your behalf and stops working if the tank runs dry, so put
-          something in before you deposit — 0.002 ETH is a sensible start. It is
-          yours; withdraw it whenever you like.
+          something in before you deposit — 0.002 ETH is a sensible start for a
+          band, 0.01 ETH for a V2 shape (one re-cut of a curve is 4–5 million gas,
+          about 0.002–0.0025 ETH at today&apos;s basefee, up to twice that in a busy
+          block). It is yours; withdraw it whenever you like.
         </p>
         <p>
           <strong>2. Pick a pool.</strong> Read <Jump to="pools">The pools</Jump>{' '}
@@ -715,8 +719,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           mind.
         </p>
         <p>
-          <strong>Add funds</strong> puts more money into the position you
-          already have, keeping the same band. Type an amount into one side and
+          <strong>Add funds</strong> puts more money into a single-band position you
+          already have, keeping the same band (a V2 shape is grown by opening a second
+          position). Type an amount into one side and
           the other fills itself in at the ratio the band needs — which is worth
           understanding, because it catches people out. A band whose price sits
           inside it needs <em>both</em> tokens: liquidity is minted from the
@@ -768,9 +773,10 @@ export default function Docs({ onHome, scrollTo = null }: {
           <strong>There is a ceiling on activity.</strong> The keeper moves a
           position at most 8 times a day, and the gas meter charges a wallet
           for at most 24 keeper actions a day across all of its positions,
-          tracking calls included. So a violent market cannot grind your
-          capital away in fees. When either cap is hit, keeping pauses until
-          the next day.
+          tracking calls included. So a violent market cannot grind a band away
+          in fees. A V2 shape is dearer per move (see Shapes below), so the same
+          caps bound it at a higher figure — the form shows the price before you
+          sign. When either cap is hit, keeping pauses until the next day.
         </p>
         <p>
           You can also rebalance by hand whenever you like, and you can change
@@ -801,6 +807,45 @@ export default function Docs({ onHome, scrollTo = null }: {
           Worth knowing: compounding into a position that is losing to
           impermanent loss adds to the losing side. Compounding is not a
           guarantee of growth, only of reinvestment.
+        </p>
+
+        <h2 id="shapes">Shapes (IBEX V2)</h2>
+        <p>
+          Not open yet: every position today is a single band. IBEX V2 adds three
+          shapes under expert mode, and this is what they will and will not do.
+        </p>
+        <p>
+          <strong>Curve</strong>: one to four nested bands centred on the price, each
+          twice as wide as the last, the core holding the largest share. The keeper
+          judges the core; once the price leaves it the whole group is re-cut around
+          the price — centred again while it still holds enough of both tokens,
+          hugging the price on one side once it is mostly one token. IBEX never
+          swaps, so what a re-cut cannot place is parked in a tail range against the
+          price and folded back in next time; only dust comes back to your wallet.
+        </p>
+        <p>
+          <strong>Bid-ask</strong>: a bid below the price and an ask above it, with the
+          price&apos;s own step empty between them. Once the price crosses a flank you
+          hold one token, and from then on one flank hugs the price on that side. The
+          other side is not rebuilt.
+        </p>
+        <p>
+          <strong>Limit order</strong>: one range entirely above or below the price. It
+          fills as the price crosses it, earning fees on the way, and is never
+          re-cut. If you asked for it, the keeper settles a filled or expired order to
+          your wallet — from your V2 gas tank, best effort: with an empty tank, a
+          paused vault or a delisted pool you settle it yourself with Cancel, which
+          always works.
+        </p>
+        <p>
+          <strong>What shapes cost.</strong> A re-cut unwinds and re-mints every range:
+          a three-shell curve is 4–5 million gas against a band&apos;s 0.85, about
+          0.002–0.0025 ETH per move at today&apos;s basefee (a busy block can double
+          it), charged to your V2 gas tank.
+          The form and the card show the figure, and a warning when one move would
+          cost more than 1% of the position; below a few hundred dollars a band is
+          the better instrument. A group re-cut never compounds: fees are paid to your
+          wallet at every re-cut. Add funds is for bands only.
         </p>
 
         <h2 id="gas">Gas</h2>

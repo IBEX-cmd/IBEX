@@ -85,6 +85,16 @@ struct AppStorage {
     // same id at the same time collide (the manager-qualified nftToPosition above
     // is the one the vault's own logic uses).
     mapping(uint256 => uint256) tokenToPosition;
+    // Gate review 2026-09-09: the bare index is FIRST-COME (a colliding id keeps the
+    // earlier entry, a mint never reverts on it); while the diamond acts on a position it
+    // names it here, and the compat view answers from that context first — so the
+    // StakingManager's compounding read during a spot rebalance resolves the right
+    // position whatever the bare index says. Cleared before the call returns.
+    uint256 activePosition;
+    // The reward adapter each range is staked THROUGH, by nftKey: a repoint of the pool's
+    // reward adapter must never lose a staked NFT (V1's standing trap), so every unstake
+    // asks the adapter that holds the range, not the pool's current one.
+    mapping(bytes32 => address) stakedVia;
 }
 
 library LibAppStorage {

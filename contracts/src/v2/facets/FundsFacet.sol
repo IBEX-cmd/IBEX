@@ -3,7 +3,7 @@ pragma solidity ^0.8.20;
 
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import "../Base.sol";
+import "../PositionBase.sol";
 import "../../libraries/SnuggleRebalanceLib.sol";
 import "../../libraries/SnuggleLogic.sol";
 import "../../StakingManager.sol";
@@ -17,7 +17,7 @@ interface INFPMIncreaseV2 {
 ///         increaseLiquidity and updateParameters on the V2 model. Adding funds is
 ///         spot-only here (one range); a shape adds through the strategy facet so the
 ///         weights hold.
-contract FundsFacet is Base {
+contract FundsFacet is PositionBase {
     using SafeERC20 for IERC20;
 
     int24 internal constant MAX_TWAP_SPOT_DIVERGENCE_TICKS = 1000;
@@ -26,6 +26,7 @@ contract FundsFacet is Base {
     error PoolInactive();
     error TWAPDivergence();
     error RestakeFailed();
+    error NoRewardAdapterForRestake();   // the range sits in a gauge the pool no longer names: add funds after the repoint
     error NotSpot();
     error InvalidShapeWidth();   // a shape's width edit: whole spacings, at least one, curve under the cap
 
@@ -55,9 +56,12 @@ contract FundsFacet is Base {
         // other than the one this range was minted on (a relist to another venue)
         if (pos.ranges[0].manager != nfpm) revert ManagerMismatch();
         StakingManager sm = StakingManager(s.stakingManager);
-        bool wasStaked = address(pc.rewardAdapter) != address(0) && pc.rewardAdapter.isStaked(tid);
+        bool wasStaked = _isStaked(pc, nfpm, tid);
+        // staked through an adapter the pool no longer names, and nowhere to restake: wait
+        // for the repoint rather than leave the range unstaked (confirmation pass)
+        if (wasStaked && address(pc.rewardAdapter) == address(0)) revert NoRewardAdapterForRestake();
         uint256 earned; uint256 f0; uint256 f1;
-        if (wasStaked) (earned, f0, f1) = sm.tryUnstake(tid, pc.rewardAdapter, pc.pool, address(this));
+        if (wasStaked) (earned, f0, f1) = _unstake(pc, nfpm, tid);
         (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards,,) =
             SnuggleRebalanceLib.processAllEarnings(SnuggleRebalanceLib.EarningsContext({
                 tokenId: positionId, posOwner: msg.sender, token0: pc.token0, token1: pc.token1,
@@ -81,6 +85,7 @@ contract FundsFacet is Base {
         if (wasStaked) {
             sm.tryStake(tid, pc.rewardAdapter, pc.positionAdapter, pc.pool);
             if (!pc.rewardAdapter.isStaked(tid)) revert RestakeFailed();
+            _noteStake(pc, nfpm, tid);
         }
         emit LiquidityIncreased(positionId, msg.sender, liquidity, used0, used1);
     }
@@ -106,7 +111,8 @@ contract FundsFacet is Base {
         }
         pos.rebalanceDelay = uint64(newRebalanceDelay);
         pos.rangeWidthBps = newRangeWidthBps;
-        pos.autoSnuggle = newAutoSnuggle;
+        // a limit order is never re-centred: the flag stays off however it is edited
+        pos.autoSnuggle = pos.strategy == Strategy.Limit ? false : newAutoSnuggle;
         pos.autoCompound = newAutoCompound;
         if (!newAutoSnuggle) pos.outOfRangeSince = 0;
         emit ParametersUpdated(positionId, newRebalanceDelay, newRangeWidthBps, newAutoSnuggle, newAutoCompound);

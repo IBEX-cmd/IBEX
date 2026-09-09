@@ -2,7 +2,12 @@
 // build (package.json), so a loosened regex or allowlist cannot ship unnoticed
 // (gate-2 review 2026-09-07). `node api/rpc.test.mjs`
 import assert from 'node:assert/strict'
-import { validLogsRequest, upstreamBody } from './rpc.js'
+// the V2 contracts join the vault set through the Vercel env; the module reads it at
+// load, so it is set here first — a stand-in diamond, and a malformed entry that must
+// be dropped, never widened (gate review 2026-09-09)
+const DIAMOND = '0xcbbe2a5c3a22be749d5ddf24e9534f98951983e2'
+process.env.V2_CONTRACTS = ` ${DIAMOND.toUpperCase()} , not-an-address, 0x1234`
+const { validLogsRequest, upstreamBody } = await import('./rpc.js')
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const POOL = '0xEbc250ae14467403029D4943CA4ad4B53B511f34'
@@ -18,6 +23,9 @@ assert.equal(validLogsRequest(req({ address: VAULT, topics: [CREATED, null, ['0x
 const CREATED_V2 = '0x1e6ef06fa06eece793902e47d72efe539f3891c9645b389e91d80e51d0e01237'
 assert.equal(validLogsRequest(req({ address: VAULT, topics: [CREATED_V2, ['0x' + '00'.repeat(31) + '01']], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
 assert.match(validLogsRequest(req({ address: POOL, topics: [CREATED_V2], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
+// ...and on the diamond admitted through the env (case-insensitive), while the malformed entries stay out
+assert.equal(validLogsRequest(req({ address: DIAMOND, topics: [CREATED_V2], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
+assert.match(validLogsRequest(req({ address: '0x0000000000000000000000000000000000001234', topics: [CREATED_V2], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
 assert.equal(validLogsRequest(req({ address: POOL, topics: [SWAP], fromBlock: '0x3000000', toBlock: '0x30dbba0' })), null) // 900_000 span
 // refusals
 const cases = [

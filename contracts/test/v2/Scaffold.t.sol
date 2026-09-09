@@ -12,6 +12,10 @@ import { IDiamondLoupe } from "../../src/v2/diamond/interfaces/IDiamondLoupe.sol
 import { IDiamondCut } from "../../src/v2/diamond/interfaces/IDiamondCut.sol";
 import { IERC165 as IERC165Diamond } from "../../src/v2/diamond/interfaces/IERC165.sol";
 import { V2Deploy } from "./V2Deploy.sol";
+import { StakingManager } from "../../src/StakingManager.sol";
+import { FeeTransferHelper } from "../../src/FeeTransferHelper.sol";
+import { AerodromePositionAdapter } from "../../src/adapters/AerodromePositionAdapter.sol";
+import { AerodromeRewardAdapter } from "../../src/adapters/AerodromeRewardAdapter.sol";
 
 interface IV1Pools {
     function approvedPools(bytes32) external view returns (address, address, address, uint24, int24, bool, IPositionAdapter, IRewardAdapter);
@@ -32,6 +36,10 @@ contract V2ScaffoldTest is Test {
     address constant UNI_NFPM = 0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3;
     address constant SAT_V6 = 0x0D82A65fB3436Cb9692D777452e102788ffA8c68;
     bytes32 constant UP_ID = keccak256("up:WETH/USDG");
+    address constant UP_CL_FACTORY = 0x1ac9dB4a2608ba45D6127B1737949b51Bb54B7F3;
+    address constant UP_VOTER = 0x7F749fDD351C1Ceed82d76d7699CB631Eb8332a7;
+    address constant UP_TOKEN = 0x57C0E45cB534413D1C20A4240955d6bB250BB4F1;
+    address v1PosAdp; address v1RewAdp;   // V1's live adapters: bound to V1, refused by the diamond
 
     V2Deploy.Out o;
     AdminFacet admin;   // the diamond, typed
@@ -44,7 +52,60 @@ contract V2ScaffoldTest is Test {
         IPositionAdapter pa; IRewardAdapter ra;
         (pool, t0, t1, fee, ts,, pa, ra) = IV1Pools(V1).approvedPools(UP_ID);
         require(pool != address(0), "fork: hub pool missing on V1");
-        posAdp = address(pa); rewAdp = address(ra);
+        v1PosAdp = address(pa); v1RewAdp = address(ra);
+        // every adapter binds to ONE vault and the listing checks it (gate review 2026-09-09):
+        // the scaffold lists the live pool through adapters bound to this diamond
+        address d = address(o.diamond);
+        posAdp = address(new AerodromePositionAdapter(UP_NFPM, UP_CL_FACTORY, d));
+        rewAdp = address(new AerodromeRewardAdapter(UP_VOTER, UP_NFPM, UP_CL_FACTORY, UP_TOKEN, d, SM, OPS));
+    }
+
+    function test_listing_refusesWhatWouldBrickExits() public {
+        // V1's adapters answer to V1's vault
+        vm.expectRevert(Base.ListingInvalid.selector);
+        admin.addPoolDirect(UP_ID, pool, t0, t1, fee, ts, v1PosAdp, rewAdp, UP_NFPM);
+        vm.expectRevert(Base.ListingInvalid.selector);
+        admin.addPoolDirect(UP_ID, pool, t0, t1, fee, ts, posAdp, v1RewAdp, UP_NFPM);
+        // token order, manager mismatch, zero addresses
+        vm.expectRevert(Base.ListingInvalid.selector);
+        admin.addPoolDirect(UP_ID, pool, t1, t0, fee, ts, posAdp, rewAdp, UP_NFPM);
+        vm.expectRevert(Base.ListingInvalid.selector);
+        admin.addPoolDirect(UP_ID, pool, t0, t1, fee, ts, posAdp, rewAdp, UNI_NFPM);
+        vm.expectRevert(Base.InvalidAddress.selector);
+        admin.addPoolDirect(UP_ID, address(0), t0, t1, fee, ts, posAdp, rewAdp, UP_NFPM);
+        // a relist keeps pool, tokens, spacing and manager
+        admin.addPoolDirect(UP_ID, pool, t0, t1, fee, ts, posAdp, rewAdp, UP_NFPM);
+        admin.removePool(UP_ID);
+        vm.expectRevert(Base.RelistChangesConfig.selector);
+        admin.addPoolDirect(UP_ID, pool, t0, t1, fee, ts + 10, posAdp, rewAdp, UP_NFPM);
+        vm.expectRevert(Base.RelistChangesConfig.selector);
+        admin.addPoolDirect(UP_ID, address(0xBEEF), t0, t1, fee, ts, posAdp, rewAdp, UP_NFPM);
+        admin.addPoolDirect(UP_ID, pool, t0, t1, fee, ts, posAdp, rewAdp, UP_NFPM);   // same config: fine
+        assertEq(admin.poolIdsCount(), 1);
+        // the staking manager and a reward-adapter repoint must belong to this diamond
+        vm.expectRevert(Base.ListingInvalid.selector);
+        admin.setStakingManager(SM);                                     // V1's
+        StakingManager mine = new StakingManager(address(o.diamond));
+        admin.setStakingManager(address(mine));
+        assertEq(admin.stakingManager(), address(mine));
+        vm.expectRevert(Base.ListingInvalid.selector);
+        admin.updatePoolRewardAdapter(UP_ID, v1RewAdp);
+        // the width cap cannot exceed the usable tick span (the shape paths cast to int24)
+        vm.expectRevert(Base.ConfigOutOfBounds.selector);
+        admin.setConfig(1, 8_388_608, type(uint256).max, 0, type(uint256).max);
+        admin.setConfig(1, 1_774_544, type(uint256).max, 0, type(uint256).max);
+    }
+
+    function test_listing_grantsTheFeeHelper() public {
+        // the StakingManager's fee helper pays owners' fees out of the vault by allowance:
+        // granted with the listing itself, no phantom entry needed (gate review)
+        StakingManager mine = new StakingManager(address(o.diamond));
+        FeeTransferHelper helper = new FeeTransferHelper(address(o.diamond), address(mine), pool, UP_NFPM, ts);
+        admin.setStakingManager(address(mine));
+        mine.setFeeTransferHelper(address(helper));
+        admin.addPoolDirect(UP_ID, pool, t0, t1, fee, ts, posAdp, rewAdp, UP_NFPM);
+        assertEq(IERC20Allow(t0).allowance(address(o.diamond), address(helper)), type(uint256).max, "helper not approved for token0");
+        assertEq(IERC20Allow(t1).allowance(address(o.diamond), address(helper)), type(uint256).max, "helper not approved for token1");
     }
 
     function test_deploy_initialisedWithLiveConfig() public view {
@@ -122,7 +183,8 @@ contract V2ScaffoldTest is Test {
         admin.setConfig(10, 0, type(uint256).max, 0, type(uint256).max);
         vm.expectRevert(Base.InvalidAddress.selector);
         admin.setTreasury(address(0));
-        admin.setStakingManager(address(0));                 // allowed, V1 shape
+        vm.expectRevert(Base.InvalidAddress.selector);
+        admin.setStakingManager(address(0));                 // every deposit and withdraw calls it
         admin.setFeeExempt(address(0xF00D), true); assertTrue(admin.feeExempt(address(0xF00D)));
         admin.setFeeExempt(address(0xF00D), false); assertFalse(admin.feeExempt(address(0xF00D)));
         // updatePoolRewardAdapter: unknown/inactive pool refused; active pool repoints and grants

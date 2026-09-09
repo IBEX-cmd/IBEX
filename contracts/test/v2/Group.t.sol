@@ -266,10 +266,10 @@ contract GroupTest is Test {
         vm.prank(keeper);
         kf.executeKeeperAction(id, 1);
         vm.prank(keeper);
-        vm.expectRevert(KeeperFacet.PositionInRange.selector);
+        vm.expectRevert(Base.PositionInRange.selector);
         kf.executeKeeperAction(id, 2);
         vm.prank(alice);
-        vm.expectRevert(KeeperFacet.PositionInRange.selector);
+        vm.expectRevert(Base.PositionInRange.selector);
         kf.manualSnuggle(id);
         assertEq(pf.getPosition(id).totalRebalances, 1, "nothing re-minted");
         // once the TWAP agrees the group is simply in range: tracking resets
@@ -354,6 +354,188 @@ contract GroupTest is Test {
         vm.prank(alice);
         pf.withdraw(id, false);
         assertEq(pf.userPositionCount(alice), 0);
+    }
+
+    function test_remint_oneSidedGroup_spotInsideShell_refused() public {
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
+        Position memory p0 = pf.getPosition(id);
+        _pushBelow(p0.ranges[1].lower);
+        uint256 t0 = block.timestamp;
+        vm.warp(t0 + 600);
+        vm.startPrank(keeper);
+        kf.executeKeeperAction(id, 1);
+        kf.executeKeeperAction(id, 2);
+        vm.stopPrank();
+        Position memory p1 = pf.getPosition(id);
+        _nudgeAbove(p1.ranges[0].lower);      // the price climbs into the innermost shell
+        require(_tick() < p1.ranges[0].upper, "fixture: overshot the shell");
+        // "apply now" would re-cut one-sided from the conservative tick and push the shells
+        // off the price that had just reached them: refused (gate review)
+        vm.prank(alice);
+        vm.expectRevert(Base.PositionInRange.selector);
+        kf.remint(id);
+        assertEq(pf.getPosition(id).totalRebalances, 1);
+    }
+
+    function test_curve_minorityUnderOnePct_refunded_noTail() public {
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
+        Position memory p0 = pf.getPosition(id);
+        uint256 u0 = IERC20Like(USDG).balanceOf(alice);
+        // a few ticks above the outer shell's floor: the sliver of USDG left is under 1 % of
+        // the group, and dust is refunded rather than parked in a tail
+        _nudgeBelow(p0.ranges[1].lower + 6);
+        uint256 t0 = block.timestamp;
+        vm.warp(t0 + 600);
+        vm.startPrank(keeper);
+        kf.executeKeeperAction(id, 1);
+        kf.executeKeeperAction(id, 2);
+        vm.stopPrank();
+        Position memory p1 = pf.getPosition(id);
+        int24 t = _tick();
+        assertEq(p1.ranges.length, 2, "no tail for dust");
+        for (uint256 i = 0; i < 2; i++) assertTrue(p1.ranges[i].lower > t, "shells above the price");
+        uint256 refunded = IERC20Like(USDG).balanceOf(alice) - u0;
+        assertTrue(refunded < 900e6 / 100, "at most 1 % of the deposit came back");
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+    }
+
+    function test_curve_remintAtCoreEdge_tailsBookkeeping() public {
+        // the centred re-cut's leftovers: whatever the shells cannot take is parked in tails
+        // (up to one per token); every tail is one-sided on its own side, registered, staked,
+        // and withdraw walks them all
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 3, LibShapes.Side.Buy));
+        Position memory p0 = pf.getPosition(id);
+        _nudgeBelow(p0.ranges[0].lower + 12);     // low inside the core: the shells hold mostly WETH
+        require(_tick() >= p0.ranges[0].lower, "fixture: left the core");
+        vm.warp(block.timestamp + 61);
+        vm.prank(alice);
+        kf.remint(id);
+        Position memory p1 = pf.getPosition(id);
+        int24 t = _tick();
+        assertEq(_shells(p1), 3);
+        uint256 tails;
+        for (uint256 i = 0; i < p1.ranges.length; i++) {
+            if (p1.ranges[i].weightBps == 0) {
+                tails++;
+                assertTrue(p1.ranges[i].lower > t || p1.ranges[i].upper <= t, "a tail never holds the price");
+            }
+            assertTrue(rewAdp.isStaked(p1.ranges[i].tokenId));
+            assertEq(pf.positionOfNft(UP_NFPM, p1.ranges[i].tokenId), id);
+        }
+        assertTrue(tails >= 1 && tails <= 2, "one or two tails");
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+        vm.prank(alice);
+        pf.withdraw(id, false);
+        assertEq(pf.userPositionCount(alice), 0);
+    }
+
+    function test_group_recutWithRealFees_paysOwnerTreasuryReferrer_compoundOn() public {
+        address carol = makeAddr("carol");
+        // a gauge-less listing of the same pool: a staked range earns emissions instead of
+        // swap fees on this exchange (gate-2 review), so the fee split needs unstaked ranges
+        bytes32 feeLane = keccak256("up:WETH/USDG:feelane");
+        admin.addPoolDirect(feeLane, POOL, WETH, USDG, uint24(10), int24(10), address(posAdp), address(0), UP_NFPM);
+        StrategyFacet.ShapeParams memory p = _params(Strategy.Curve, 0.3 ether, 900e6, 20, 3, LibShapes.Side.Buy);
+        p.poolId = feeLane;
+        p.ref = carol;   // autoCompound is on in _params: a group re-cut pays out regardless
+        vm.prank(alice);
+        uint256 id = sf.depositShape(p);
+        Position memory p0 = pf.getPosition(id);
+        uint256 aU = IERC20Like(USDG).balanceOf(alice); uint256 aW = IERC20Like(WETH).balanceOf(alice);
+        uint256 tU = IERC20Like(USDG).balanceOf(treasury); uint256 tW = IERC20Like(WETH).balanceOf(treasury);
+        uint256 cU = IERC20Like(USDG).balanceOf(carol); uint256 cW = IERC20Like(WETH).balanceOf(carol);
+        // bob trades through the shells (fees accrue to them), then the price leaves the outer shell
+        _pushBelow(p0.ranges[2].lower);
+        vm.warp(block.timestamp + 600);
+        vm.startPrank(keeper);
+        kf.executeKeeperAction(id, 1);
+        kf.executeKeeperAction(id, 2);
+        vm.stopPrank();
+        // the pool takes its fee from the token swapped IN: bob sold WETH, so the fees are WETH.
+        // The 4 % performance fee splits 3 % treasury / 1 % referrer, the owner takes the
+        // rest — nothing compounds on a group re-cut, compound on or not
+        uint256 dT = IERC20Like(WETH).balanceOf(treasury) - tW;
+        uint256 dC = IERC20Like(WETH).balanceOf(carol) - cW;
+        uint256 dA = IERC20Like(WETH).balanceOf(alice) - aW;
+        assertTrue(dT > 0, "treasury got its share of the fees");
+        assertTrue(dC > 0, "the referrer got its share");
+        assertTrue(dA > 0, "the owner got the rest, compound on or not");
+        assertApproxEqRel(dT, dC * 3, 0.02e18, "treasury : referrer = 3 : 1");
+        assertApproxEqRel(dA, (dT + dC) * 24, 0.05e18, "owner 96 % of the fees (a full exit leaves no refund)");
+        assertEq((IERC20Like(USDG).balanceOf(treasury) - tU) + (IERC20Like(USDG).balanceOf(carol) - cU), 0, "no USDG fees this way round");
+        assertTrue(IERC20Like(USDG).balanceOf(alice) - aU < 900e6 / 100, "no USDG principal refunded");
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+    }
+
+    function test_removePool_liveCurve_keepingStops_withdrawWorks() public {
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
+        Position memory p0 = pf.getPosition(id);
+        _pushBelow(p0.ranges[1].lower);
+        vm.warp(block.timestamp + 600);
+        admin.removePool(POOL_ID);
+        vm.prank(keeper);
+        vm.expectRevert(KeeperFacet.PoolInactive.selector);
+        kf.executeKeeperAction(id, 1);
+        vm.prank(alice);
+        vm.expectRevert(KeeperFacet.PoolInactive.selector);
+        kf.manualSnuggle(id);
+        vm.prank(alice);
+        vm.expectRevert(KeeperFacet.PoolInactive.selector);
+        kf.remint(id);
+        vm.prank(alice);
+        pf.withdraw(id, false);
+        assertEq(pf.userPositionCount(alice), 0);
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+    }
+
+    function test_paused_limitClose_refused_withdrawWorks() public {
+        StrategyFacet.ShapeParams memory sell = _params(Strategy.Limit, 0.3 ether, 0, 5, 0, LibShapes.Side.Sell);
+        sell.closeOnFill = true;
+        vm.prank(alice);
+        uint256 id = sf.depositShape(sell);
+        _pushAbove(pf.getPosition(id).ranges[0].upper);
+        vm.warp(block.timestamp + 600);
+        admin.pause();
+        vm.prank(keeper);
+        vm.expectRevert(Base.Paused.selector);
+        kf.executeKeeperAction(id, 4);
+        // the owner is never dependent on the keeper or the pause
+        uint256 u0 = IERC20Like(USDG).balanceOf(alice);
+        vm.prank(alice);
+        pf.withdraw(id, false);
+        assertTrue(IERC20Like(USDG).balanceOf(alice) > u0, "the filled order settled on cancel");
+        assertEq(pf.userPositionCount(alice), 0);
+    }
+
+    function test_updateParameters_limit_neverAutoRebalances() public {
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.Limit, 0.3 ether, 0, 5, 0, LibShapes.Side.Sell));
+        assertFalse(pf.getPosition(id).autoSnuggle);
+        vm.prank(alice);
+        FundsFacet(d).updateParameters(id, 0, 50, true, true);
+        assertFalse(pf.getPosition(id).autoSnuggle, "a limit order's flag stays off however it is edited");
+    }
+
+    function test_curve_fourShells_recutGas_underThePreflightCap() public {
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 4, LibShapes.Side.Buy));
+        Position memory p0 = pf.getPosition(id);
+        _nudgeBelow(p0.ranges[0].lower - 30);     // out of the core, inside the shells: centred re-cut with a tail
+        vm.warp(block.timestamp + 600);
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 1);
+        uint256 g = gasleft();
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 2);
+        g -= gasleft();
+        Position memory p1 = pf.getPosition(id);
+        assertEq(_shells(p1), 4);
+        assertLt(g, 20_000_000, "a four-shell re-cut with a tail must fit the keeper's 20M estimate cap");
+        emit log_named_uint("gas: four-shell curve re-cut (with tail)", g);
     }
 
     function test_curve_keeperRebalance_smallMinority_goesOneSided_minorityInTail() public {

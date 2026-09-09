@@ -4,7 +4,7 @@ import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK, GAS_BANK_WRITE_ABI, incomeApr,
-  DEPOSIT_KIND, DEPOSIT_VAULT, GAS_BANK2, V2_ON, VAULT2, VAULT2_WRITE_ABI, vaultFor,
+  DEPOSIT_KIND, DEPOSIT_VAULT, GAS_BANK2, V2_ON, VAULT2, VAULT2_ABI, VAULT2_WRITE_ABI, vaultFor,
   netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
   STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
   ZAP, ZAP_ABI, ZAP_ROUTER,
@@ -12,7 +12,7 @@ import {
   type VaultPool, type VaultPosition,
 } from './vaultdata'
 import { planZap, snapWidth } from './zap'
-import { CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
+import { CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { connect, disconnect, errText, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
@@ -169,8 +169,8 @@ function Range({ tick, p, vp, now }: { tick: number; p: VaultPosition; vp: Vault
     const filling = r.lower <= tick && tick < r.upper
     const expired = !!p.expiry && now > p.expiry
     const fillAt = priceAt(sell ? r.upper : r.lower)
-    if (expired) return { text: 'expired · the keeper settles it to your wallet', ok: false }
-    if (crossed) return { text: p.closeOnFill ? 'filled · the keeper settles it to your wallet' : 'filled · cancel to settle', ok: true }
+    if (expired) return { text: 'expired · the keeper settles it to your wallet (from your V2 gas tank)', ok: false }
+    if (crossed) return { text: p.closeOnFill ? 'filled · the keeper settles it to your wallet (from your V2 gas tank)' : 'filled · cancel to settle', ok: true }
     if (filling) return { text: `filling · done at ${fillAt}`, ok: true }
     return { text: `resting · fills at ${fillAt}`, ok: true }
   })()
@@ -232,7 +232,9 @@ function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK, label = 'K
   owner: `0x${string}`; isOwner: boolean; run: Runner; busy: string
   bank?: `0x${string}`; label?: string
 }) {
-  const [amt, setAmt] = useState('0.002')
+  // V1's actions are ~0.85M gas; a V2 shape re-cut is 4–5M, so the V2 tank starts bigger
+  const isV2 = bank !== GAS_BANK
+  const [amt, setAmt] = useState(isV2 ? '0.01' : '0.002')
   if (!tank) return null
   const bal = Number(formatUnits(tank.balance, 18))
   const floor = Number(formatUnits(tank.floor, 18))
@@ -250,7 +252,7 @@ function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK, label = 'K
       <div className="tankbar"><div className="fill" style={{ width: `${pct}%` }} /></div>
       <div className="tankmeta">
         <span>{bal.toFixed(5)} ETH</span>
-        <span className="dim">floor {floor.toFixed(3)} · charged per action, withdraw any time</span>
+        <span className="dim">floor {floor.toFixed(3)} · charged per action, withdraw any time{isV2 && ' · a shape re-cut costs about 0.002–0.005 ETH: keep several of those'}</span>
       </div>
       {isOwner && (
         <div className="tankact">
@@ -375,12 +377,16 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
  *  that came back and the band the position had. */
 type MoveSeed = { key: string; poolId: string; account: string; v0: string; v1: string; widthPct: string; delay: number; auto: boolean; comp: boolean }
 
-function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, status, onDone, seed, onPreview }: {
+function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, status, onDone, seed, onPreview, tank2, priceInfo }: {
   vp: VaultPool; account: `0x${string}`; balances: Balances | null
   recs: PoolRecs | null; recAge: string; expert: boolean; onExpert: (b: boolean) => void
   run: Runner; busy: string; status: string; onDone: () => void; seed?: MoveSeed | null
   /** the shape about to be minted, for the pool's chart (null = nothing to draw) */
   onPreview?: (r: ShapeRange[] | null) => void
+  /** the V2 gas tank, when V2 takes the deposit: the form says so, and whether it is funded */
+  tank2?: { balance: bigint; floor: bigint; active: boolean } | null
+  /** for the cost line: token1 per token0, dollars per token1 (null = unpriced), dollars per ETH, the chain's basefee */
+  priceInfo?: { price: number; usd1: number | null; ethUsd: number | null; baseFee: bigint | null }
 }) {
   const [v0, setV0] = useState('')
   const [v1, setV1] = useState('')
@@ -506,7 +512,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const wethAmt = wethTok === vp.token0 ? a0 : a1
   const wethBal = (wethTok === vp.token0 ? balances?.t0 : balances?.t1) ?? 0n
   const wethGap = balances && wethTok && wethAmt > wethBal ? wethAmt - wethBal : 0n
-  const canWrap = balances && wethGap > 0n && balances.eth > wethGap + GAS_DUST
+  // >=: "max" fills WETH plus every spendable wei of ETH, so the gap equals eth − dust exactly
+  const canWrap = balances && wethGap > 0n && balances.eth >= wethGap + GAS_DUST
   // "pay with ETH" (user 2026-09-09): the WETH side counts the wallet's ETH as
   // spendable — the balance line and "max" include it — and the deposit wraps
   // the shortfall itself, first, as one extra signature. On by default whenever
@@ -524,7 +531,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     if (wethAmt <= live) return
     const gap = wethAmt - live
     const eth = await client.getBalance({ address: account })
-    if (eth <= gap + GAS_DUST) throw new Error(`${fmt(gap, 18, 6)} WETH short and not enough ETH to wrap it — lower the amount.`)
+    if (eth < gap + GAS_DUST) throw new Error(`${fmt(gap, 18, 6)} WETH short and not enough ETH to wrap it — lower the amount.`)
     await sendTx({ address: wethTok.addr, abi: ERC20_ABI, functionName: 'deposit', value: gap })
   }
 
@@ -709,6 +716,17 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           {expert ? 'switch to simple mode' : 'switch to expert mode'}
         </button>
       </div>
+      {DEPOSIT_KIND === 'v2' && (
+        // a V1 user with a funded V1 tank would otherwise open a V2 position kept from an
+        // empty V2 tank and never know why the keeper is silent (gate review 2026-09-09)
+        <span className={`depnote ${tank2 && !tank2.active ? 'warn' : 'dim'}`}>
+          opens on IBEX V2 · kept from the V2 gas tank
+          {tank2 ? (tank2.active
+            ? <> ({fmt(tank2.balance, 18, 4)} ETH, keeping active)</>
+            : <> — {fmt(tank2.balance, 18, 4)} ETH, below its {fmt(tank2.floor, 18, 3)} ETH floor: top it up above or the keeper will not touch this position</>)
+            : null}
+        </span>
+      )}
       {/* a link brought this browser here: say what the first deposit will record */}
       {ref !== '0x0000000000000000000000000000000000000000' && (
         <span className="dim depnote" title={ref}>
@@ -867,7 +885,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 re-cuts the whole group around the price — centred again while it still holds enough of both, hugging the price on one side once it
                 is mostly one token. </>}
               {shape === STRATEGY_BIDASK && <>a bid below the price (holds {quote.symbol}) and an ask above it (holds {base.symbol}),
-                the price&apos;s own step left empty between them. A flank the price crosses converts; the vault re-places it. </>}
+                the price&apos;s own step left empty between them. Once the price crosses a flank the vault holds one token, and from then
+                on it keeps ONE flank hugging the price on that side (it never swaps, so the other side is not rebuilt). </>}
               {shape === STRATEGY_LIMIT && <>{sell ? `sells ${base.symbol} as the price rises through the order` : `buys ${base.symbol} with ${quote.symbol} as the price falls through the order`}, earning
                 fees on the way. Never re-centred; {closeOnFill ? 'the keeper settles it to your wallet once fully crossed' : 'cancel it to settle'}{expiryH !== '' && !expiryBad ? `, or after ${expiryH} h` : ''}. </>}
               {preview && preview.length > 0 && (
@@ -881,6 +900,27 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               {!pool && ' reading the pool price…'}
             </span>
           )}
+          {shape !== STRATEGY_SPOT && priceInfo?.baseFee != null && (() => {
+            // the price of keeping this shape, from the rehearsal's gas figures at today's
+            // basefee; a small deposit pays a real share of itself per re-cut (gate review)
+            const ranges = shape === STRATEGY_CURVE ? shells : shape === STRATEGY_BIDASK ? 2 : 1
+            const wei = recutCostWei(recutGas(shape, ranges), priceInfo.baseFee)
+            const eth = Number(formatUnits(wei, 18))
+            const usd = priceInfo.ethUsd != null ? eth * priceInfo.ethUsd : null
+            const depUsd = priceInfo.usd1 != null && a0 >= 0n && a1 >= 0n
+              ? ((Number(a0) / 10 ** vp.token0.decimals) * priceInfo.price + Number(a1) / 10 ** vp.token1.decimals) * priceInfo.usd1 : null
+            const share = usd != null && depUsd != null && depUsd > 0 ? (usd / depUsd) * 100 : null
+            const heavy = share != null && share > 1
+            return (
+              <span className={`recnote ${heavy ? 'warn' : 'dim'}`}>
+                {shape === STRATEGY_LIMIT ? 'settling this order' : 'each re-cut of this shape'} costs about {eth.toFixed(4)} ETH
+                {usd != null && <> (≈ {fmtUsd(usd)})</>} from your gas tank at today's gas
+                {share != null && <>, {share.toFixed(share < 1 ? 2 : 1)}% of this deposit</>}
+                {shape !== STRATEGY_LIMIT && <>; a trending day can bring several re-cuts (up to 8 keeper moves a day), and a busy block can double the price</>}.
+                {heavy && ' shapes suit larger positions: below about 1% per re-cut. consider a spot band for this size.'}
+              </span>
+            )
+          })()}
         </>
       )}
       <div className="deprow opts">
@@ -979,12 +1019,12 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
         onClick={() => run('saving parameters', () => sendTx({
           ...vaultFor(p), functionName: 'updateParameters',
           args: [p.id, BigInt(delay), effWidth, auto, comp],
-        })).then((ok) => { if (ok) onDone() })}>Save</button>
+        }).catch((e) => { if (revertName(e) === 'InvalidShapeWidth') throw new Error(remintRefusal(e)); throw e })).then((ok) => { if (ok) onDone() })}>Save</button>
       {p.kind === 'v2' && (
         // V2's remint: save, then re-mint the band around the current price now.
         // The one thing it costs the user beyond gas is said before the click.
         <button className="act" disabled={bad || !!busy}
-          title="saves, then re-mints the band at this width around the current price in a second transaction"
+          title="saves if anything changed, then re-mints the band at this width around the current price"
           onClick={() => run('saving and applying now', async () => {
             const changed = effWidth !== p.widthBps || delay !== p.delaySec || auto !== p.autoSnuggle || comp !== p.autoCompound
             let saved = false
@@ -1014,6 +1054,7 @@ function remintRefusal(e: unknown): string {
   if (name === 'TWAPSpotDivergence') return 'The price is moving too fast against its five-minute average for a safe re-mint right now. Try again in a minute or two; nothing was changed.'
   if (name === 'RebalanceWouldNotChangeRange' || name === 'RangeUnchanged') return 'The band is already where these settings would put it — nothing to apply.'
   if (name === 'NotRebalanceable') return 'A limit order is never re-cut: it fills, expires, or you cancel it.'
+  if (name === 'PositionInRange') return 'The price sits inside this shape and the group holds mostly one token: a re-cut now would move it off the price it has just reached. Wait for the price to leave, or close the position.'
   if (name === 'InvalidShapeWidth') return 'A shape\'s width is whole tick spacings, at least one, and a curve\'s outermost shell must stay under the vault\'s cap.'
   if (name === 'PoolInactive') return 'This pool has been delisted, so re-mints are switched off. Withdrawals are unaffected.'
   return errText(e)
@@ -1434,7 +1475,9 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd }: {
           lifetime trading fees ≈ {f1(feesInfo)} {s1} — compounded into the position or paid out at claim, so not re-added above
         </div>
       )}
-      {!p.autoCompound && (
+      {p.ranges
+        ? <div className="dim">a shape's trading fees are paid to your wallet at every re-cut, never compounded: they aren't counted here.</div>
+        : !p.autoCompound && (
         <div className="dim">auto-compound is off: fees paid straight to your wallet aren't counted here.</div>
       )}
     </div>
@@ -1486,6 +1529,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [recs, setRecs] = useState<BandRecs | null>(null)
   const [upPrice, setUpPrice] = useState<number | null>(null)
   const [ethUsd, setEthUsd] = useState<number | null>(null)
+  const [baseFee, setBaseFee] = useState<bigint | null>(null)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState('')
   const [loading, setLoading] = useState(false)
@@ -1607,6 +1651,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     }
     fetchUpPrice().then((v) => { if (fresh()) setUpPrice(v) }).catch(() => {})
     fetchEthPrice().then((v) => { if (fresh()) setEthUsd(v) }).catch(() => {})
+    if (V2_ON) client.getBlock({ blockTag: 'latest' }).then((b) => { if (fresh() && b.baseFeePerGas != null) setBaseFee(b.baseFeePerGas) }).catch(() => {})
 
     // 3. wallet balances, only for the tokens of rendered pools
     if (account && active.length > 0) {
@@ -1827,7 +1872,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               {isOwner && openForm === vp.poolId && account && (
                 <DepositForm key={`${vp.poolId}:${account}`} vp={vp} account={account} balances={balFor(vp)}
                   recs={recs?.pools[vp.pool] ?? null} recAge={recAge}
-                  expert={expert} onExpert={setExpert} seed={moveSeed} onPreview={setPreview}
+                  expert={expert} onExpert={setExpert} seed={moveSeed} onPreview={setPreview} tank2={tank2}
+                  priceInfo={st ? { price, usd1: quoteUsd(vp, price, upPrice, ethUsd), ethUsd, baseFee } : undefined}
                   run={run} busy={busy} status={status} onDone={() => { setOpenForm(null); setMoveSeed(null) }} />
               )}
 
@@ -1888,6 +1934,25 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       <span className="dim">{p.rebalances} rebalance{p.rebalances === 1 ? '' : 's'} · opened {ago(p.depositedAt)}</span>
                     </div>
                     {st && <Range tick={st.tick} p={p} vp={vp} now={nowS} />}
+                    {p.ranges && baseFee != null && (() => {
+                      // the price of keeping this shape at today's gas (gate review 2026-09-09)
+                      const wei = recutCostWei(recutGas(p.strategy, p.ranges.length), baseFee)
+                      const eth = Number(formatUnits(wei, 18))
+                      const usdC = ethUsd != null ? eth * ethUsd : null
+                      const share = usdC != null && usd != null && usd > 0 ? (usdC / usd) * 100 : null
+                      return (
+                        <div className={`dim readonlynote ${share != null && share > 1 ? 'warn' : ''}`}>
+                          {isLimit ? 'settling this order' : 'a re-cut of this shape'} costs about {eth.toFixed(4)} ETH{usdC != null && <> (≈ {fmtUsd(usdC)})</>} from your gas tank at today's gas
+                          {share != null && <>, {share.toFixed(share < 1 ? 2 : 1)}% of the position</>}
+                        </div>
+                      )
+                    })()}
+                    {p.kind === 'v2' && tank2 && !tank2.active && (
+                      <div className="dim readonlynote warn">
+                        the V2 gas tank is below its floor: the keeper does not rebalance
+                        {isLimit ? ' or settle' : ''} this position until it is topped up (Keeper gas · V2, above)
+                      </div>
+                    )}
                     <div className="holdings">
                       {amt && (
                         <span className="hold">
@@ -2030,6 +2095,10 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           <button className="act" disabled={!!busy}
                             title="withdraws this position from V1 and pre-fills a V2 deposit with what comes back, same band"
                             onClick={() => run(`moving #${p.id} to V2`, async () => {
+                              // the V1 close is irreversible (unstake, fees realised, NFT burnt): refuse
+                              // before it unless the diamond lists this pool (gate review 2026-09-09)
+                              const pc = await client.readContract({ address: VAULT2!, abi: VAULT2_ABI, functionName: 'approvedPools', args: [vp.poolId] }) as unknown as readonly unknown[]
+                              if (!pc[5]) throw new Error('This pool is not listed on IBEX V2 yet, so the position stays on V1 — nothing was changed.')
                               const hash = await sendTx({ ...vaultFor(p), functionName: 'withdraw', args: [p.id, false] })
                                 .catch((e) => {
                                   if (revertName(e) === 'MinimumHoldTimeNotMet') throw new Error('Deposited less than a minute ago — withdrawals open one minute after a deposit. Try again shortly.')

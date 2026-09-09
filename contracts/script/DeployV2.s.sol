@@ -48,6 +48,17 @@ contract DeployV2 is Script {
 
     /// keccak of `code` with every occurrence of `a` zeroed: a library's runtime code
     /// carries its own address (the delegatecall guard) where the artifact has zeros.
+    /// True when the 20 bytes of `a` occur in `code` (a linked library address).
+    function _contains(bytes memory code, address a) internal pure returns (bool) {
+        bytes20 want = bytes20(a);
+        for (uint256 i = 0; i + 20 <= code.length; i++) {
+            bytes20 got;
+            assembly { got := mload(add(add(code, 32), i)) }
+            if (got == want) return true;
+        }
+        return false;
+    }
+
     function _maskedHash(bytes memory code, address a) internal pure returns (bytes32) {
         bytes20 want = bytes20(a);
         for (uint256 i = 0; i + 20 <= code.length; i++) {
@@ -70,6 +81,13 @@ contract DeployV2 is Script {
         // the facets are linked against LIB by address: prove it is the library this
         // build compiled, not a stale or mistyped one, before anything is sent.
         // LIB_CHECK=0 only for a rehearsal run before the library is deployed.
+        // foundry.toml pins a fork block for the test suites; a script inheriting it would
+        // read V1's listings at that stale block and port them (gate review 2026-09-09).
+        // Pass --fork-block-number $(cast block-number --rpc-url $RPC) — the check below is
+        // the one that cannot be forgotten.
+        require(block.chainid == 4663, "not Robinhood Chain (4663)");
+        require(block.timestamp + 1 hours > vm.unixTime() / 1000, "simulating at the pinned fork block: pass --fork-block-number $(cast block-number)");
+        console2.log("simulating at block", block.number);
         address lib = vm.envAddress("LIB");
         if (vm.envOr("LIB_CHECK", true)) {
             bytes memory onchain = lib.code;
@@ -79,10 +97,19 @@ contract DeployV2 is Script {
         }
 
         vm.startBroadcast();
+        {
+            (, address broadcaster,) = vm.readCallers();
+            require(broadcaster == owner, "OWNER != the broadcasting key's address");
+        }
         DeployV2Lib.World memory w = DeployV2Lib.build(owner, V1_VAULT, treasury, keeper, venues());
         vm.stopBroadcast();
 
+        // the facets link to whatever --libraries named, LIB is what the env named: the two
+        // must be the same address, or remint() reverts on mainnet for good (gate review)
+        require(_contains(w.keeperFacet.code, lib), "KeeperFacet is not linked to LIB: --libraries names another address");
+        require(_contains(w.shapeKeeper.code, lib), "ShapeKeeperFacet is not linked to LIB");
         require(OwnershipTwoStepFacet(w.diamond).owner() == w.satellite, "owner != satellite");
+        require(IbexGasBankV2(w.gasBank).pendingOwner() == w.satellite, "bank ownership not offered to the satellite");
         require(AdminFacet(w.diamond).adminSatellite() == w.satellite, "admin != satellite");
         require(IbexGasBankV2(w.gasBank).bot() == keeper, "bank bot != keeper");
         require(AdminFacet(w.diamond).authorizedKeepers(keeper) && AdminFacet(w.diamond).authorizedKeepers(w.gasBank), "keeper auth");

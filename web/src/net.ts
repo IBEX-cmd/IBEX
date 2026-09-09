@@ -24,7 +24,9 @@ const addr = (v: string | undefined): `0x${string}` | null =>
 const V2 = {
   vault2: addr(import.meta.env.VITE_VAULT2),
   gasBank2: addr(import.meta.env.VITE_GAS_BANK2),
-  vault2DeployBlock: BigInt(import.meta.env.VITE_VAULT2_BLOCK || '0'),
+  // validated like the addresses: a stray comma in the env threw at module load
+  // and white-paged the whole site, V1 included (gate review 2026-09-09)
+  vault2DeployBlock: /^\d+$/.test(import.meta.env.VITE_VAULT2_BLOCK || '') ? BigInt(import.meta.env.VITE_VAULT2_BLOCK) : 0n,
 }
 
 export const NET = IS_TESTNET ? {

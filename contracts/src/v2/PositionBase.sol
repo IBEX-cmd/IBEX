@@ -4,6 +4,7 @@ pragma solidity ^0.8.20;
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "./Base.sol";
+import "../StakingManager.sol";
 
 /// @notice What every facet that creates or destroys a position shares: the record,
 ///         the range registry (manager-qualified key plus the bare-id compat index),
@@ -51,9 +52,51 @@ abstract contract PositionBase is Base {
     function _addRange(uint256 id, address nftManager, uint256 tokenId, int24 lower, int24 upper, uint16 weightBps) internal {
         s.positions[id].ranges.push(RangeSlot({ tokenId: tokenId, lower: lower, upper: upper, weightBps: weightBps, manager: nftManager }));
         s.nftToPosition[LibAppStorage.nftKey(nftManager, tokenId)] = id;
-        // the bare-id compat index must never point at another live position (V1 semantics)
-        if (s.tokenToPosition[tokenId] != 0 && s.tokenToPosition[tokenId] != id) revert TokenIdCollision();
-        s.tokenToPosition[tokenId] = id;
+        // the bare-id compat index is first-come: two managers CAN mint the same id (their
+        // counters are independent), and refusing the mint blocked every deposit and
+        // rebalance on the trailing venue until its counter moved on — griefable for the
+        // cost of a few dust deposits (gate review 2026-09-09). The vault's own logic keys
+        // on nftToPosition; the compat view resolves through activePosition first.
+        if (s.tokenToPosition[tokenId] == 0) s.tokenToPosition[tokenId] = id;
+    }
+
+    // ---------- stake bookkeeping: a range remembers the adapter that holds it ----------
+
+    /// The reward adapter a range is staked through, else the pool's current one.
+    function _stakedVia(PoolConfig memory pc, address manager, uint256 tokenId) internal view returns (IRewardAdapter) {
+        address via = s.stakedVia[LibAppStorage.nftKey(manager, tokenId)];
+        return via != address(0) ? IRewardAdapter(via) : pc.rewardAdapter;
+    }
+
+    /// Record which adapter holds the range after a stake attempt (none if it failed).
+    function _noteStake(PoolConfig memory pc, address manager, uint256 tokenId) internal {
+        bytes32 k = LibAppStorage.nftKey(manager, tokenId);
+        if (address(pc.rewardAdapter) != address(0) && pc.rewardAdapter.isStaked(tokenId)) s.stakedVia[k] = address(pc.rewardAdapter);
+        else delete s.stakedVia[k];
+    }
+
+    /// The manager's try-stake (a failed stake never fails the caller, as in V1), noted.
+    function _stake(PoolConfig memory pc, address manager, uint256 tokenId) internal {
+        if (s.stakingManager == address(0)) return;
+        StakingManager(s.stakingManager).tryStake(tokenId, pc.rewardAdapter, pc.positionAdapter, pc.pool);
+        _noteStake(pc, manager, tokenId);
+    }
+
+    /// Unstake through the adapter that holds the range (a repointed pool still exits),
+    /// returning what the manager collected on the way out; the note is cleared.
+    function _unstake(PoolConfig memory pc, address manager, uint256 tokenId) internal returns (uint256 rw, uint256 f0, uint256 f1) {
+        if (s.stakingManager == address(0)) return (0, 0, 0);
+        IRewardAdapter via = _stakedVia(pc, manager, tokenId);
+        (rw, f0, f1) = StakingManager(s.stakingManager).tryUnstake(tokenId, via, pc.pool, address(this));
+        // the manager swallows a failing gauge: forget the holder only once the range is
+        // really out, or one hiccup would re-open the repoint trap (confirmation pass)
+        if (address(via) == address(0) || !via.isStaked(tokenId)) delete s.stakedVia[LibAppStorage.nftKey(manager, tokenId)];
+    }
+
+    /// True when the range is in a gauge (the one that holds it, or the pool's).
+    function _isStaked(PoolConfig memory pc, address manager, uint256 tokenId) internal view returns (bool) {
+        IRewardAdapter via = _stakedVia(pc, manager, tokenId);
+        return address(via) != address(0) && via.isStaked(tokenId);
     }
 
     function _remove(uint256 id, address owner, address[] memory managers, uint256[] memory tokenIds) internal {

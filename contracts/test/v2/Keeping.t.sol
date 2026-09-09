@@ -16,6 +16,7 @@ import { AerodromePositionAdapter } from "../../src/adapters/AerodromePositionAd
 import { AerodromeRewardAdapter } from "../../src/adapters/AerodromeRewardAdapter.sol";
 import { SnuggleRebalanceLib } from "../../src/libraries/SnuggleRebalanceLib.sol";
 import { V2Deploy } from "./V2Deploy.sol";
+import { IDiamondCut } from "../../src/v2/diamond/interfaces/IDiamondCut.sol";
 
 interface IERC20Like { function balanceOf(address) external view returns (uint256); function transfer(address, uint256) external returns (bool); function approve(address, uint256) external returns (bool); }
 interface IWETHLike { function deposit() external payable; }
@@ -106,7 +107,7 @@ contract V2KeepingTest is Test {
         vm.expectRevert(Base.NotAuthorized.selector);
         kf.executeKeeperAction(id, 1);
         vm.prank(keeper);
-        vm.expectRevert(KeeperFacet.PositionInRange.selector);
+        vm.expectRevert(Base.PositionInRange.selector);
         kf.executeKeeperAction(id, 1);
         vm.prank(keeper);
         vm.expectRevert(KeeperFacet.InvalidActionType.selector);
@@ -342,7 +343,7 @@ contract V2KeepingTest is Test {
         assertTrue(rewAdp.isStaked(tid));
     }
 
-    function test_tokenIdCollision_refused() public {
+    function test_tokenIdCollision_firstCome_contextResolvesTheRebalance() public {
         uint256 id = _deposit(alice, 0, true, address(0));
         uint256 tid = pf.getPosition(id).ranges[0].tokenId;
         // the next mint on this manager gets tid+1; pre-occupy its bare-id index slot as if another
@@ -350,7 +351,6 @@ contract V2KeepingTest is Test {
         vm.record();
         pf.positions(tid + 1);
         (bytes32[] memory reads,) = vm.accesses(d);
-        // the diamond's own selector lookup is read first; find the AppStorage mapping slot among the reads
         bytes32 slot;
         for (uint256 S = 0; S < 64 && slot == 0; S++) {
             bytes32 cand = keccak256(abi.encode(uint256(tid + 1), S));
@@ -358,19 +358,77 @@ contract V2KeepingTest is Test {
         }
         require(slot != 0, "fixture: tokenToPosition slot not found");
         vm.store(d, slot, bytes32(uint256(777)));
-        _fund(bob, 0.05 ether, 150e6);
-        vm.startPrank(bob);
-        IERC20Like(WETH).approve(d, type(uint256).max);
-        IERC20Like(USDG).approve(d, type(uint256).max);
-        vm.expectRevert(Base.TokenIdCollision.selector);
-        pf.deposit(POOL_ID, 0.05 ether, 150e6, 200, 0, true, true, block.timestamp + 600, address(0));
+        // the mint goes through (gate review: refusing it blocked the whole venue and was
+        // griefable); the bare index keeps its earlier entry, the manager-keyed one is right
+        uint256 idB = _deposit(bob, 0, true, address(0));
+        uint256 tidB = pf.getPosition(idB).ranges[0].tokenId;
+        assertEq(tidB, tid + 1, "fixture: not the colliding id");
+        assertEq(pf.positionOfNft(UP_NFPM, tidB), idB, "manager-keyed registry");
+        (, , address bareOwner,,,,,,,,,,,,,,) = pf.positions(tidB);
+        assertEq(bareOwner, address(0), "outside a diamond call the bare index still says 777 (no such position)");
+        // ...and a keeper rebalance of bob's position, whose compounding read goes through the
+        // StakingManager and back into positions(tidB), resolves bob's position by context
+        Position memory p0 = pf.getPosition(idB);
+        _pushPriceBelow(p0.ranges[0].lower);
+        vm.warp(block.timestamp + 600);
+        vm.startPrank(keeper);
+        kf.executeKeeperAction(idB, 1);
+        kf.executeKeeperAction(idB, 2);
         vm.stopPrank();
+        Position memory p1 = pf.getPosition(idB);
+        assertEq(p1.totalRebalances, 1);
+        assertEq(p1.owner, bob);
+        assertEq(pf.positionOfNft(UP_NFPM, p1.ranges[0].tokenId), idB);
+        assertTrue(rewAdp.isStaked(p1.ranges[0].tokenId), "restaked");
+    }
+
+    function test_repointRewardAdapter_keepsExits() public {
+        uint256 id = _deposit(alice, 0, true, address(0));
+        uint256 tid = pf.getPosition(id).ranges[0].tokenId;
+        assertTrue(rewAdp.isStaked(tid));
+        // the pool's reward adapter is repointed while alice's range sits in the old gauge:
+        // V1's standing trap ("repointing bricks exits"); V2 remembers the adapter that holds
+        // each range and exits through it (gate review)
+        AerodromeRewardAdapter fresh = new AerodromeRewardAdapter(UP_VOTER, UP_NFPM, UP_CL_FACTORY, UP_TOKEN, d, address(sm), treasury);
+        admin.updatePoolRewardAdapter(POOL_ID, address(fresh));
+        assertFalse(fresh.isStaked(tid));
+        uint256 t0 = block.timestamp;
+        vm.warp(t0 + 61);
+        vm.prank(alice);
+        rf.claimStakingRewards(id);                       // still finds the gauge through the old adapter
+        uint256 w0 = IERC20Like(WETH).balanceOf(alice);
+        vm.prank(alice);
+        pf.withdraw(id, false);
+        assertTrue(IERC20Like(WETH).balanceOf(alice) > w0, "principal back");
+        assertEq(pf.userPositionCount(alice), 0);
+        // and with the adapter cleared altogether
+        uint256 id2 = _deposit(bob, 0, true, address(0));
+        admin.updatePoolRewardAdapter(POOL_ID, address(0));
+        vm.warp(t0 + 200);   // from the saved base (a fork read can hand back a pre-warp timestamp)
+        vm.prank(bob);
+        pf.withdraw(id2, false);
+        assertEq(pf.userPositionCount(bob), 0);
+    }
+
+    function test_replaceCut_keepsPositions() public {
+        // rollback proof: a facet replaced under a live position leaves it intact and exitable
+        uint256 id = _deposit(alice, 0, true, address(0));
+        bytes4[] memory sels = new bytes4[](2);
+        sels[0] = V2Deploy.sel("withdraw(uint256,bool)"); sels[1] = V2Deploy.sel("getPosition(uint256)");
+        IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
+        cut[0] = IDiamondCut.FacetCut(address(new PositionFacet()), IDiamondCut.FacetCutAction.Replace, sels);
+        IDiamondCut(d).diamondCut(cut, address(0), "");
+        assertEq(pf.getPosition(id).owner, alice);
+        vm.warp(block.timestamp + 61);
+        vm.prank(alice);
+        pf.withdraw(id, false);
+        assertEq(pf.userPositionCount(alice), 0);
     }
 
     function test_manualSnuggle_inRange_reverts() public {
         uint256 id = _deposit(alice, 0, true, address(0));
         vm.prank(alice);
-        vm.expectRevert(KeeperFacet.PositionInRange.selector);
+        vm.expectRevert(Base.PositionInRange.selector);
         kf.manualSnuggle(id);
         vm.prank(bob);
         vm.expectRevert(Base.NotPositionOwner.selector);
