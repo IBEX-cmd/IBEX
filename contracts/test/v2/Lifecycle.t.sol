@@ -4,6 +4,7 @@ pragma solidity ^0.8.20;
 import "forge-std/Test.sol";
 import { AdminFacet } from "../../src/v2/facets/AdminFacet.sol";
 import { PositionFacet } from "../../src/v2/facets/PositionFacet.sol";
+import { PositionBase } from "../../src/v2/PositionBase.sol";
 import { Base } from "../../src/v2/Base.sol";
 import { Position, Strategy } from "../../src/v2/AppStorage.sol";
 import { StakingManager } from "../../src/StakingManager.sol";
@@ -133,7 +134,7 @@ contract V2LifecycleTest is Test {
         vm.expectRevert(Base.NotPositionOwner.selector);
         pf.withdraw(id, false);
         vm.prank(alice);
-        vm.expectRevert(PositionFacet.MinimumHoldTimeNotMet.selector);
+        vm.expectRevert(PositionBase.MinimumHoldTimeNotMet.selector);
         pf.withdraw(id, false);
         // deposits stop under pause and on a removed pool; the deadline bites
         admin.pause();
@@ -151,10 +152,10 @@ contract V2LifecycleTest is Test {
         pf.deposit(POOL_ID, 0.05 ether, 150e6, 200, 900, true, true, block.timestamp + 600, address(0));
         admin.addPoolDirect(POOL_ID, POOL, WETH, USDG, uint24(10), int24(10), address(posAdp), address(rewAdp), UP_NFPM);
         vm.prank(bob);
-        vm.expectRevert(PositionFacet.DeadlineExpired.selector);
+        vm.expectRevert(PositionBase.DeadlineExpired.selector);
         pf.deposit(POOL_ID, 0.05 ether, 150e6, 200, 900, true, true, block.timestamp - 1, address(0));
         vm.prank(bob);
-        vm.expectRevert(PositionFacet.CannotReferSelf.selector);
+        vm.expectRevert(PositionBase.CannotReferSelf.selector);
         pf.deposit(POOL_ID, 0.05 ether, 150e6, 200, 900, true, true, block.timestamp + 600, bob);
     }
 

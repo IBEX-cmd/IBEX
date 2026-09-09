@@ -46,7 +46,7 @@ library DeployV2Lib {
 
     struct World {
         address diamond; address cutFacet; address loupe; address ownership; address admin; address init;
-        address position; address rewards; address keeperFacet; address funds;
+        address position; address rewards; address keeperFacet; address funds; address strategy;
         address stakingManager; address posAdapter; address rewAdapter; address uniAdapter; address feeHelper;
         address gasBank; address satellite;
         uint256 ported; uint256 skipped; uint256 rewardDropped;
@@ -70,6 +70,7 @@ library DeployV2Lib {
         w.ownership = o.ownership; w.admin = o.admin; w.init = o.init;
         w.position = V2Deploy.addPositionFacet(o.diamond);
         (w.rewards, w.keeperFacet, w.funds) = V2Deploy.addLifecycleFacets(o.diamond);
+        w.strategy = V2Deploy.addStrategyFacet(o.diamond);
 
         // 2. V2's own graph — every contract binds to ONE vault, so none of V1's can be shared
         StakingManager sm = new StakingManager(w.diamond);

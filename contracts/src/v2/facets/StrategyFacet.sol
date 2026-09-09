@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import "../PositionBase.sol";
+import "../libraries/LibShapes.sol";
+import "../../libraries/SnuggleLogic.sol";
+import "../../StakingManager.sol";
+
+/// @notice Shaped positions for IBEX V2: curve, bid-ask and limit orders, built from
+///         several ranges on the pool's own position manager (leg D, expert mode).
+///         Every range is a real NFT, staked in the gauge on its own through the same
+///         StakingManager path a spot deposit uses, registered in the same storage,
+///         and withdrawn by PositionFacet.withdraw, which already walks every range.
+///
+///         Placement:
+///         - curve: nested ranges centred on the 5-minute TWAP (both tokens), with the
+///           deposit path's TWAP/spot divergence bound as the MEV limit;
+///         - bid-ask and limit: single-sided ranges that must sit entirely on one side
+///           of the price. They are placed against the CONSERVATIVE of TWAP and spot —
+///           a sell/ask above the higher of the two, a buy/bid below the lower — so a
+///           flank can never straddle the live price and mint two-sided by accident.
+///         Rebalancing a shape and closing a filled limit order are the keeper facet's
+///         group actions (next slice); until then shapes are held, and withdraw works.
+contract StrategyFacet is PositionBase {
+    using SafeERC20 for IERC20;
+
+    int24 internal constant MAX_TWAP_SPOT_DIVERGENCE_TICKS = 1000;   // = SnuggleRebalanceLib's
+
+    error TWAPSpotDivergence();
+    error NotAShape();
+    error WrongSideAmounts();
+    error BadExpiry();
+    error CloseOnFillOnlyForLimit();
+    error ShapeTooWide();
+
+    struct ShapeParams {
+        bytes32 poolId;
+        Strategy strategy;        // Curve, BidAsk or Limit
+        uint256 amount0Desired;
+        uint256 amount1Desired;
+        int24 widthSpacings;      // core width (curve) / flank width (bid-ask) / order width (limit), in tick spacings
+        uint8 shells;             // curve only: 1..4 nested ranges
+        LibShapes.Side side;      // limit only: Buy (below, token1 in) or Sell (above, token0 in)
+        uint256 rebalanceDelay;
+        bool autoSnuggle;         // curve / bid-ask: keeper may re-centre (group action); limit: ignored, never
+        bool autoCompound;
+        bool closeOnFill;         // limit only: keeper withdraws the converted token to the owner once crossed
+        uint64 expiry;            // limit only: 0 = none; keeper withdraws to the owner after it
+        uint256 deadline;
+        address ref;
+    }
+
+    event ShapeCreated(uint256 indexed positionId, address indexed owner, bytes32 indexed poolId, Strategy strategy,
+        int24 widthSpacings, uint8 shells, LibShapes.Side side, bool closeOnFill, uint64 expiry, uint256[] tokenIds);
+
+    function depositShape(ShapeParams calldata p) external nonReentrant whenNotPaused returns (uint256 positionId) {
+        if (block.timestamp > p.deadline) revert DeadlineExpired();
+        if (s.stakingManager == address(0)) revert StakingManagerNotSet();
+        PoolConfig memory pc = s.approvedPools[p.poolId];
+        if (!pc.active) revert PoolNotApproved();
+        if (p.strategy == Strategy.Spot) revert NotAShape();
+        _checkAmounts(p);
+        if (p.strategy != Strategy.Limit && (p.closeOnFill || p.expiry != 0)) revert CloseOnFillOnlyForLimit();
+        if (p.expiry != 0 && p.expiry <= block.timestamp) revert BadExpiry();
+
+        // the core width goes through the same validation as a spot band; a curve's widest
+        // shell (core × 2^(shells−1)) must also fit under the vault's width cap
+        uint24 coreBps = _widthBps(p.widthSpacings, pc.tickSpacing);
+        SnuggleLogic.validateParameters(coreBps, p.rebalanceDelay, SnuggleLogic.ValidationBounds(s.minRangeWidthBps, s.maxRangeWidthBps));
+        if (p.strategy == Strategy.Curve && p.shells > 1) {
+            if (uint256(coreBps) << (p.shells - 1) > s.maxRangeWidthBps) revert ShapeTooWide();
+        }
+        _setReferrer(msg.sender, p.ref);
+
+        LibShapes.Range[] memory ranges = _ranges(p, pc);
+        uint256 actual0 = _transferIn(pc.token0, p.amount0Desired);
+        uint256 actual1 = _transferIn(pc.token1, p.amount1Desired);
+
+        positionId = _create(p.poolId, p.strategy, coreBps, p.rebalanceDelay,
+            p.strategy == Strategy.Limit ? false : p.autoSnuggle, p.autoCompound);
+        Position storage pos = s.positions[positionId];
+        pos.closeOnFill = p.closeOnFill;
+        pos.expiry = p.expiry;
+
+        (uint256 used0, uint256 used1, uint256[] memory tokenIds) = _mintAll(positionId, p, pc, ranges, actual0, actual1);
+
+        // what the shape could not hold goes straight back (the deposit path's refund)
+        if (actual0 > used0) IERC20(pc.token0).safeTransfer(msg.sender, actual0 - used0);
+        if (actual1 > used1) IERC20(pc.token1).safeTransfer(msg.sender, actual1 - used1);
+
+        emit ShapeCreated(positionId, msg.sender, p.poolId, p.strategy, p.widthSpacings, p.shells, p.side,
+            p.closeOnFill, p.expiry, tokenIds);
+    }
+
+    // ---------- internals ----------
+
+    function _checkAmounts(ShapeParams calldata p) internal pure {
+        if (p.strategy == Strategy.Limit) {
+            // a sell is token0 in, a buy token1 in; the other side must be zero, or it
+            // would be pulled in and handed straight back
+            bool ok = p.side == LibShapes.Side.Sell
+                ? (p.amount0Desired > 0 && p.amount1Desired == 0)
+                : (p.amount1Desired > 0 && p.amount0Desired == 0);
+            if (!ok) revert WrongSideAmounts();
+        } else {
+            // curve and bid-ask hold both sides: each flank / shell needs its token
+            if (p.amount0Desired == 0 || p.amount1Desired == 0) revert WrongSideAmounts();
+        }
+    }
+
+    function _widthBps(int24 widthSpacings, int24 spacing) internal pure returns (uint24) {
+        if (widthSpacings < 1) revert LibShapes.BadWidth();
+        uint256 w = uint256(int256(widthSpacings)) * uint256(int256(spacing));
+        if (w > type(uint24).max) revert ShapeTooWide();
+        return uint24(w);
+    }
+
+    /// The ranges of the shape at today's price, on the placement rules above.
+    function _ranges(ShapeParams calldata p, PoolConfig memory pc) internal view returns (LibShapes.Range[] memory r) {
+        int24 twap = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
+        int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
+        {
+            int24 div = twap > spot ? twap - spot : spot - twap;
+            int24 maxDiv = pc.tickSpacing * 10;
+            if (maxDiv > MAX_TWAP_SPOT_DIVERGENCE_TICKS) maxDiv = MAX_TWAP_SPOT_DIVERGENCE_TICKS;
+            if (div > maxDiv) revert TWAPSpotDivergence();
+        }
+        int24 up = twap > spot ? twap : spot;
+        int24 dn = twap < spot ? twap : spot;
+        if (p.strategy == Strategy.Curve) {
+            r = LibShapes.curve(twap, pc.tickSpacing, p.widthSpacings, p.shells);
+        } else if (p.strategy == Strategy.BidAsk) {
+            // each flank against the conservative tick for its side, equal weight
+            r = new LibShapes.Range[](2);
+            r[0] = LibShapes.limit(dn, pc.tickSpacing, p.widthSpacings, LibShapes.Side.Buy)[0];
+            r[1] = LibShapes.limit(up, pc.tickSpacing, p.widthSpacings, LibShapes.Side.Sell)[0];
+            r[0].weightBps = LibShapes.BPS / 2;
+            r[1].weightBps = LibShapes.BPS - LibShapes.BPS / 2;
+        } else {
+            r = LibShapes.limit(p.side == LibShapes.Side.Sell ? up : dn, pc.tickSpacing, p.widthSpacings, p.side);
+        }
+    }
+
+    /// Mint every range with its share of the deposit, register it, stake it.
+    function _mintAll(uint256 positionId, ShapeParams calldata p, PoolConfig memory pc, LibShapes.Range[] memory ranges,
+        uint256 actual0, uint256 actual1) internal returns (uint256 used0, uint256 used1, uint256[] memory tokenIds)
+    {
+        uint256 n = ranges.length;
+        tokenIds = new uint256[](n);
+        address mgr = pc.positionAdapter.positionManager();
+        uint256 rem0 = actual0; uint256 rem1 = actual1;
+        for (uint256 i = 0; i < n; i++) {
+            LibShapes.Range memory r = ranges[i];
+            uint256 a0; uint256 a1;
+            if (p.strategy == Strategy.Curve) {
+                // the last shell takes what rounding left over, so nothing is stranded by the split
+                a0 = i + 1 == n ? rem0 : actual0 * r.weightBps / LibShapes.BPS;
+                a1 = i + 1 == n ? rem1 : actual1 * r.weightBps / LibShapes.BPS;
+            } else if (p.strategy == Strategy.BidAsk) {
+                if (i == 0) a1 = actual1; else a0 = actual0;   // bid holds token1, ask holds token0
+            } else {
+                if (p.side == LibShapes.Side.Sell) a0 = actual0; else a1 = actual1;
+            }
+            // amountMin 0 as on every deposit (INT-07): the ratio is only approximate for a
+            // two-sided shell and irrelevant for a single-sided flank; the TWAP/spot bound
+            // in _ranges is the MEV limit
+            (uint256 tid, uint128 liq, uint256 u0, uint256 u1) = pc.positionAdapter.mint(
+                pc.token0, pc.token1, pc.fee, r.lower, r.upper, a0, a1, 0, 0, address(this), p.deadline);
+            if (liq == 0) revert ZeroLiquidityMinted();
+            rem0 -= u0; rem1 -= u1; used0 += u0; used1 += u1;
+            _addRange(positionId, mgr, tid, r.lower, r.upper, r.weightBps);
+            tokenIds[i] = tid;
+            // a failed stake never fails the deposit (the manager's try/catch, as in V1)
+            StakingManager(s.stakingManager).tryStake(tid, pc.rewardAdapter, pc.positionAdapter, pc.pool);
+            if (i == 0) emit PositionCreated(positionId, msg.sender, p.poolId, p.strategy, tid, r.lower, r.upper, liq,
+                p.strategy == Strategy.Limit ? false : p.autoSnuggle);
+        }
+    }
+}

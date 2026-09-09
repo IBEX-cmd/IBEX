@@ -10,6 +10,7 @@ import { PositionFacet } from "../../src/v2/facets/PositionFacet.sol";
 import { RewardsFacet } from "../../src/v2/facets/RewardsFacet.sol";
 import { KeeperFacet } from "../../src/v2/facets/KeeperFacet.sol";
 import { FundsFacet } from "../../src/v2/facets/FundsFacet.sol";
+import { StrategyFacet } from "../../src/v2/facets/StrategyFacet.sol";
 import { IbexV2Init } from "../../src/v2/IbexV2Init.sol";
 import { IDiamondCut } from "../../src/v2/diamond/interfaces/IDiamondCut.sol";
 
@@ -89,6 +90,20 @@ library V2Deploy {
         cut[0] = IDiamondCut.FacetCut(rewards, IDiamondCut.FacetCutAction.Add, selectors(rewardsSigs()));
         cut[1] = IDiamondCut.FacetCut(keeper, IDiamondCut.FacetCutAction.Add, selectors(keeperSigs()));
         cut[2] = IDiamondCut.FacetCut(funds, IDiamondCut.FacetCutAction.Add, selectors(fundsSigs()));
+        IDiamondCut(address(d)).diamondCut(cut, address(0), "");
+    }
+
+    function strategySigs() internal pure returns (string[] memory a) {
+        a = new string[](1);
+        // ShapeParams: (poolId, strategy, amount0, amount1, widthSpacings, shells, side, delay, autoSnuggle, autoCompound, closeOnFill, expiry, deadline, ref)
+        a[0] = "depositShape((bytes32,uint8,uint256,uint256,int24,uint8,uint8,uint256,bool,bool,bool,uint64,uint256,address))";
+    }
+
+    /// Adds the strategy facet (shapes: curve, bid-ask, limit) to an initialised diamond.
+    function addStrategyFacet(Diamond d) internal returns (address facet) {
+        facet = address(new StrategyFacet());
+        IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
+        cut[0] = IDiamondCut.FacetCut(facet, IDiamondCut.FacetCutAction.Add, selectors(strategySigs()));
         IDiamondCut(address(d)).diamondCut(cut, address(0), "");
     }
 
