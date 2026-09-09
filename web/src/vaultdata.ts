@@ -142,6 +142,7 @@ const AUSD = '0x4f11d7603D1B0D0f021Db552D8A6d88d7fa38ecf' as const  // Arrow USD
 const STRIKE = '0x5aeD379A72BD2533371d153135c47d5EB61BaBc8' as const  // Strike (OAKToken, fixed supply; scout candidate, user-added 2026-09-03)
 const DJT = '0x1D11f0496982706C5e14A514D4E79F2e6BdE4516' as const    // Trump Media wrapper (scout candidate, listed 2026-09-04)
 const RBLX = '0xF0C4BF4C582cb3836e98394b1d4e7B7281101bE8' as const   // Roblox wrapper (scout candidate, listed 2026-09-04)
+const CHUMP = '0x0E0d2C89a5a019FE1cF762e5e33187631DACC21B' as const  // Chump Coin (vetted + listed 2026-09-09, claude-mem #14685)
 const MICRODUCK = '0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-07)
 
 /** Pools the vault has approved. poolId = keccak256 of the label used at
@@ -314,6 +315,16 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'DJT / USDG · 1%', venue: 'uni',
     pool: '0x31a89afd92F9397465649AD03226c52292fc1ae5',
     token0: { symbol: 'DJT', decimals: 18, addr: DJT }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 200, gauged: false,
+  },
+  // 2026-09-09: 40-day-old meme with 10.9k holders and no whale, $1.16M book, token
+  // source verified with every owner power gone (the max-wallet cap is off for
+  // good), LP probe clean. Fee lane on the 1% tier — volatile, IL is the risk.
+  {
+    poolId: pid('uni:WETH/CHUMP:f10000'),
+    label: 'WETH / CHUMP · 1%', venue: 'uni',
+    pool: '0x714442e9A611f8561A7dF108D6d925132937cFb8',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'CHUMP', decimals: 18, addr: CHUMP },
     tickSpacing: 200, gauged: false,
   },
   {
