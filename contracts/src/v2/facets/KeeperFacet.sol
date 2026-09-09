@@ -1,19 +1,31 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import "../Base.sol";
+import "../PositionBase.sol";
+import "./ShapeKeeperFacet.sol";
 import "../../libraries/SnuggleRebalanceLib.sol";
-import "../../libraries/TickMath.sol";
 import "../../StakingManager.sol";
 
-/// @notice The keeper's plane and the owner's manual rebalance, on the V2 model.
-///         Actions are V1's: 1 = start tracking out-of-range, 2 = rebalance after the
-///         delay, 3 = reset tracking once back in range. The rebalance itself is the
-///         same library call as V1; the difference is bookkeeping — the position id
-///         is stable, so the range's NFT is swapped in place and nothing is re-keyed.
-///         Spot positions only in this facet; shape groups rebalance through the
-///         strategy facet.
-contract KeeperFacet is Base {
+/// @notice The keeper's plane and the owner's manual rebalance, on the V2 model — for
+///         every shape. One entry point (`executeKeeperAction`), because the gas bank
+///         meters exactly that call; the position's strategy decides what it does:
+///         - spot: V1's actions 1 / 2 / 3 on the one range, the same library snuggle;
+///         - curve and bid-ask: the same 1 / 2 / 3 on the GROUP's band (the core for a
+///           curve, the two flanks' union for a bid-ask); a rebalance re-mints the whole
+///           group at today's price on whatever the group holds — centred when both
+///           tokens are worth holding and spot sits in the new core, otherwise snuggled
+///           against the price on the held token's side, shell by shell; capital the
+///           shape cannot take rides in a tail range against the price (nothing but
+///           dust ever leaves the vault on a keeper action); a group whose re-mint
+///           would reproduce the ranges it holds is refused (RangeUnchanged), so a
+///           snuggled group is not re-minted in place every cycle;
+///         - limit: action 4 only — close on fill (the range fully crossed by TWAP and
+///           spot, and the owner asked for it) or after expiry, paying the OWNER.
+///         The position id is stable throughout; ranges swap their NFTs in place.
+///         The group re-mint and the limit close live in ShapeKeeperFacet (code size:
+///         together they pass the 24 KB facet limit) and are reached by a self-call,
+///         gated on the diamond being the caller, inside this facet's reentrancy guard.
+contract KeeperFacet is PositionBase {
     uint64 internal constant MIN_OOR_TRACKING_INTERVAL = 5 minutes;
 
     error PositionInRange();
@@ -24,8 +36,7 @@ contract KeeperFacet is Base {
     error TooSoonToResetTracking();
     error InvalidActionType();
     error PoolInactive();
-    error NotSpot();
-    error MinimumHoldTimeNotMet();   // same selector as PositionFacet's
+    error NotRebalanceable();   // a limit order is never re-centred; it fills or expires
 
     event OutOfRangeStatusUpdated(uint256 indexed positionId, bool outOfRange, uint256 since);
     event SnuggleRebalanced(uint256 indexed positionId, address indexed owner, uint256 oldTokenId, uint256 newTokenId,
@@ -34,26 +45,39 @@ contract KeeperFacet is Base {
     function executeKeeperAction(uint256 positionId, uint8 actionType) external nonReentrant whenNotPaused onlyKeeper {
         Position storage pos = s.positions[positionId];
         if (pos.owner == address(0)) revert PositionDoesNotExist();
-        if (!pos.autoSnuggle) revert NotAuthorized();
         PoolConfig memory pc = s.approvedPools[pos.poolId];
         // removePool is the per-pool kill switch: no keeping on a removed pool (V1 lib gate, kept)
         if (!pc.active) revert PoolInactive();
-        if (pos.strategy != Strategy.Spot) revert NotSpot();
-        RangeSlot storage r = pos.ranges[0];
+        if (actionType == 4) { IShapeKeeper(address(this)).closeLimit(positionId); return; }
+        if (!pos.autoSnuggle) revert NotAuthorized();
+        if (pos.strategy == Strategy.Limit) revert NotRebalanceable();
+        (int24 lo, int24 hi) = _band(pos);
         int24 tick = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
-        bool oor = tick < r.lower || tick >= r.upper;
+        bool oor = tick < lo || tick >= hi;
         if (actionType == 1) {
             if (!oor) revert PositionInRange();
             if (pos.outOfRangeSince != 0) revert AlreadyTracking();
+            // a snuggled group sits out of its band by construction; tracking it only
+            // makes sense when the re-mint would move something (free to ask: a view)
+            if (pos.strategy != Strategy.Spot && IShapeKeeper(address(this)).groupUnchanged(positionId)) revert RangeUnchanged();
             pos.outOfRangeSince = uint64(block.timestamp);
             emit OutOfRangeStatusUpdated(positionId, true, block.timestamp);
         } else if (actionType == 2) {
             if (!oor) revert PositionInRange();
             if (pos.outOfRangeSince == 0) revert OutOfRangeNotTracked();
             if (block.timestamp < pos.outOfRangeSince + pos.rebalanceDelay) revert DelayNotMet();
-            _rebalance(positionId, pos, pc, false, false);
+            if (pos.strategy == Strategy.Spot) _rebalance(positionId, pos, pc, false, false);
+            else {
+                // the spot library skips while SPOT is back inside the band (the TWAP lags
+                // a move); the group path refuses the same way, or a re-mint would yank
+                // the shells off a price that had just reached them (third review)
+                _spotOutside(pc, lo, hi);
+                IShapeKeeper(address(this)).rebalanceGroup(positionId, false);
+            }
         } else if (actionType == 3) {
-            if (oor) revert StillOutOfRange();
+            // a tracked group whose re-mint would change nothing (the price bounced back
+            // before the delay) may drop its tracking, or the next move skips the delay
+            if (oor && (pos.strategy == Strategy.Spot || !IShapeKeeper(address(this)).groupUnchanged(positionId))) revert StillOutOfRange();
             if (pos.outOfRangeSince > 0 && block.timestamp < pos.outOfRangeSince + MIN_OOR_TRACKING_INTERVAL) revert TooSoonToResetTracking();
             pos.outOfRangeSince = 0;
             emit OutOfRangeStatusUpdated(positionId, false, 0);
@@ -63,34 +87,42 @@ contract KeeperFacet is Base {
     }
 
     /// @notice The owner's own rebalance. Pool must be active (the kill switch covers
-    ///         the owner too) and the position out of range by the TWAP.
+    ///         the owner too) and the band out of range by the TWAP.
     function manualSnuggle(uint256 positionId) external nonReentrant whenNotPaused {
         Position storage pos = s.positions[positionId];
         if (pos.owner != msg.sender) revert NotPositionOwner();
         PoolConfig memory pc = s.approvedPools[pos.poolId];
         if (!pc.active) revert PoolInactive();
-        if (pos.strategy != Strategy.Spot) revert NotSpot();
-        RangeSlot storage r = pos.ranges[0];
+        if (pos.strategy == Strategy.Limit) revert NotRebalanceable();
+        (int24 lo, int24 hi) = _band(pos);
         int24 tick = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
-        if (!(tick < r.lower || tick >= r.upper)) revert PositionInRange();
-        _rebalance(positionId, pos, pc, true, false);
+        if (!(tick < lo || tick >= hi)) revert PositionInRange();
+        if (pos.strategy == Strategy.Spot) _rebalance(positionId, pos, pc, true, false);
+        else { _spotOutside(pc, lo, hi); IShapeKeeper(address(this)).rebalanceGroup(positionId, true); }
+    }
+
+    function _spotOutside(PoolConfig memory pc, int24 lo, int24 hi) internal view {
+        int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
+        if (!(spot < lo || spot >= hi)) revert PositionInRange();
     }
 
     /// @notice "Apply my settings now": the owner re-mints the position at its configured
-    ///         width around the current price, whatever the range state. In range it is a
-    ///         centred two-sided re-mint (the unused side comes back to the owner); out of
-    ///         range it is the manual snuggle. Same fees, same gauge round trip, same TWAP
-    ///         bound; the owner pays the gas and it counts as a rebalance (decided 2026-09-08:
-    ///         a width edit alone never moves liquidity).
+    ///         width around the current price, whatever the range state. Spot in range is
+    ///         a centred two-sided re-mint (the unused side comes back to the owner); spot
+    ///         out of range is the manual snuggle; a shape is re-minted as a group. Same
+    ///         fees, same gauge round trip, same TWAP bound; the owner pays the gas and it
+    ///         counts as a rebalance (decided 2026-09-08: a width edit alone never moves
+    ///         liquidity).
     function remint(uint256 positionId) external nonReentrant whenNotPaused {
         Position storage pos = s.positions[positionId];
         if (pos.owner != msg.sender) revert NotPositionOwner();
         PoolConfig memory pc = s.approvedPools[pos.poolId];
         if (!pc.active) revert PoolInactive();
-        if (pos.strategy != Strategy.Spot) revert NotSpot();
+        if (pos.strategy == Strategy.Limit) revert NotRebalanceable();
         // the deposit's same-block hold applies here too: deposit → width 1 → remint in
         // one block would hand most of the principal straight back (review 2026-09-09)
         if (block.timestamp < pos.depositTimestamp + MIN_POSITION_HOLD_TIME) revert MinimumHoldTimeNotMet();
+        if (pos.strategy != Strategy.Spot) { IShapeKeeper(address(this)).rebalanceGroup(positionId, true); return; }
         RangeSlot storage r = pos.ranges[0];
         int24 tick = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
         int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
@@ -100,6 +132,20 @@ contract KeeperFacet is Base {
         bool centred = !(tick < r.lower || tick >= r.upper) || !(spot < r.lower || spot >= r.upper);
         _rebalance(positionId, pos, pc, true, centred);
     }
+
+    /// The band the keeper watches: the one range (spot), the core (curve), or the
+    /// flanks' union (bid-ask: [bid.lower, ask.upper), or the one flank left). Tail
+    /// ranges (weight 0) are surplus parked against the price, never the band.
+    function _band(Position storage pos) internal view returns (int24 lo, int24 hi) {
+        lo = pos.ranges[0].lower; hi = pos.ranges[0].upper;
+        if (pos.strategy == Strategy.BidAsk) {
+            for (uint256 i = pos.ranges.length; i > 0; i--) {
+                if (pos.ranges[i - 1].weightBps != 0) { hi = pos.ranges[i - 1].upper; break; }
+            }
+        }
+    }
+
+    // ---------- spot: V1's snuggle on one range ----------
 
     /// @param centred in-range re-mint on the deposit geometry (remint) rather than the snuggle
     function _rebalance(uint256 positionId, Position storage pos, PoolConfig memory pc, bool isManual, bool centred) internal {

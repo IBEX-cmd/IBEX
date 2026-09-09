@@ -60,6 +60,13 @@ abstract contract Base {
         _;
     }
 
+    /// A facet-to-facet call through the diamond's own address (the caller is the
+    /// diamond); the outer facet's guards and reentrancy lock already apply.
+    modifier onlySelf() {
+        if (msg.sender != address(this)) revert NotAuthorized();
+        _;
+    }
+
     modifier onlyKeeper() {
         if (!s.authorizedKeepers[msg.sender]) revert NotAuthorized();
         _;

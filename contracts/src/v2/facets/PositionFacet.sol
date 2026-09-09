@@ -22,7 +22,6 @@ contract PositionFacet is PositionBase {
 
     error TokenNotInPool();
 
-    event PositionWithdrawn(uint256 indexed positionId, address indexed owner, uint256 amount0, uint256 amount1, uint256[] tokenIds);
 
     // ---------- deposits ----------
 

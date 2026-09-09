@@ -7,6 +7,7 @@ import { PositionFacet } from "../../src/v2/facets/PositionFacet.sol";
 import { PositionBase } from "../../src/v2/PositionBase.sol";
 import { KeeperFacet } from "../../src/v2/facets/KeeperFacet.sol";
 import { StrategyFacet } from "../../src/v2/facets/StrategyFacet.sol";
+import { ShapeKeeperFacet } from "../../src/v2/facets/ShapeKeeperFacet.sol";
 import { LibShapes } from "../../src/v2/libraries/LibShapes.sol";
 import { Base } from "../../src/v2/Base.sol";
 import { Position, Strategy } from "../../src/v2/AppStorage.sol";
@@ -293,26 +294,47 @@ contract StrategyTest is Test {
         admin.unpause();
     }
 
-    // ---- the spot paths refuse a shape ----
+    // ---- the keeper paths on shapes: a limit order is never rebalanced, a bid-ask in range is held ----
 
-    function test_spotPaths_refuseShapes() public {
+    function test_keeperPaths_limitNeverRebalanced_bidAskInRangeHeld() public {
+        StrategyFacet.ShapeParams memory sell = _params(Strategy.Limit, 0.3 ether, 0, 5, 0, LibShapes.Side.Sell);
+        vm.prank(alice);
+        uint256 lid = sf.depositShape(sell);
+        uint256 t0 = block.timestamp;
+        vm.warp(t0 + 61);
+        vm.prank(keeper);
+        vm.expectRevert(Base.NotAuthorized.selector);          // autoSnuggle is forced off on a limit order
+        kf.executeKeeperAction(lid, 1);
+        vm.prank(alice);
+        vm.expectRevert(KeeperFacet.NotRebalanceable.selector);
+        kf.manualSnuggle(lid);
+        vm.prank(alice);
+        vm.expectRevert(KeeperFacet.NotRebalanceable.selector);
+        kf.remint(lid);
+        vm.prank(keeper);
+        vm.expectRevert(ShapeKeeperFacet.NotFilled.selector);        // not crossed, no expiry: nothing to close
+        kf.executeKeeperAction(lid, 4);
+
         vm.prank(alice);
         uint256 id = sf.depositShape(_params(Strategy.BidAsk, 0.3 ether, 900e6, 30, 0, LibShapes.Side.Buy));
-        vm.warp(block.timestamp + 61);
         vm.prank(keeper);
-        vm.expectRevert(KeeperFacet.NotSpot.selector);
+        vm.expectRevert(KeeperFacet.PositionInRange.selector);   // the price sits between the flanks
         kf.executeKeeperAction(id, 1);
         vm.prank(alice);
-        vm.expectRevert(KeeperFacet.NotSpot.selector);
+        vm.expectRevert(KeeperFacet.PositionInRange.selector);
         kf.manualSnuggle(id);
-        vm.prank(alice);
-        vm.expectRevert(KeeperFacet.NotSpot.selector);
-        kf.remint(id);
+        vm.prank(keeper);
+        vm.expectRevert(ShapeKeeperFacet.NotALimit.selector);
+        kf.executeKeeperAction(id, 4);
         // a stranger cannot withdraw it; the owner can
         vm.prank(bob);
         vm.expectRevert(Base.NotPositionOwner.selector);
         pf.withdraw(id, false);
+        // warp from the saved base: after an expectRevert'ed fork call the next
+        // block.timestamp read can come back pre-warp (the same +61 twice = a no-op)
+        vm.warp(t0 + 122);
         vm.prank(alice);
         pf.withdraw(id, false);
     }
+
 }

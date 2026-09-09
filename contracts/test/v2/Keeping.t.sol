@@ -6,6 +6,7 @@ import { AdminFacet } from "../../src/v2/facets/AdminFacet.sol";
 import { PositionFacet } from "../../src/v2/facets/PositionFacet.sol";
 import { RewardsFacet } from "../../src/v2/facets/RewardsFacet.sol";
 import { KeeperFacet } from "../../src/v2/facets/KeeperFacet.sol";
+import { PositionBase } from "../../src/v2/PositionBase.sol";
 import { FundsFacet } from "../../src/v2/facets/FundsFacet.sol";
 import { Base } from "../../src/v2/Base.sol";
 import { Position } from "../../src/v2/AppStorage.sol";
@@ -394,7 +395,7 @@ contract V2KeepingTest is Test {
         vm.expectRevert(Base.NotPositionOwner.selector);
         kf.remint(id);
         vm.prank(alice);
-        vm.expectRevert(KeeperFacet.MinimumHoldTimeNotMet.selector);   // the deposit's one-minute hold
+        vm.expectRevert(PositionBase.MinimumHoldTimeNotMet.selector);   // the deposit's one-minute hold
         kf.remint(id);
         vm.warp(block.timestamp + 61);
         admin.pause();

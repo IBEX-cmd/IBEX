@@ -27,6 +27,7 @@ contract FundsFacet is Base {
     error TWAPDivergence();
     error RestakeFailed();
     error NotSpot();
+    error InvalidShapeWidth();   // a shape's width edit: whole spacings, at least one, curve under the cap
 
     event LiquidityIncreased(uint256 indexed positionId, address indexed owner, uint128 liquidity, uint256 used0, uint256 used1);
     event ParametersUpdated(uint256 indexed positionId, uint256 rebalanceDelay, uint24 rangeWidthBps, bool autoSnuggle, bool autoCompound);
@@ -91,6 +92,18 @@ contract FundsFacet is Base {
         if (pos.owner != msg.sender) revert NotPositionOwner();
         SnuggleLogic.validateParameters(newRangeWidthBps, newRebalanceDelay,
             SnuggleLogic.ValidationBounds(s.minRangeWidthBps, s.maxRangeWidthBps));
+        if (pos.strategy != Strategy.Spot) {
+            // a shape's width is whole spacings (the re-mint divides by the spacing: a
+            // width under one spacing would floor to 0 and revert every keeper action),
+            // and a curve's widest shell must stay under the vault's cap — the deposit rules
+            int24 spacing = s.approvedPools[pos.poolId].tickSpacing;
+            if (newRangeWidthBps < uint24(spacing) || newRangeWidthBps % uint24(spacing) != 0) revert InvalidShapeWidth();
+            if (pos.strategy == Strategy.Curve) {
+                uint256 shells;
+                for (uint256 i = 0; i < pos.ranges.length; i++) if (pos.ranges[i].weightBps != 0) shells++;
+                if (uint256(newRangeWidthBps) << (shells - 1) > s.maxRangeWidthBps) revert InvalidShapeWidth();
+            }
+        }
         pos.rebalanceDelay = uint64(newRebalanceDelay);
         pos.rangeWidthBps = newRangeWidthBps;
         pos.autoSnuggle = newAutoSnuggle;

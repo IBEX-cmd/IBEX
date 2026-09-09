@@ -87,6 +87,7 @@ contract StrategyFacet is PositionBase {
         Position storage pos = s.positions[positionId];
         pos.closeOnFill = p.closeOnFill;
         pos.expiry = p.expiry;
+        pos.sellSide = p.strategy == Strategy.Limit && p.side == LibShapes.Side.Sell;
 
         (uint256 used0, uint256 used1, uint256[] memory tokenIds) = _mintAll(positionId, p, pc, ranges, actual0, actual1);
 

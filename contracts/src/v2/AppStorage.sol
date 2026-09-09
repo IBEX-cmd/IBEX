@@ -45,6 +45,7 @@ struct Position {
     uint128 cumulativeFees0;
     uint128 cumulativeFees1;
     uint128 cumulativeRewards;
+    bool sellSide;          // limit orders: true = a sell (above the price, token0 in), false = a buy
     RangeSlot[] ranges;
 }
 

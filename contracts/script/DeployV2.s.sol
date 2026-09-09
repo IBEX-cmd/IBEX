@@ -97,6 +97,7 @@ contract DeployV2 is Script {
         console2.log("  keeper          ", w.keeperFacet);
         console2.log("  funds           ", w.funds);
         console2.log("  strategy        ", w.strategy);
+        console2.log("  shapeKeeper     ", w.shapeKeeper);
         console2.log("  init            ", w.init);
         console2.log("staking manager   ", w.stakingManager);
         console2.log("position adapter  ", w.posAdapter);

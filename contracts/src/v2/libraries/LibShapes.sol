@@ -67,6 +67,28 @@ library LibShapes {
         r[0] = Range(lo, hi, BPS);
     }
 
+    /// Curve shells snuggled against ONE side of the price, for a group whose capital has
+    /// converted to a single token after a move (the V1 snuggle geometry, per shell): Sell
+    /// side = token0 held, price fell below the old core, shells [base+s, base+s+w_i] above;
+    /// Buy side = token1 held, price rose above, shells [base−w_i, base] below. Widths and
+    /// weights as curve(); every shell shares the edge nearest the price, so liquidity stacks
+    /// where the price is and thins outward exactly as the centred curve does.
+    function curveOneSided(int24 tick, int24 spacing, int24 widthSpacings, uint8 k, Side side) internal pure returns (Range[] memory r) {
+        if (widthSpacings < 1) revert BadWidth();
+        if (k < 1 || k > MAX_CURVE_RANGES) revert BadRangeCount();
+        r = new Range[](k);
+        uint16[4] memory w = _curveWeights(k);
+        int24 base = TickMath.roundDownToSpacing(tick, spacing);
+        int24 width = widthSpacings;
+        for (uint8 i = 0; i < k; i++) {
+            (int24 lo, int24 hi) = side == Side.Sell
+                ? _clamp(base + spacing, base + spacing + width * spacing, spacing)
+                : _clamp(base - width * spacing, base, spacing);
+            r[i] = Range(lo, hi, w[i]);
+            width *= 2;
+        }
+    }
+
     /// A range of `n` spacings holding the price, placed like V1's centred band: (n−1)/2
     /// spaces below the price's tick-space, the rest above. Guarantees lower <= tick < upper.
     function centred(int24 tick, int24 spacing, int24 n) internal pure returns (int24 lo, int24 hi) {

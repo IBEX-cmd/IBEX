@@ -22,12 +22,15 @@ abstract contract PositionBase is Base {
     error MaxTotalPositionsReached();
     error MinimumHoldTimeNotMet();
     error CannotReferSelf();
+    error RangeUnchanged();     // the re-mint would reproduce the ranges already held: nothing to pay for
 
     /// The same event, from either facet, for the first (or only) range: the keeper
     /// and the app index positions on it.
     event PositionCreated(uint256 indexed positionId, address indexed owner, bytes32 indexed poolId,
         Strategy strategy, uint256 tokenId, int24 tickLower, int24 tickUpper, uint128 liquidity, bool autoSnuggle);
     event ReferrerSet(address indexed user, address indexed referrer);
+    /// From withdraw (the owner) and from a limit order's close (the keeper, paying the owner).
+    event PositionWithdrawn(uint256 indexed positionId, address indexed owner, uint256 amount0, uint256 amount1, uint256[] tokenIds);
 
     function _create(bytes32 poolId, Strategy strategy, uint24 rangeWidthBps, uint256 rebalanceDelay,
         bool autoSnuggle, bool autoCompound) internal returns (uint256 id)
