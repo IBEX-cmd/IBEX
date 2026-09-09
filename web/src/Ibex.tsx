@@ -36,6 +36,8 @@ const DELAYS = [
 // "expert mode means expert mode")
 const DELAY_MAX_S = 7 * 86400
 const WIDTH_MAX_BPS = 24000
+/** ETH kept back from any wrap, for gas */
+const GAS_DUST = parseUnits('0.0002', 18)
 
 /** Free delay entry: a number and a unit, anything from 0 to the vault's 7-day
  *  ceiling. Presets are for simple mode; here the user types the seconds. */
@@ -499,7 +501,27 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const wethAmt = wethTok === vp.token0 ? a0 : a1
   const wethBal = (wethTok === vp.token0 ? balances?.t0 : balances?.t1) ?? 0n
   const wethGap = balances && wethTok && wethAmt > wethBal ? wethAmt - wethBal : 0n
-  const canWrap = balances && wethGap > 0n && balances.eth > wethGap + parseUnits('0.0002', 18)
+  const canWrap = balances && wethGap > 0n && balances.eth > wethGap + GAS_DUST
+  // "pay with ETH" (user 2026-09-09): the WETH side counts the wallet's ETH as
+  // spendable — the balance line and "max" include it — and the deposit wraps
+  // the shortfall itself, first, as one extra signature. On by default whenever
+  // the wallet holds ETH; off, the shortfall is a warning with a manual wrap.
+  const [payEth, setPayEth] = useState(true)
+  const ethSpendable = balances && balances.eth > GAS_DUST ? balances.eth - GAS_DUST : 0n
+  const payEthOn = !!wethTok && payEth && ethSpendable > 0n
+  const autoWrap = payEthOn && wethGap > 0n && !!canWrap
+  /** Wrap what the typed WETH amount needs beyond the wallet's WETH, from the
+   *  LIVE balance: a retry after a failed deposit must not wrap a second time
+   *  on stale numbers. Nothing to do when the wallet already holds enough. */
+  const wrapIfNeeded = async () => {
+    if (!payEthOn || !wethTok || wethAmt <= 0n) return
+    const live = await client.readContract({ address: wethTok.addr, abi: ERC20_ABI, functionName: 'balanceOf', args: [account] }) as bigint
+    if (wethAmt <= live) return
+    const gap = wethAmt - live
+    const eth = await client.getBalance({ address: account })
+    if (eth <= gap + GAS_DUST) throw new Error(`${fmt(gap, 18, 6)} WETH short and not enough ETH to wrap it — lower the amount.`)
+    await sendTx({ address: wethTok.addr, abi: ERC20_ABI, functionName: 'deposit', value: gap })
+  }
 
   // What the band actually needs versus what was typed. Null when the amounts
   // already fit closely enough that swapping would only burn fees.
@@ -566,6 +588,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
    *  off, or the keeper would re-centre the fill); 'both' deposits as typed. */
   const submit = (mode: 'zap' | 'single' | 'both') => run(mode === 'zap' ? 'zapping' : 'depositing', async () => {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
+    await wrapIfNeeded()   // the WETH must exist before the zap can sell a slice of it
     let [d0, d1] = [a0, a1]
     if (mode === 'zap' && zapped.current?.key === planKey) {
       // the swap already happened; this click is only retrying the deposit
@@ -631,6 +654,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
    *  comes straight back in the same transaction. */
   const submitShape = () => run('depositing', async () => {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
+    await wrapIfNeeded()
     for (const [amt, tok] of [[a0, vp.token0], [a1, vp.token1]] as const) {
       if (amt <= 0n) continue
       const allowance = await client.readContract({
@@ -654,14 +678,20 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     setV0(''); setV1(''); onDone()
   })
 
-  const balRow = (tok: { symbol: string; decimals: number }, bal: bigint | undefined, set: (s: string) => void, off = false) => (
-    <span className="balrow dim">
-      balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
-      {bal !== undefined && bal > 0n && !off && (
-        <button className="linkbtn" onClick={() => set(formatUnits(bal, tok.decimals))}>max</button>
-      )}
-    </span>
-  )
+  const balRow = (tok: { symbol: string; decimals: number }, bal: bigint | undefined, set: (s: string) => void, off = false) => {
+    // the WETH side, paying with ETH: the wallet's ETH counts, and max takes both
+    const plusEth = tok === wethTok && payEthOn ? ethSpendable : 0n
+    const total = bal !== undefined ? bal + plusEth : undefined
+    return (
+      <span className="balrow dim">
+        balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
+        {plusEth > 0n && bal !== undefined && <> + {fmt(plusEth, 18, 4)} ETH</>}
+        {total !== undefined && total > 0n && !off && (
+          <button className="linkbtn" onClick={() => set(formatUnits(total, tok.decimals))}>max</button>
+        )}
+      </span>
+    )
+  }
 
   const ref = referrerFor(account)
   return (
@@ -702,7 +732,22 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           )
         })()}
       </div>
-      {wethGap > 0n && wethTok && (
+      {wethTok && balances && balances.eth > GAS_DUST && (
+        <div className="zapnote">
+          <label className="check">
+            <input type="checkbox" checked={payEth} onChange={(e) => setPayEth(e.target.checked)} />
+            pay with ETH
+          </label>
+          <span className="dim">
+            {autoWrap
+              ? <>wraps {fmt(wethGap, 18, 6)} ETH → WETH first, so the deposit has what it needs. one extra signature.</>
+              : payEthOn
+              ? <>your ETH counts toward the WETH side; whatever the deposit needs beyond your WETH is wrapped first.</>
+              : <>the WETH side comes from your WETH balance only.</>}
+          </span>
+        </div>
+      )}
+      {wethGap > 0n && wethTok && !autoWrap && (
         <div className="wrapnote">
           {fmt(wethGap, 18, 6)} WETH short.{' '}
           {canWrap
