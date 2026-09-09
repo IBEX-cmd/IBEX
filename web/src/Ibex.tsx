@@ -38,6 +38,10 @@ const DELAY_MAX_S = 7 * 86400
 const WIDTH_MAX_BPS = 24000
 /** ETH kept back from any wrap, for gas */
 const GAS_DUST = parseUnits('0.0002', 18)
+/** A typed number: a phone keyboard in a comma locale types "0,5", which
+ *  parseUnits rejects — every button then greyed out with no reason (user on
+ *  mobile, 2026-09-09). Commas become dots on the way in. */
+const num = (s: string) => s.trim().replace(',', '.')
 
 /** Free delay entry: a number and a unit, anything from 0 to the vault's 7-day
  *  ceiling. Presets are for simple mode; here the user types the seconds. */
@@ -56,7 +60,8 @@ function DelayField({ s, onChange }: { s: number; onChange: (s: number) => void 
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s])
-  const apply = (t: string, u: number) => {
+  const apply = (raw: string, u: number) => {
+    const t = num(raw)
     setTxt(t); setUnit(u)
     const n = Number(t)
     onChange(Number.isFinite(n) && n >= 0 ? Math.round(n * u) : NaN)
@@ -249,7 +254,7 @@ function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK, label = 'K
       </div>
       {isOwner && (
         <div className="tankact">
-          <input value={amt} onChange={(e) => setAmt(e.target.value.trim())} inputMode="decimal" />
+          <input value={amt} onChange={(e) => setAmt(num(e.target.value))} inputMode="decimal" />
           <button className="act" disabled={!!busy} onClick={topUp}>Top up</button>
           <button className="act ghosted" disabled={!!busy || tank.balance === 0n}
             onClick={() => run('withdrawing tank', async () => {
@@ -719,13 +724,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               <label>
                 <span>{vp.token0.symbol}{off0 && <span className="dim"> · not for this order</span>}</span>
                 <input placeholder={off0 ? '—' : '0.0'} value={v0} disabled={off0}
-                  onChange={(e) => setV0(e.target.value.trim())} inputMode="decimal" />
+                  onChange={(e) => setV0(num(e.target.value))} inputMode="decimal" />
                 {balRow(vp.token0, balances?.t0, setV0, off0)}
               </label>
               <label>
                 <span>{vp.token1.symbol}{off1 && <span className="dim"> · not for this order</span>}</span>
                 <input placeholder={off1 ? '—' : '0.0'} value={v1} disabled={off1}
-                  onChange={(e) => setV1(e.target.value.trim())} inputMode="decimal" />
+                  onChange={(e) => setV1(num(e.target.value))} inputMode="decimal" />
                 {balRow(vp.token1, balances?.t1, setV1, off1)}
               </label>
             </>
@@ -757,6 +762,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 }))}>wrap from ETH</button>
             : <span className="dim">not enough ETH to wrap.</span>}
         </div>
+      )}
+      {(a0 < 0n || a1 < 0n) && (
+        <div className="wrapnote">that amount is not a number the vault can read — digits and one decimal point, like 0.25.</div>
       )}
       {widthTooWide && (
         <div className="wrapnote">
@@ -813,7 +821,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           )}
           <div className="deprow opts">
             <label><span>{shape === STRATEGY_CURVE ? 'core width %' : shape === STRATEGY_BIDASK ? 'flank width %' : shape === STRATEGY_LIMIT ? 'order width %' : 'width %'}</span>
-              <input value={widthPct} onChange={(e) => { setWidthPct(e.target.value.trim()); setProfile(null) }} inputMode="decimal" /></label>
+              <input value={widthPct} onChange={(e) => { setWidthPct(num(e.target.value)); setProfile(null) }} inputMode="decimal" /></label>
             {shape !== STRATEGY_LIMIT && (
               <label><span>rebalance delay</span>
                 <DelayField s={delay} onChange={(s) => { setDelay(s); setProfile(null) }} /></label>
@@ -834,7 +842,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                     <option value="buy">buy {base.symbol} with {quote.symbol} · below</option>
                   </select></label>
                 <label><span>expires in (hours)</span>
-                  <input value={expiryH} placeholder="never" onChange={(e) => setExpiryH(e.target.value.trim())} inputMode="decimal" /></label>
+                  <input value={expiryH} placeholder="never" onChange={(e) => setExpiryH(num(e.target.value))} inputMode="decimal" /></label>
                 <label className="check"><input type="checkbox" checked={closeOnFill} onChange={(e) => setCloseOnFill(e.target.checked)} /> settle to my wallet when filled</label>
               </>
             )}
@@ -958,7 +966,7 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
   return (
     <div className="deprow opts editor">
       <label><span>width %</span>
-        <input value={widthPct} onChange={(e) => setWidthPct(e.target.value.trim())} inputMode="decimal" /></label>
+        <input value={widthPct} onChange={(e) => setWidthPct(num(e.target.value))} inputMode="decimal" /></label>
       {!bad && effWidth !== widthBps && (
         <span className="dim">snaps to {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%</span>
       )}
@@ -1176,7 +1184,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
       {/* frozen while a submit is in flight: the amounts being signed are the
           ones from click time, so the fields must not drift away from them */}
       <input placeholder="0.0" value={val} inputMode="decimal" disabled={!!busy}
-        onChange={(e) => set(e.target.value.trim())} />
+        onChange={(e) => set(num(e.target.value))} />
       <span className="balrow dim">
         balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
         {bal !== undefined && bal > 0n && (
