@@ -278,7 +278,7 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
 
 /** What "Move to V2" hands the deposit form after the V1 withdraw: the amounts
  *  that came back and the band the position had. */
-type MoveSeed = { key: string; poolId: string; v0: string; v1: string; widthPct: string; delay: number; auto: boolean; comp: boolean }
+type MoveSeed = { key: string; poolId: string; account: string; v0: string; v1: string; widthPct: string; delay: number; auto: boolean; comp: boolean }
 
 function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, status, onDone, seed }: {
   vp: VaultPool; account: `0x${string}`; balances: Balances | null
@@ -298,12 +298,18 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // a move from V1 pre-fills the form with what the withdraw returned and the
   // band it had; expert mode so the width is visible, zap off so nothing is
   // swapped — the tokens are already in the right ratio for that band
+  const seeded = useRef(false)
   useEffect(() => {
-    // only this pool's seed: a stale one must not pre-fill another pool's form
-    // with the wrong tokens (review 2026-09-09)
-    if (!seed || seed.poolId.toLowerCase() !== vp.poolId.toLowerCase()) return
+    // only this pool's and this wallet's seed: a stale one must not pre-fill
+    // another pool's form with the wrong tokens, or another account's form with
+    // the previous account's withdrawn amounts (reviews 2026-09-09)
+    if (!seed || seed.poolId.toLowerCase() !== vp.poolId.toLowerCase() || seed.account.toLowerCase() !== account.toLowerCase()) return
     setV0(seed.v0); setV1(seed.v1); setWidthPct(seed.widthPct); setDelay(seed.delay)
     setAuto(seed.auto); setComp(seed.comp); setProfile(null); setZapOn(false)
+    // the moved band is the user's, not the bare default: the profile
+    // auto-seed below must not replace a 2% / 15 min band with the balanced
+    // recommendation (fork rehearsal 2026-09-09)
+    seeded.current = true
     onExpert(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed?.key])
@@ -320,7 +326,6 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // whenever no profile is chosen; expert mode is seeded once, and only while
   // the fields still hold the bare defaults — 2% is one spacing, the narrowest
   // band allowed, and it was the silent expert default (user, 2026-09-07).
-  const seeded = useRef(false)
   useEffect(() => {
     const bal = recs?.profiles.balanced
     if (!bal) return
@@ -1156,13 +1161,23 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState('')
   const [loading, setLoading] = useState(false)
-  const [openForm, setOpenForm] = useState<string | null>(null)
+  // a "move to V2" seed survives the route change to the pool page (the
+  // dashboard is keyed on the focused pool and remounts there — fork rehearsal
+  // 2026-09-09); sessionStorage so it dies with the tab, never with a reload
+  const [storedSeed] = useState((): MoveSeed | null => {   // read once per mount
+    try { const s = sessionStorage.getItem('ibex.moveSeed'); return s ? JSON.parse(s) as MoveSeed : null } catch { return null }
+  })
+  const [openForm, setOpenForm] = useState<string | null>(storedSeed?.poolId ?? null)
   const [editing, setEditing] = useState<string | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
   const [confirmW, setConfirmW] = useState<string | null>(null)
   const [pnlOpen, setPnlOpen] = useState<string | null>(null)
   const [tank2, setTank2] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
-  const [moveSeed, setMoveSeed] = useState<MoveSeed | null>(null)
+  const [moveSeed, setMoveSeedState] = useState<MoveSeed | null>(storedSeed)
+  const setMoveSeed = (s: MoveSeed | null) => {
+    setMoveSeedState(s)
+    try { if (s) sessionStorage.setItem('ibex.moveSeed', JSON.stringify(s)); else sessionStorage.removeItem('ibex.moveSeed') } catch { /* fine */ }
+  }
   const [expert, setExpertState] = useState(lsGet('ibex.mode') === 'expert')
   const setExpert = (b: boolean) => { setExpertState(b); lsSet('ibex.mode', b ? 'expert' : 'normal') }
   // one price chart at a time (2026-09-06): the pool the user is looking at. A
@@ -1647,9 +1662,13 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               }
                               if (r0 < 0n) r0 = 0n
                               if (r1 < 0n) r1 = 0n
-                              setMoveSeed({ key: hash, poolId: vp.poolId, v0: formatUnits(r0, vp.token0.decimals), v1: formatUnits(r1, vp.token1.decimals),
+                              setMoveSeed({ key: hash, poolId: vp.poolId, account, v0: formatUnits(r0, vp.token0.decimals), v1: formatUnits(r1, vp.token1.decimals),
                                             widthPct: (p.widthBps / 100).toString(), delay: p.delaySec, auto: p.autoSnuggle, comp: p.autoCompound })
                               setOpenForm(vp.poolId)
+                              // the pool's section on "my positions" disappears with its last
+                              // position, and the form with it (fork rehearsal 2026-09-09):
+                              // land on the pool page, where the form always exists
+                              location.hash = `#/app/${vp.poolId}`
                             })}>Move to V2</button>
                         )}
                         {confirmW === pk(p)

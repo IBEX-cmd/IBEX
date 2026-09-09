@@ -16,14 +16,15 @@ export const WC_PROJECT_ID: string = import.meta.env.VITE_WC_PROJECT_ID ?? 'd22a
  *  app is hidden while these are null, so the build is inert. Set at deploy time
  *  (here, with the deploy block) or per build through VITE_VAULT2 / VITE_GAS_BANK2 /
  *  VITE_VAULT2_BLOCK for a preview against a fork. */
-const envAddr = (k: string): `0x${string}` | null => {
-  const v = (import.meta.env as Record<string, string | undefined>)[k]
-  return v && /^0x[0-9a-fA-F]{40}$/.test(v) ? (v as `0x${string}`) : null
-}
+// static `import.meta.env.VITE_*` reads only: a dynamic `env[k]` makes Vite emit
+// the WHOLE env object into the bundle, stray build-time variables included
+// (review 2026-09-09)
+const addr = (v: string | undefined): `0x${string}` | null =>
+  v && /^0x[0-9a-fA-F]{40}$/.test(v) ? (v as `0x${string}`) : null
 const V2 = {
-  vault2: envAddr('VITE_VAULT2'),
-  gasBank2: envAddr('VITE_GAS_BANK2'),
-  vault2DeployBlock: BigInt((import.meta.env as Record<string, string | undefined>).VITE_VAULT2_BLOCK || '0'),
+  vault2: addr(import.meta.env.VITE_VAULT2),
+  gasBank2: addr(import.meta.env.VITE_GAS_BANK2),
+  vault2DeployBlock: BigInt(import.meta.env.VITE_VAULT2_BLOCK || '0'),
 }
 
 export const NET = IS_TESTNET ? {
@@ -52,7 +53,11 @@ export const NET = IS_TESTNET ? {
   // publicnode first (2026-09-05): reverts never fall through, and the official
   // RPC intermittently strips revert data, which the deposit form needs to name
   // PoolInactive / TWAPDivergence. A rate-limit hit falls through to official.
-  rpcs: ['https://robinhood-rpc.publicnode.com', 'https://rpc.mainnet.chain.robinhood.com'],
+  // Dev only: VITE_RPC points the whole app at a local anvil fork for rehearsals
+  // (`vite --mode fork` reads web/.env.fork); a production build never reads it.
+  rpcs: import.meta.env.DEV && import.meta.env.VITE_RPC
+    ? [String(import.meta.env.VITE_RPC)]
+    : ['https://robinhood-rpc.publicnode.com', 'https://rpc.mainnet.chain.robinhood.com'],
   explorer: 'https://robinhoodchain.blockscout.com',
   vault: '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed' as `0x${string}`,
   gasBank: '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1' as `0x${string}`,

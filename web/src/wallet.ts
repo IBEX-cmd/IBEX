@@ -43,7 +43,39 @@ export function useAccount(): Address | null {
   )
 }
 
-export const hasWallet = () => typeof window !== 'undefined' && !!window.ethereum
+/** Dev-only local signer for fork rehearsals: with `vite --mode fork` and
+ *  VITE_DEV_PK set (an anvil test key, never a real one) the app "connects" to
+ *  an in-page provider that signs with that key against VITE_RPC. Guarded on
+ *  import.meta.env.DEV, so a production bundle contains no signer path. */
+const DEV_PK: string | null = import.meta.env.DEV && import.meta.env.VITE_DEV_PK ? String(import.meta.env.VITE_DEV_PK) : null
+let devProviderP: Promise<EthProvider> | null = null
+function devProvider(): Promise<EthProvider> {
+  if (!devProviderP) devProviderP = (async () => {
+    const { privateKeyToAccount } = await import('viem/accounts')
+    const { http } = await import('viem')
+    const acct = privateKeyToAccount(DEV_PK as `0x${string}`)
+    const rpc = import.meta.env.VITE_RPC ? String(import.meta.env.VITE_RPC) : robinhoodChain.rpcUrls.default.http[0]
+    const wc = createWalletClient({ account: acct, chain: robinhoodChain, transport: http(rpc) })
+    const big = (v: unknown) => v === undefined || v === null ? undefined : BigInt(v as string)
+    const p: EthProvider = {
+      request: async ({ method, params }) => {
+        if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [acct.address]
+        if (method === 'eth_chainId') return `0x${robinhoodChain.id.toString(16)}`
+        if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return null
+        if (method === 'eth_sendTransaction') {
+          const t = (params as Record<string, string>[])[0]
+          return wc.sendTransaction({ to: t.to as Address, data: t.data as `0x${string}`, value: big(t.value), gas: big(t.gas) })
+        }
+        /* eslint-disable @typescript-eslint/no-explicit-any */
+        return (client.request as any)({ method, params })
+      },
+    }
+    return p
+  })().catch((e) => { devProviderP = null; throw e })
+  return devProviderP
+}
+
+export const hasWallet = () => DEV_PK !== null || (typeof window !== 'undefined' && !!window.ethereum)
 export const hasWalletConnect = () => WC_PROJECT_ID.length > 0
 
 async function ensureChain(p: EthProvider) {
@@ -136,6 +168,9 @@ export async function connect(kind?: WalletKind): Promise<Address> {
     if (!wc.session) await wc.connect()   // the QR / deep-link modal; resolves once a wallet has approved
     p = wc
     accs = wc.accounts
+  } else if (DEV_PK) {
+    p = await devProvider()
+    accs = (await p.request({ method: 'eth_accounts' })) as string[]
   } else {
     const inj = window.ethereum
     if (!inj) throw new Error('No wallet extension found — install Rabby or MetaMask, or use WalletConnect.')
@@ -167,7 +202,12 @@ export async function connect(kind?: WalletKind): Promise<Address> {
 export async function restore(): Promise<void> {
   let k: string | null = null
   try { k = localStorage.getItem(KIND_KEY) } catch { return }
-  if (k === 'injected' && window.ethereum) {
+  if (k === 'injected' && DEV_PK) {
+    try {
+      const p = await devProvider()
+      provider = p; account = ((await p.request({ method: 'eth_accounts' })) as string[])[0] as Address; emit()
+    } catch { /* stays disconnected */ }
+  } else if (k === 'injected' && window.ethereum) {
     try {
       const accs = (await window.ethereum.request({ method: 'eth_accounts' })) as string[]
       if (accs?.length) { provider = window.ethereum; account = accs[0] as Address; wire(provider); emit() }
