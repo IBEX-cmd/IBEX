@@ -25,6 +25,7 @@ const SECTIONS: [string, string][] = [
   ['guide', 'Using IBEX'],
   ['keeping', 'Keeping'],
   ['compound', 'Compounding and claiming'],
+  ['shapes', 'Shapes (V2)'],
   ['gas', 'Gas'],
   ['fees', 'Fees'],
   ['referrals', 'Referrals'],
@@ -206,6 +207,191 @@ function FigConcentration() {
         lower and an upper price multiplies the fees it earns while price stays
         inside — and earns nothing at all once price leaves. That is the whole
         trade-off, and it is why width is the decision that matters.
+      </figcaption>
+    </figure>
+  )
+}
+
+// shape figures: one drawing grammar for all four. A range holding both tokens is
+// the band fill; a range that holds one token takes that token's colour (WETH
+// above the price, USDG below it, as in the band figure). Height is depth.
+const AXIS = (x0: number, x1: number, y: number) => (
+  <>
+    <line x1={x0} y1={y} x2={x1} y2={y} stroke={LINE} />
+    <path d={`M${x1} ${y} l-7 -4 v8 z`} fill={LINE} />
+  </>
+)
+const PRICE = (x: number, y: number, label = 'price') => (
+  <>
+    <circle cx={x} cy={y} r={4.5} fill={GREEN} stroke={GROUND} strokeWidth={1.5} />
+    <text x={x} y={y + 20} fontSize="13" fill={DIM} textAnchor="middle">{label}</text>
+  </>
+)
+type Kind = 'both' | 'weth' | 'usdg' | 'tail'
+const RANGE = (x0: number, x1: number, y: number, h: number, kind: Kind, key?: string | number) => (
+  kind === 'both'
+    ? <rect key={key} x={x0} y={y - h} width={x1 - x0} height={h} fill={GREENFILL} stroke={GREEN} strokeWidth={1} rx={2} />
+    : kind === 'tail'
+      ? <rect key={key} x={x0} y={y - h} width={x1 - x0} height={h} fill="none" stroke={GREEN} strokeWidth={1} strokeDasharray="3 3" rx={2} opacity={0.7} />
+      : <rect key={key} x={x0} y={y - h} width={x1 - x0} height={h} fill={kind === 'weth' ? GREEN : SLATE} opacity={0.85} rx={2} />
+)
+
+/** The four shapes at the moment they are minted, price in the middle of each. */
+function FigShapes() {
+  // a 3-shell curve with a core of width w: the depth at each level is the sum of
+  // the weights of the shells holding it, divided by their widths — 50/1 + 30/2 + 20/4
+  // at the core, 30/2 + 20/4 in the next ring, 20/4 outside: 70 : 20 : 5
+  const W = 340, AX = 112, P = W / 2
+  const panel = (i: number, title: string, body: ReactNode, note: string) => {
+    const x = (i % 2) * 380, y = 48 + Math.floor(i / 2) * 192
+    return (
+      <g transform={`translate(${x} ${y})`}>
+        <text x={0} y={0} fontSize="14" fill={INK} fontWeight="600">{title}</text>
+        {body}
+        {AXIS(0, W - 20, AX)}
+        {PRICE(P, AX)}
+        <text x={0} y={AX + 40} fontSize="13" fill={DIM}>{note}</text>
+      </g>
+    )
+  }
+  return (
+    <figure className="fig">
+      <svg viewBox="0 0 720 428" role="img"
+           aria-label="The four shapes: a spot band is one range around the price; a curve stacks nested ranges so depth is greatest at the centre; a bid-ask is a bid below and an ask above with the price's own step empty; a limit order is one range on one side of the price.">
+        <rect x={0} y={5} width={9} height={9} rx={2} fill={GREENFILL} stroke={GREEN} />
+        <text x={14} y={14} fontSize="13" fill={DIM}>holds both tokens</text>
+        <rect x={134} y={5} width={9} height={9} rx={2} fill={GREEN} opacity={0.85} />
+        <text x={148} y={14} fontSize="13" fill={DIM}>holds WETH</text>
+        <rect x={232} y={5} width={9} height={9} rx={2} fill={SLATE} />
+        <text x={246} y={14} fontSize="13" fill={DIM}>holds USDG</text>
+        <text x={720} y={14} fontSize="13" fill={DIM} textAnchor="end">height = depth at that price</text>
+
+        {panel(0, 'Spot band', RANGE(P - 60, P + 60, AX, 60, 'both'),
+               'one range around the price, moved when it leaves')}
+        {panel(1, 'Curve (3 shells)', <>
+          {RANGE(P - 80, P + 80, AX, 6, 'both', 'a')}
+          {RANGE(P - 40, P + 40, AX, 21, 'both', 'b')}
+          {RANGE(P - 20, P + 20, AX, 72, 'both', 'c')}
+        </>, 'widths w, 2w, 4w; half the money in the core')}
+        {panel(2, 'Bid-ask', <>
+          {RANGE(P - 90, P - 10, AX, 50, 'usdg', 'bid')}
+          {RANGE(P + 10, P + 90, AX, 50, 'weth', 'ask')}
+          <text x={P - 50} y={AX - 58} fontSize="13" fill={DIM} textAnchor="middle">bid</text>
+          <text x={P + 50} y={AX - 58} fontSize="13" fill={DIM} textAnchor="middle">ask</text>
+        </>, "a bid below, an ask above; the price's step empty")}
+        {panel(3, 'Limit order (sell)', <>
+          {RANGE(P + 10, P + 90, AX, 50, 'weth', 'o')}
+          <text x={P + 50} y={AX - 58} fontSize="13" fill={DIM} textAnchor="middle">sells WETH as price rises</text>
+        </>, 'one side of the price; fills as the price crosses it')}
+      </svg>
+      <figcaption className="figcap">
+        What each shape mints, with the price where it was at the deposit. A spot
+        band and a curve hold both tokens and earn while the price is inside them.
+        A bid-ask and a limit order are made of single-token ranges that sit beside
+        the price and only start earning once it moves into them.
+      </figcaption>
+    </figure>
+  )
+}
+
+/** How a curve is kept: the group is re-cut as a whole once the price leaves the
+ *  core, centred while it still holds both tokens, hugging the price on one side
+ *  once it is nearly all one token. */
+function FigCurveRecut() {
+  const AX = 122, W = 200
+  const panel = (i: number, title: string, body: ReactNode, price: number, note: string[]) => (
+    <g transform={`translate(${i * 250} 30)`}>
+      <text x={0} y={0} fontSize="14" fill={INK} fontWeight="600">{title}</text>
+      {body}
+      {AXIS(0, W, AX)}
+      {PRICE(price, AX)}
+      {note.map((t, k) => <text key={k} x={0} y={AX + 44 + k * 18} fontSize="13" fill={DIM}>{t}</text>)}
+    </g>
+  )
+  const C = 100, R = 130
+  return (
+    <figure className="fig">
+      <svg viewBox="0 0 720 240" role="img"
+           aria-label="A curve minted centred on the price; the price rises out of the core and the group is now mostly USDG; the keeper re-cuts every shell to sit just below the price, sharing its top edge, and parks the little WETH left in a tail just above it.">
+        {panel(0, '1. minted centred', <>
+          {RANGE(C - 80, C + 80, AX, 6, 'both', 'a')}
+          {RANGE(C - 40, C + 40, AX, 21, 'both', 'b')}
+          {RANGE(C - 20, C + 20, AX, 72, 'both', 'c')}
+        </>, C, ['both tokens, price in the core:', 'every shell is earning'])}
+        {panel(1, '2. price leaves the core', <>
+          {RANGE(C - 80, C + 80, AX, 6, 'both', 'a')}
+          {RANGE(C - 40, C + 40, AX, 21, 'both', 'b')}
+          {RANGE(C - 20, C + 20, AX, 72, 'usdg', 'c')}
+        </>, C + 30, ['the core sold its WETH on the way up;', 'the outer shells still earn, thinly'])}
+        {panel(2, '3. re-cut against the price', <>
+          {RANGE(R - 160, R, AX, 6, 'usdg', 'a')}
+          {RANGE(R - 80, R, AX, 21, 'usdg', 'b')}
+          {RANGE(R - 40, R, AX, 72, 'usdg', 'c')}
+          {RANGE(R + 4, R + 40, AX, 14, 'tail', 't')}
+          <text x={R + 22} y={AX - 20} fontSize="12" fill={DIM} textAnchor="middle">tail</text>
+        </>, R, ['shells hug the price from below;', 'the WETH left over waits in a tail'])}
+      </svg>
+      <figcaption className="figcap">
+        A curve is judged by its core. While the price is inside it nothing moves. Once
+        the price has been outside the core for the delay, the whole group is unwound
+        and minted again: centred on the five-minute average price while the smaller
+        token is still at least a tenth of the group, otherwise stacked against the
+        price on the side of the token it holds, deepest nearest the price. IBEX never
+        swaps, so whatever the shells cannot take waits in a tail range against the
+        price and is folded back in at the next re-cut. Only dust comes back to your
+        wallet.
+      </figcaption>
+    </figure>
+  )
+}
+
+/** A limit order is a band that starts empty of the price and is never moved. */
+function FigLimit() {
+  const cols: [number, number, string, string][] = [
+    [120, 1, 'below the order', 'holding WETH, waiting'],
+    [360, 0.5, 'inside the order', 'selling, earning fees'],
+    [600, 0, 'through the order', 'filled: all USDG'],
+  ]
+  const H = 70, TOP = 30
+  return (
+    <figure className="fig">
+      <svg viewBox="0 0 720 262" role="img"
+           aria-label="A sell limit order: below it you still hold WETH and earn nothing; as the price moves through it the order sells WETH for USDG and earns fees; once the price is past it the order is filled and holds only USDG.">
+        {cols.map(([x, f]) => (
+          <g key={x}>
+            <rect x={x - 26} y={TOP} width={52} height={H} rx={4} fill={SLATE} />
+            {f > 0 && (
+              <path d={`M${x - 26} ${TOP + H * (1 - f)} h52 v${H * f - 4} a4 4 0 0 1 -4 4 h-44 a4 4 0 0 1 -4 -4 z`}
+                    fill={GREEN} opacity={0.85} />
+            )}
+            {f > 0 && f < 1 && (
+              <line x1={x - 26} y1={TOP + H * (1 - f)} x2={x + 26} y2={TOP + H * (1 - f)} stroke={GROUND} strokeWidth={1.5} />
+            )}
+          </g>
+        ))}
+        <text x={360} y={144} fontSize="14" fill={GREEN} textAnchor="middle" fontWeight="600">the sell order</text>
+        <rect x={240} y={154} width={240} height={30} fill={GREEN} opacity={0.5} rx={3} />
+        {AXIS(40, 660, 169)}
+        <text x={666} y={174} fontSize="14" fill={DIM}>price</text>
+        <line x1={240} y1={148} x2={240} y2={190} stroke={GREEN} strokeWidth={1.5} />
+        <line x1={480} y1={148} x2={480} y2={190} stroke={GREEN} strokeWidth={1.5} />
+        <text x={240} y={204} fontSize="14" fill={DIM} textAnchor="middle">from</text>
+        <text x={480} y={204} fontSize="14" fill={DIM} textAnchor="middle">to</text>
+        {cols.map(([x, , label, state]) => (
+          <g key={label}>
+            <line x1={x} y1={TOP + H + 8} x2={x} y2={154} stroke={GREY} strokeDasharray="3 3" />
+            <circle cx={x} cy={169} r={4.5} fill={x === 360 ? GREEN : INK} stroke={GROUND} strokeWidth={1.5} />
+            <text x={x} y={232} fontSize="14" fill={x === 360 ? INK : DIM} textAnchor="middle" fontWeight={x === 360 ? 600 : 400}>{label}</text>
+            <text x={x} y={250} fontSize="14" fill={x === 360 ? GREEN : DIM} textAnchor="middle">{state}</text>
+          </g>
+        ))}
+      </svg>
+      <figcaption className="figcap">
+        A sell order placed above the price. It holds WETH until the price reaches it,
+        sells a little more of it at every step through the order and is paid fees for
+        each of those trades, and holds only USDG once the price is past it. A buy
+        order below the price is the mirror image, in USDG. The order is never moved:
+        it fills, expires, or is cancelled.
       </figcaption>
     </figure>
   )
@@ -812,41 +998,147 @@ export default function Docs({ onHome, scrollTo = null }: {
         <h2 id="shapes">Shapes (IBEX V2)</h2>
         <p>
           IBEX V2 is live (deployed 2026-09-09): new deposits open on it, V1 positions
-          keep running where they are. V2 adds three shapes under expert mode, and this is
-          what they do and do not do.
+          keep running where they are. A shape is a position made of more than one
+          range, minted and kept as a group with a fixed share of the money in each.
+          V2 offers three of them beside the plain band, under expert mode: a curve, a
+          bid-ask and a limit order. This section is what each one is, what it is for,
+          and how to set it up.
+        </p>
+        <FigShapes />
+        <p>
+          All four are built from the same thing: ranges of whole tick spacings
+          placed against the price at the moment you deposit. The width you set is
+          the width of the band, the curve&apos;s core, a bid-ask&apos;s flank or the
+          order, and it snaps to the pool&apos;s spacing exactly as a band&apos;s does.
+          The form draws the ranges over the pool&apos;s price before you sign, and
+          the card shows the same glyph afterwards, with each range coloured by what
+          it holds.
+        </p>
+
+        <h3>Spot band</h3>
+        <p>
+          <strong>What it is.</strong> One range with the price inside it — the
+          position every section above describes, and the default.
         </p>
         <p>
-          <strong>Curve</strong>: one to four nested bands centred on the price, each
-          twice as wide as the last, the core holding the largest share. The keeper
-          judges the core; once the price leaves it the whole group is re-cut around
-          the price — centred again while it still holds enough of both tokens,
-          hugging the price on one side once it is mostly one token. IBEX never
-          swaps, so what a re-cut cannot place is parked in a tail range against the
-          price and folded back in next time; only dust comes back to your wallet.
+          <strong>What it is for.</strong> A pair that ranges. It is the cheapest
+          shape to keep, the only one that compounds its fees, and the only one
+          that takes <strong>Add funds</strong>. Below a few hundred dollars it is
+          the right instrument whatever you expect the price to do, because a
+          group re-cut costs the same however small the group.
         </p>
         <p>
-          <strong>Bid-ask</strong>: a bid below the price and an ask above it, with the
-          price&apos;s own step empty between them. Once the price crosses a flank you
-          hold one token, and from then on one flank hugs the price on that side. The
-          other side is not rebuilt.
+          <strong>How.</strong> Pick a profile, or set width and delay in expert
+          mode. See <Jump to="bands">Bands and width</Jump>.
+        </p>
+
+        <h3>Curve</h3>
+        <p>
+          <strong>What it is.</strong> One to four nested ranges centred on the
+          price, each twice as wide as the last, with a fixed share of the money in
+          each: the core holds the largest share (100, 60/40, 50/30/20 or
+          40/30/20/10 percent for one to four shells). Where the shells overlap the
+          liquidity stacks, so the position is deepest at the price and thins
+          outward — a band with soft edges.
         </p>
         <p>
-          <strong>Limit order</strong>: one range entirely above or below the price. It
-          fills as the price crosses it, earning fees on the way, and is never
-          re-cut. If you asked for it, the keeper settles a filled or expired order to
-          your wallet — from your V2 gas tank, best effort: with an empty tank, a
-          paused vault or a delisted pool you settle it yourself with Cancel, which
-          always works.
+          <strong>What it is for.</strong> A pair you expect to stay near where it
+          is, but not to stay put. A narrow band earns the most while the price is
+          inside it and nothing the moment it leaves; a curve keeps most of the
+          money working at the centre while the outer shells keep it earning, more
+          thinly, through a move that would have put a band out of range. It suits
+          a larger position that can carry the cost of a re-cut.
         </p>
+        <p>
+          <strong>How.</strong> Expert mode, choose Curve, set the core width and
+          the number of shells. The outermost shell is the core times two to the
+          power of shells less one, and must fit under the vault&apos;s width cap;
+          the form says when it does not. A curve takes both tokens; the form does
+          not balance them for you, and what the shells cannot place at the price
+          comes straight back in the same transaction. The shells are placed on the
+          pool&apos;s five-minute average price, and a deposit or a re-cut is refused
+          while the spot price is not inside that core — try again a few minutes
+          later. Auto-rebalance and the delay work as for a band, judged on the core:
+        </p>
+        <FigCurveRecut />
+
+        <h3>Bid-ask</h3>
+        <p>
+          <strong>What it is.</strong> Two ranges of equal money: a bid entirely
+          below the price, holding USDG, and an ask entirely above it, holding WETH,
+          with the price&apos;s own step left empty between them. Nothing earns while
+          the price sits in that step. When it moves into the bid, the bid buys WETH
+          and earns; when it moves into the ask, the ask sells WETH and earns.
+        </p>
+        <p>
+          <strong>What it is for.</strong> A price you expect to break out of a
+          quiet spell without knowing which way, when you would rather be paid to
+          take the other side of that move than to guess it. It buys low or sells
+          high, whichever comes, and earns fees on the way. It is not for a
+          pair that keeps trading in the same step, where it earns nothing at all.
+        </p>
+        <p>
+          <strong>How.</strong> Expert mode, choose Bid-ask, set the flank width.
+          It takes both tokens, and the amounts you enter are the sizes of the two
+          flanks: all of your USDG goes into the bid, all of your WETH into the ask,
+          so enter them at the balance you want. Once the price has crossed a flank
+          entirely the group holds one token, and after the delay the keeper unwinds
+          it and mints a single flank of that token against the price: a bid just
+          below it when the ask was crossed, an ask just above it when the bid was.
+          From then on it is one flank at a time, remade against the price each time
+          the price has crossed it for the delay — so the shape does sell on the way
+          up and buy on the way down, but never holds both flanks again unless a
+          re-cut finds it holding at least a hundredth of each token.
+        </p>
+
+        <h3>Limit order</h3>
+        <p>
+          <strong>What it is.</strong> One range entirely on one side of the price:
+          a sell above it, holding WETH, or a buy below it, holding USDG. It fills as
+          the price moves through it, a little at each step, and earns fees on every
+          one of those trades. It is never re-cut.
+        </p>
+        <FigLimit />
+        <p>
+          <strong>What it is for.</strong> A take-profit or a buy-the-dip that pays
+          you instead of charging you: a sell placed at the price you would have
+          sold at anyway, a buy placed where you wanted to buy. Width is the spread
+          of prices the order fills across; a wider order fills over a bigger move
+          and earns for longer, a narrower one fills nearer a single price.
+        </p>
+        <p>
+          <strong>How.</strong> Expert mode, choose Limit, pick sell or buy and the
+          width; the form takes one token only. Tick <em>settle to my wallet when
+          filled</em> and the keeper closes the order and sends what it holds to your
+          wallet once the price is fully past it (on the spot price and the five-minute
+          average both). An expiry in hours, set separately, has the keeper settle it
+          at that time whether it filled or not. Both are paid from your V2 gas tank,
+          best effort. With an empty tank, a paused vault or a delisted pool you settle
+          it yourself with <strong>Cancel</strong>, which works at any time after the
+          first minute and returns whatever the order holds at that moment, filled or not.
+        </p>
+
+        <h3>Choosing</h3>
+        <table className="dtable">
+          <thead>
+            <tr><th>shape</th><th>takes</th><th>the keeper</th><th>compounds · add funds</th><th>use it when</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Spot band</td><td>both tokens</td><td>re-centres it after the delay</td><td>yes · yes</td><td>the pair ranges; the position is small</td></tr>
+            <tr><td>Curve</td><td>both tokens</td><td>re-cuts the whole group once the price leaves the core</td><td>no · no</td><td>near here, but not still; the position can carry a re-cut</td></tr>
+            <tr><td>Bid-ask</td><td>both tokens</td><td>after a full cross, mints one flank of the token it holds against the price</td><td>no · no</td><td>a break is coming and you will take either side of it</td></tr>
+            <tr><td>Limit</td><td>one token</td><td>never moves it; settles it when filled (if asked) or expired</td><td>no · no</td><td>you would sell here, or buy there, anyway</td></tr>
+          </tbody>
+        </table>
         <p>
           <strong>What shapes cost.</strong> A re-cut unwinds and re-mints every range:
           a three-shell curve is 4–5 million gas against a band&apos;s 0.85, about
           0.002–0.0025 ETH per move at today&apos;s basefee (a busy block can double
           it), charged to your V2 gas tank.
           The form and the card show the figure, and a warning when one move would
-          cost more than 1% of the position; below a few hundred dollars a band is
-          the better instrument. A group re-cut never compounds: fees are paid to your
-          wallet at every re-cut. Add funds is for bands only.
+          cost more than 1% of the position. A group re-cut never compounds: fees are
+          paid to your wallet at every re-cut. A shape is grown by opening a second
+          position; Add funds is for bands only.
         </p>
 
         <h2 id="gas">Gas</h2>

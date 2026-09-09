@@ -885,14 +885,15 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 re-cuts the whole group around the price — centred again while it still holds enough of both, hugging the price on one side once it
                 is mostly one token. </>}
               {shape === STRATEGY_BIDASK && <>a bid below the price (holds {quote.symbol}) and an ask above it (holds {base.symbol}),
-                the price&apos;s own step left empty between them. Once the price crosses a flank the vault holds one token, and from then
-                on it keeps ONE flank hugging the price on that side (it never swaps, so the other side is not rebuilt). </>}
+                the price&apos;s own step left empty between them. Your {quote.symbol} is the bid, your {base.symbol} is the ask. Once the price
+                has crossed a flank the vault holds one token, and from then on it keeps ONE flank of that token against the price, remade
+                each time the price crosses it. </>}
               {shape === STRATEGY_LIMIT && <>{sell ? `sells ${base.symbol} as the price rises through the order` : `buys ${base.symbol} with ${quote.symbol} as the price falls through the order`}, earning
                 fees on the way. Never re-centred; {closeOnFill ? 'the keeper settles it to your wallet once fully crossed' : 'cancel it to settle'}{expiryH !== '' && !expiryBad ? `, or after ${expiryH} h` : ''}. </>}
               {preview && preview.length > 0 && (
                 <>
                   at today&apos;s price it mints{' '}
-                  {preview.map((r, i) => <span key={i}>{i > 0 && ' · '}{span(r)}{preview.length > 1 && r.weightBps > 0 && ` (${r.weightBps / 100}%)`}</span>)}
+                  {preview.map((r, i) => <span key={i}>{i > 0 && ' · '}{span(r)}{shape === STRATEGY_CURVE && r.weightBps > 0 && ` (${r.weightBps / 100}%)`}</span>)}
                   {shape === STRATEGY_LIMIT && <> — fills at {priceAt(contractSell ? preview[0].upper : preview[0].lower)}</>}
                   . the vault places it on the 5-minute average price, so an edge can sit one step off. what the shape cannot hold comes straight back.
                 </>
