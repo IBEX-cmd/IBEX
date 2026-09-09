@@ -134,6 +134,8 @@
   background: #16201b; overflow: hidden;
 }
 .range .band { position: absolute; top: 0; bottom: 0; background: var(--ib-green-dim, #1f7a4c); opacity: 0.55; }
+.range .band.ask { background: var(--ib-red, #d95f5f); }
+.range .band.tail { background: var(--ib-dim, #8b9a92); }
 .range .mark { position: absolute; top: -2px; bottom: -2px; width: 2px; }
 .range .mark.in { background: var(--ib-green, #3ddc84); }
 .range .mark.out { background: var(--ib-warn, #e0b341); }
@@ -243,6 +245,13 @@ button.act.newpos { margin-left: 12px; }
 .profile:hover { border-color: var(--ib-green-dim, #1f7a4c); }
 .profile.sel { border-color: var(--ib-green, #3ddc84); background: #10201766; }
 .pname { font-size: 12px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ib-dim, #8b9a92); }
+/* shapes (expert mode): four tiles, the glyph on top */
+.shapes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.profile.shape { gap: 6px; }
+.shapechip { display: inline-flex; align-items: center; gap: 6px; }
+.glyph { display: block; }
+.rangelist { display: grid; gap: 4px; margin: 4px 0 8px; font-size: 13px; }
+.rangerow { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .pmeta { font-size: 12px; }
 .recnote { font-size: 12px; }
 

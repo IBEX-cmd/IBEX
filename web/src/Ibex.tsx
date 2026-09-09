@@ -5,12 +5,14 @@ import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK, GAS_BANK_WRITE_ABI, incomeApr,
   DEPOSIT_KIND, DEPOSIT_VAULT, GAS_BANK2, V2_ON, VAULT2, VAULT2_WRITE_ABI, vaultFor,
-  netPctDay, positionAmounts, priceLabel, pricePrecision, shownPrice, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
+  netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
+  STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
   ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
 } from './vaultdata'
 import { planZap, snapWidth } from './zap'
+import { CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { connect, disconnect, errText, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
@@ -84,36 +86,122 @@ const showDecs = (decimals: number) => decimals === 6 ? 2 : 5
 const fmtN = (v: number, decimals: number) => v.toFixed(showDecs(decimals))
 
 /** Range visual: the band, the live price marker, and how much room is left
- *  on each side. Out-of-range positions show which way they fell out. */
-function Range({ tick, p }: { tick: number; p: VaultPosition }) {
-  const w = p.tickUpper - p.tickLower
-  const lo = p.tickLower - w * 0.6, hi = p.tickUpper + w * 0.6
-  const pct = (t: number) => Math.min(99, Math.max(1, ((t - lo) / (hi - lo)) * 100))
+ *  on each side. Out-of-range positions show which way they fell out. A shape
+ *  draws every range (a curve's shells darkest at the core, a bid-ask's two
+ *  flanks, a limit's one side; tails faint) and names its state in the
+ *  shape's own words. */
+function Range({ tick, p, vp, now }: { tick: number; p: VaultPosition; vp: VaultPool; now: number }) {
+  const shape = p.ranges?.filter((r) => r.weightBps !== 0)
+  const all = p.ranges ?? [{ lower: p.tickLower, upper: p.tickUpper, weightBps: 10_000 }]
+  const oLo = Math.min(...all.map((r) => r.lower)), oHi = Math.max(...all.map((r) => r.upper))
+  const w = oHi - oLo
+  const lo = oLo - w * 0.6, hi = oHi + w * 0.6
+  // every word and pixel here is in the SHOWN price's direction (the chart's
+  // y-axis): on a pool quoted the other way round (USDG/NVDA reads NVDA in USDG)
+  // a higher tick is a lower shown price, so the bar is mirrored and "above"
+  // means above on the chart (review 2026-09-09)
+  const inv = quoteInToken0(vp)
+  const raw = (t: number) => ((t - lo) / (hi - lo)) * 100
+  const pct = (t: number) => Math.min(99, Math.max(1, inv ? 100 - raw(t) : raw(t)))
   const inRange = tick >= p.tickLower && tick < p.tickUpper
-  const side = tick < p.tickLower ? 'below' : 'above'
+  const side = (tick < p.tickLower) !== inv ? 'below' : 'above'
+  /** Which flank is the bid (holds the quote token, sits under the shown price when
+   *  open). With both flanks it is the tick-lower one, mirrored on an inverted
+   *  pool; a flank the price fell through is STILL the bid, so side-of-price is
+   *  not the test. One flank left after a re-cut: below the tick it is a bid,
+   *  above it an ask; holding the price its side is unknown (null). */
+  const isBid = (r: { lower: number; upper: number }): boolean | null => {
+    if (!shape) return null
+    if (shape.length === 2) return (r === shape[0]) !== inv
+    if (r.upper <= tick) return !inv
+    if (r.lower > tick) return inv
+    return null
+  }
   // A saved width is the instruction for the NEXT re-mint; the band on screen
   // keeps the edges it was minted with (one tick per bp). After an edit the
   // two differ, and showing only the saved number beside the old band read as
   // "the edit did nothing" (user, 2026-09-08). Name both until they agree.
   const pctOf = (bps: number) => (bps / 100).toFixed(2) + '%'
-  const pending = w !== p.widthBps
+  const minted = p.tickUpper - p.tickLower
+  const pending = !p.ranges && minted !== p.widthBps
+  const priceAt = (t: number) => {
+    const v = shownPrice(vp, tickToPrice(t, vp.token0.decimals, vp.token1.decimals))
+    return v.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(v) })
+  }
+  const top = shape ? Math.max(...shape.map((r) => r.weightBps / Math.max(1, r.upper - r.lower))) : 1
+  const state = ((): { text: string; ok: boolean } => {
+    if (!shape) return { text: inRange ? 'in range' : `out of range (${side})`, ok: inRange }
+    if (p.strategy === STRATEGY_CURVE) {
+      if (inRange) return { text: 'in range · core', ok: true }
+      const k = shape.findIndex((r) => r.lower <= tick && tick < r.upper)
+      if (k > 0) return { text: `price in shell ${k + 1} · core left, repositioning`, ok: false }
+      // every shell on one side of the price: a re-cut already hugged the price with
+      // the one token it holds, and it waits there for the price to come back
+      const above = shape.every((r) => r.lower > tick), below = shape.every((r) => r.upper <= tick)
+      if (above || below) return { text: `shells hug the price from ${above !== inv ? 'above' : 'below'} · waiting for it`, ok: false }
+      return { text: `out of range (${side}) · repositioning`, ok: false }
+    }
+    if (p.strategy === STRATEGY_BIDASK) {
+      const name = (r: { lower: number; upper: number }) => { const b = isBid(r); return b === null ? 'flank' : b ? 'bid' : 'ask' }
+      const holding = shape.find((r) => r.lower <= tick && tick < r.upper)
+      if (holding) return { text: `${name(holding)} filling`, ok: true }
+      if (shape.length === 2) {
+        // the price outside both flanks went through one of them: it has converted
+        if (tick < shape[0].lower) return { text: `${name(shape[0])} filled · repositioning`, ok: false }
+        if (tick >= shape[1].upper) return { text: `${name(shape[1])} filled · repositioning`, ok: false }
+        return { text: 'both sides open', ok: true }
+      }
+      // one flank left: the other converted and was re-cut into this one
+      return { text: isBid(shape[0]) ? 'bid open · ask filled' : 'ask open · bid filled', ok: true }
+    }
+    // limit: sellSide is the contract's side (token0 in, above the price in
+    // ticks); the crossing edge is a tick, so the fill price is orientation-proof
+    const r = shape[0]
+    const sell = !!p.sellSide
+    const crossed = sell ? tick >= r.upper : tick < r.lower
+    const filling = r.lower <= tick && tick < r.upper
+    const expired = !!p.expiry && now > p.expiry
+    const fillAt = priceAt(sell ? r.upper : r.lower)
+    if (expired) return { text: 'expired · the keeper settles it to your wallet', ok: false }
+    if (crossed) return { text: p.closeOnFill ? 'filled · the keeper settles it to your wallet' : 'filled · cancel to settle', ok: true }
+    if (filling) return { text: `filling · done at ${fillAt}`, ok: true }
+    return { text: `resting · fills at ${fillAt}`, ok: true }
+  })()
+  const expiresIn = p.strategy === STRATEGY_LIMIT && p.expiry ? (p.expiry - now > 0 ? `expires in ${fmtDur(p.expiry - now)}` : 'expired') : null
   return (
     <div className="rangewrap">
       <div className="range">
-        <div className="band" style={{ left: `${pct(p.tickLower)}%`, width: `${pct(p.tickUpper) - pct(p.tickLower)}%` }} />
+        {all.map((r, i) => {
+          const tail = r.weightBps === 0
+          const dens = tail ? 0 : (r.weightBps / Math.max(1, r.upper - r.lower)) / top
+          // red = holds the base token (an ask, or a sell of the base); green = holds the quote
+          const ask = p.strategy === STRATEGY_BIDASK ? isBid(r) === false : p.strategy === STRATEGY_LIMIT ? !!p.sellSide !== inv : false
+          const a = pct(r.lower), b = pct(r.upper)
+          return <div key={i} className={`band ${tail ? 'tail' : ask ? 'ask' : ''}`}
+            style={{ left: `${Math.min(a, b)}%`, width: `${Math.abs(b - a)}%`, ...(p.ranges ? { opacity: tail ? 0.25 : 0.3 + 0.5 * dens } : {}) }} />
+        })}
         <div className={`mark ${inRange ? 'in' : 'out'}`} style={{ left: `${pct(tick)}%` }} />
       </div>
       <div className="rangemeta">
-        <span className={inRange ? 'ok' : 'warn'}>{inRange ? 'in range' : `out of range (${side})`}</span>
+        <span className={state.ok ? 'ok' : 'warn'}>{state.text}</span>
         <span className="dim">
           {pending
-            ? <>band {pctOf(w)} (minted) · next rebalance {pctOf(p.widthBps)}</>
-            : <>width {pctOf(p.widthBps)}</>}
-          {' · '}delay {p.delaySec ? `${p.delaySec / 60}m` : 'none'}
+            ? <>band {pctOf(minted)} (minted) · next rebalance {pctOf(p.widthBps)}</>
+            : <>{p.strategy === STRATEGY_CURVE ? 'core ' : p.strategy === STRATEGY_BIDASK ? 'flank ' : p.strategy === STRATEGY_LIMIT ? 'order ' : ''}width {pctOf(p.widthBps)}</>}
+          {p.strategy === STRATEGY_CURVE && shape && <> · {shape.length} shell{shape.length === 1 ? '' : 's'}</>}
+          {p.strategy !== STRATEGY_LIMIT && <>{' · '}delay {p.delaySec ? `${p.delaySec / 60}m` : 'none'}</>}
+          {expiresIn && <>{' · '}{expiresIn}</>}
         </span>
       </div>
     </div>
   )
+}
+
+/** "3h 20m", "2d 4h" */
+function fmtDur(s: number): string {
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`
+  return `${Math.floor(s / 86400)}d ${Math.round((s % 86400) / 3600)}h`
 }
 
 /** localStorage that cannot throw: a browser blocking site data throws on the
@@ -280,10 +368,12 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
  *  that came back and the band the position had. */
 type MoveSeed = { key: string; poolId: string; account: string; v0: string; v1: string; widthPct: string; delay: number; auto: boolean; comp: boolean }
 
-function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, status, onDone, seed }: {
+function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, status, onDone, seed, onPreview }: {
   vp: VaultPool; account: `0x${string}`; balances: Balances | null
   recs: PoolRecs | null; recAge: string; expert: boolean; onExpert: (b: boolean) => void
   run: Runner; busy: string; status: string; onDone: () => void; seed?: MoveSeed | null
+  /** the shape about to be minted, for the pool's chart (null = nothing to draw) */
+  onPreview?: (r: ShapeRange[] | null) => void
 }) {
   const [v0, setV0] = useState('')
   const [v1, setV1] = useState('')
@@ -294,6 +384,22 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const [profile, setProfile] = useState<string | null>(null)
   const [zapOn, setZapOn] = useState(true)
   const [pool, setPool] = useState<{ tick: number; feePips: number; liquidity: number } | null>(null)
+  // shapes (leg D): expert mode only, V2 only; simple mode always mints spot
+  const shapesOn = V2_ON && DEPOSIT_KIND === 'v2'
+  const [shape, setShape] = useState<number>(STRATEGY_SPOT)
+  const [shells, setShells] = useState(3)
+  // limit: the user's side is "sell the base token above the price" or "buy it
+  // below", in the SHOWN price's direction. The contract's Side.Sell is token0
+  // in, above the price in ticks — the same thing unless the pool is quoted the
+  // other way round (USDG/NVDA shows NVDA in USDG: the base is token1), when
+  // "sell the base above" is the contract's Buy (review 2026-09-09)
+  const [sell, setSell] = useState(true)
+  const inv = quoteInToken0(vp)
+  const contractSell = sell !== inv
+  const base = inv ? vp.token1 : vp.token0, quote = inv ? vp.token0 : vp.token1
+  const [closeOnFill, setCloseOnFill] = useState(true)
+  const [expiryH, setExpiryH] = useState('')      // limit: hours from now, blank = none
+  useEffect(() => { if (!expert) setShape(STRATEGY_SPOT) }, [expert])
 
   // a move from V1 pre-fills the form with what the withdraw returned and the
   // band it had; expert mode so the width is visible, zap off so nothing is
@@ -314,13 +420,19 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed?.key])
 
-  // the zap needs the live tick to size its swap; refresh it per pool
+  // the zap needs the live tick to size its swap, the shape preview to place
+  // its ranges; refresh it per pool
   useEffect(() => {
     let live = true
     setPool(null)
-    if (ZAP) fetchZapPoolState(vp).then((s) => { if (live) setPool(s) })
-    return () => { live = false }
-  }, [vp])
+    const want = ZAP || (expert && shapesOn)
+    if (want) fetchZapPoolState(vp).then((s) => { if (live) setPool(s) })
+    // the preview says "at today's price": keep the tick fresh while the form is open
+    const iv = want && expert && shapesOn
+      ? setInterval(() => { fetchZapPoolState(vp).then((s) => { if (live && s) setPool((prev) => prev && prev.tick === s.tick ? prev : s) }) }, 20_000)
+      : null
+    return () => { live = false; if (iv) clearInterval(iv) }
+  }, [vp, expert, shapesOn])
 
   // both modes start on the balanced recommendation. Simple mode re-selects it
   // whenever no profile is chosen; expert mode is seeded once, and only while
@@ -350,7 +462,35 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // simple mode keeps a 0.1% floor as a typo guard; expert mode goes down to the
   // vault's own floor (one tick spacing — snapWidth lifts anything smaller to it)
   const widthTooNarrow = expert ? !(widthBps >= 1) : widthBps < 10
+  // a curve's widest shell (core × 2^(shells−1)) must fit under the vault's cap too
+  const curveTooWide = shape === STRATEGY_CURVE && effWidth * 2 ** (shells - 1) > WIDTH_MAX_BPS
+  // what each shape takes: a curve and a bid-ask hold both tokens; a sell is
+  // token0 only, a buy token1 only (StrategyFacet._checkAmounts)
+  const amountsWrong = shape === STRATEGY_LIMIT
+    ? (contractSell ? !(a0 > 0n && a1 === 0n) : !(a1 > 0n && a0 === 0n))
+    : shape !== STRATEGY_SPOT ? !(a0 > 0n && a1 > 0n) : false
+  const expiryBad = shape === STRATEGY_LIMIT && expiryH !== '' && !(Number(expiryH) > 0 && Number(expiryH) <= 24 * 365)
   const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || widthTooNarrow || widthTooWide || delayBad(delay)
+    || curveTooWide || amountsWrong || expiryBad
+  // the shape the diamond would mint at today's tick, for the chart and the text below
+  const widthSpacings = Math.max(1, Math.round(effWidth / vp.tickSpacing))
+  const preview = useMemo<ShapeRange[] | null>(() => {
+    if (!shapesOn || !expert || !pool || widthTooWide || widthTooNarrow || curveTooWide) return null
+    return previewRanges(shape, pool.tick, vp.tickSpacing, widthSpacings, shells, contractSell)
+  }, [shapesOn, expert, pool, shape, widthSpacings, shells, contractSell, vp.tickSpacing, widthTooWide, widthTooNarrow, curveTooWide])
+  useEffect(() => { onPreview?.(shape === STRATEGY_SPOT ? null : preview) }, [preview, shape, onPreview])
+  /** "lo – hi" in shown prices, whichever tick is which */
+  const span = (r: ShapeRange) => {
+    const a = shownPrice(vp, tickToPrice(r.lower, vp.token0.decimals, vp.token1.decimals))
+    const b = shownPrice(vp, tickToPrice(r.upper, vp.token0.decimals, vp.token1.decimals))
+    const f = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(v) })
+    return `${f(Math.min(a, b))} – ${f(Math.max(a, b))}`
+  }
+  useEffect(() => () => onPreview?.(null), [onPreview])
+  const priceAt = (t: number) => {
+    const v = shownPrice(vp, tickToPrice(t, vp.token0.decimals, vp.token1.decimals))
+    return v.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(v) })
+  }
 
   // WETH shortfall the wallet could cover by wrapping ETH (leave dust for
   // gas). WETH can sit on either side — CASHCAT/WETH lists it as token1.
@@ -364,7 +504,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // What the band actually needs versus what was typed. Null when the amounts
   // already fit closely enough that swapping would only burn fees.
   const plan = useMemo(() => {
-    if (!ZAP || !pool || bad) return null
+    if (!ZAP || !pool || bad || shape !== STRATEGY_SPOT) return null
     try {
       return planZap({
         bal0: a0, bal1: a1, tick: pool.tick, spacing: vp.tickSpacing,
@@ -372,7 +512,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         liquidity: pool.liquidity,
       })
     } catch { return null }
-  }, [pool, a0, a1, effWidth, vp, bad])
+  }, [pool, a0, a1, effWidth, vp, bad, shape])
 
   const zapping = zapOn && plan !== null
   const zapTok = plan?.sellToken0 ? vp.token0 : vp.token1
@@ -486,10 +626,38 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     setV0(''); setV1(''); onDone()
   })
 
-  const balRow = (tok: { symbol: string; decimals: number }, bal: bigint | undefined, set: (s: string) => void) => (
+  /** A curve, a bid-ask or a limit order: approvals, then one depositShape. The
+   *  mint at today's price decides the real split; what the shape cannot hold
+   *  comes straight back in the same transaction. */
+  const submitShape = () => run('depositing', async () => {
+    const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
+    for (const [amt, tok] of [[a0, vp.token0], [a1, vp.token1]] as const) {
+      if (amt <= 0n) continue
+      const allowance = await client.readContract({
+        address: tok.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, VAULT2!],
+      }) as bigint
+      if (allowance < amt) {
+        await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [VAULT2!, amt] })
+      }
+    }
+    const expiry = shape === STRATEGY_LIMIT && expiryH !== ''
+      ? BigInt(Math.floor(Date.now() / 1000) + Math.round(Number(expiryH) * 3600)) : 0n
+    await sendTx({
+      address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'depositShape',
+      args: [{
+        poolId: vp.poolId, strategy: shape, amount0Desired: a0, amount1Desired: a1,
+        widthSpacings, shells: shape === STRATEGY_CURVE ? shells : 0, side: contractSell ? 1 : 0,
+        rebalanceDelay: BigInt(delay), autoSnuggle: auto, autoCompound: comp,
+        closeOnFill: shape === STRATEGY_LIMIT ? closeOnFill : false, expiry, deadline, ref: referrerFor(account),
+      }],
+    }).catch((e) => { const said = shapeRefusal(e) ?? depositRefusal(e, 'Try again in a moment.'); throw said ? new Error(said) : e })
+    setV0(''); setV1(''); onDone()
+  })
+
+  const balRow = (tok: { symbol: string; decimals: number }, bal: bigint | undefined, set: (s: string) => void, off = false) => (
     <span className="balrow dim">
       balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
-      {bal !== undefined && bal > 0n && (
+      {bal !== undefined && bal > 0n && !off && (
         <button className="linkbtn" onClick={() => set(formatUnits(bal, tok.decimals))}>max</button>
       )}
     </span>
@@ -513,16 +681,26 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </span>
       )}
       <div className="deprow">
-        <label>
-          <span>{vp.token0.symbol}</span>
-          <input placeholder="0.0" value={v0} onChange={(e) => setV0(e.target.value.trim())} inputMode="decimal" />
-          {balRow(vp.token0, balances?.t0, setV0)}
-        </label>
-        <label>
-          <span>{vp.token1.symbol}</span>
-          <input placeholder="0.0" value={v1} onChange={(e) => setV1(e.target.value.trim())} inputMode="decimal" />
-          {balRow(vp.token1, balances?.t1, setV1)}
-        </label>
+        {(() => {
+          // a limit order takes one token: the one the contract's side puts in
+          const off0 = shape === STRATEGY_LIMIT && !contractSell, off1 = shape === STRATEGY_LIMIT && contractSell
+          return (
+            <>
+              <label>
+                <span>{vp.token0.symbol}{off0 && <span className="dim"> · not for this order</span>}</span>
+                <input placeholder={off0 ? '—' : '0.0'} value={v0} disabled={off0}
+                  onChange={(e) => setV0(e.target.value.trim())} inputMode="decimal" />
+                {balRow(vp.token0, balances?.t0, setV0, off0)}
+              </label>
+              <label>
+                <span>{vp.token1.symbol}{off1 && <span className="dim"> · not for this order</span>}</span>
+                <input placeholder={off1 ? '—' : '0.0'} value={v1} disabled={off1}
+                  onChange={(e) => setV1(e.target.value.trim())} inputMode="decimal" />
+                {balRow(vp.token1, balances?.t1, setV1, off1)}
+              </label>
+            </>
+          )
+        })()}
       </div>
       {wethGap > 0n && wethTok && (
         <div className="wrapnote">
@@ -576,24 +754,100 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       )}
       {expert && (
         <>
+          {shapesOn && (
+            <div className="shapes">
+              {[STRATEGY_SPOT, STRATEGY_CURVE, STRATEGY_BIDASK, STRATEGY_LIMIT].map((st) => (
+                <button key={st} type="button" className={`profile shape ${shape === st ? 'sel' : ''}`}
+                  onClick={() => { setShape(st); if (st === STRATEGY_LIMIT) { if (contractSell) setV1(''); else setV0('') } }}>
+                  <ShapeGlyph strategy={st} shells={shells} sell={sell} />
+                  <span className="pname">{shapeName(st)}</span>
+                  <span className="dim pmeta">{SHAPE_BLURB[st]}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="deprow opts">
-            <label><span>width %</span>
+            <label><span>{shape === STRATEGY_CURVE ? 'core width %' : shape === STRATEGY_BIDASK ? 'flank width %' : shape === STRATEGY_LIMIT ? 'order width %' : 'width %'}</span>
               <input value={widthPct} onChange={(e) => { setWidthPct(e.target.value.trim()); setProfile(null) }} inputMode="decimal" /></label>
-            <label><span>rebalance delay</span>
-              <DelayField s={delay} onChange={(s) => { setDelay(s); setProfile(null) }} /></label>
+            {shape !== STRATEGY_LIMIT && (
+              <label><span>rebalance delay</span>
+                <DelayField s={delay} onChange={(s) => { setDelay(s); setProfile(null) }} /></label>
+            )}
+            {shape === STRATEGY_CURVE && (
+              <label><span>shells</span>
+                <select value={shells} onChange={(e) => setShells(Number(e.target.value))}>
+                  {Array.from({ length: MAX_CURVE_RANGES }, (_, i) => i + 1).map((k) => (
+                    <option key={k} value={k}>{k} · {CURVE_WEIGHTS[k].map((w) => w / 100).join(' / ')}%</option>
+                  ))}
+                </select></label>
+            )}
+            {shape === STRATEGY_LIMIT && (
+              <>
+                <label><span>side</span>
+                  <select value={sell ? 'sell' : 'buy'} onChange={(e) => { const sl = e.target.value === 'sell'; setSell(sl); if (sl !== inv) setV1(''); else setV0('') }}>
+                    <option value="sell">sell {base.symbol} · above the price</option>
+                    <option value="buy">buy {base.symbol} with {quote.symbol} · below</option>
+                  </select></label>
+                <label><span>expires in (hours)</span>
+                  <input value={expiryH} placeholder="never" onChange={(e) => setExpiryH(e.target.value.trim())} inputMode="decimal" /></label>
+                <label className="check"><input type="checkbox" checked={closeOnFill} onChange={(e) => setCloseOnFill(e.target.checked)} /> settle to my wallet when filled</label>
+              </>
+            )}
           </div>
-          <span className="dim recnote">
-            expert: any width from one spacing ({(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 2)}%)
-            to {WIDTH_MAX_BPS / 100}%, any delay up to 7 days. The band is centred on the current
-            price; deposit one token to place it entirely above or below instead.
-          </span>
+          {curveTooWide && (
+            <div className="wrapnote">
+              the outermost shell ({(effWidth * 2 ** (shells - 1) / 100).toFixed(0)}%) is wider than the vault allows —
+              {WIDTH_MAX_BPS / 100}% is the maximum. narrow the core or use fewer shells.
+            </div>
+          )}
+          {expiryBad && <div className="wrapnote">expiry: a number of hours, up to a year — or leave it blank.</div>}
+          {shape === STRATEGY_SPOT ? (
+            <span className="dim recnote">
+              expert: any width from one spacing ({(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 2)}%)
+              to {WIDTH_MAX_BPS / 100}%, any delay up to 7 days. The band is centred on the current
+              price; deposit one token to place it entirely above or below instead.
+            </span>
+          ) : (
+            <span className="dim recnote">
+              {shape === STRATEGY_CURVE && <>{shells} nested band{shells === 1 ? '' : 's'} centred on the price, each twice as wide as the last, the core holding
+                the largest share ({CURVE_WEIGHTS[shells].map((w) => w / 100).join(' / ')}%). Both tokens; once the price leaves the core the vault
+                re-cuts the whole group around the price — centred again while it still holds enough of both, hugging the price on one side once it
+                is mostly one token. </>}
+              {shape === STRATEGY_BIDASK && <>a bid below the price (holds {quote.symbol}) and an ask above it (holds {base.symbol}),
+                the price&apos;s own step left empty between them. A flank the price crosses converts; the vault re-places it. </>}
+              {shape === STRATEGY_LIMIT && <>{sell ? `sells ${base.symbol} as the price rises through the order` : `buys ${base.symbol} with ${quote.symbol} as the price falls through the order`}, earning
+                fees on the way. Never re-centred; {closeOnFill ? 'the keeper settles it to your wallet once fully crossed' : 'cancel it to settle'}{expiryH !== '' && !expiryBad ? `, or after ${expiryH} h` : ''}. </>}
+              {preview && preview.length > 0 && (
+                <>
+                  at today&apos;s price it mints{' '}
+                  {preview.map((r, i) => <span key={i}>{i > 0 && ' · '}{span(r)}{preview.length > 1 && r.weightBps > 0 && ` (${r.weightBps / 100}%)`}</span>)}
+                  {shape === STRATEGY_LIMIT && <> — fills at {priceAt(contractSell ? preview[0].upper : preview[0].lower)}</>}
+                  . the vault places it on the 5-minute average price, so an edge can sit one step off. what the shape cannot hold comes straight back.
+                </>
+              )}
+              {!pool && ' reading the pool price…'}
+            </span>
+          )}
         </>
       )}
       <div className="deprow opts">
-        <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-rebalance</label>
+        {shape !== STRATEGY_LIMIT && (
+          <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-rebalance</label>
+        )}
         <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
       </div>
-      {(a0 > 0n) !== (a1 > 0n) ? (
+      {shape !== STRATEGY_SPOT ? (
+        <div className="deprow">
+          <button className="act primaryact" disabled={bad || !!busy} onClick={submitShape}>
+            {shape === STRATEGY_LIMIT ? `Place ${sell ? 'sell' : 'buy'} order` : `Deposit ${shapeName(shape).toLowerCase()}`}
+          </button>
+          <span className="dim depnote">
+            {amountsWrong && (shape === STRATEGY_LIMIT
+              ? `a ${sell ? 'sell' : 'buy'} order takes ${contractSell ? vp.token0.symbol : vp.token1.symbol} only`
+              : `a ${shapeName(shape).toLowerCase()} takes both tokens`)}
+          </span>
+        </div>
+      ) : (a0 > 0n) !== (a1 > 0n) ? (
         // One token entered: two explicit choices instead of a checkbox whose
         // meaning had to be inferred (user feedback 2026-09-02).
         <div className="deprow onesided">
@@ -690,7 +944,9 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
           }).then((ok) => { if (ok) onDone() })}>Save and apply now</button>
       )}
       <span className="dim depnote">
-        {p.kind === 'v2'
+        {p.ranges
+          ? `Save alone applies the ${p.strategy === STRATEGY_CURVE ? 'core' : 'flank'} width at the next rebalance (whole tick spacings${p.strategy === STRATEGY_CURVE ? ', the outermost shell under the vault\'s cap' : ''}). Save and apply now re-cuts the whole group around the current price straight away (it counts as a rebalance); what the shape cannot hold is parked in a tail range, only dust comes back to your wallet.`
+          : p.kind === 'v2'
           ? 'Save alone applies the width at the next rebalance. Save and apply now re-mints the band around the current price straight away (it counts as a rebalance); the share of your tokens the new band cannot hold comes back to your wallet.'
           : 'a new width applies when the position next rebalances; the band you hold keeps its edges until then. To reshape it now, withdraw and deposit again.'}
       </span>
@@ -703,7 +959,9 @@ function remintRefusal(e: unknown): string {
   const name = revertName(e)
   if (name === 'MinimumHoldTimeNotMet') return 'Deposited less than a minute ago — apply now opens one minute after a deposit.'
   if (name === 'TWAPSpotDivergence') return 'The price is moving too fast against its five-minute average for a safe re-mint right now. Try again in a minute or two; nothing was changed.'
-  if (name === 'RebalanceWouldNotChangeRange') return 'The band is already where these settings would put it — nothing to apply.'
+  if (name === 'RebalanceWouldNotChangeRange' || name === 'RangeUnchanged') return 'The band is already where these settings would put it — nothing to apply.'
+  if (name === 'NotRebalanceable') return 'A limit order is never re-cut: it fills, expires, or you cancel it.'
+  if (name === 'InvalidShapeWidth') return 'A shape\'s width is whole tick spacings, at least one, and a curve\'s outermost shell must stay under the vault\'s cap.'
   if (name === 'PoolInactive') return 'This pool has been delisted, so re-mints are switched off. Withdrawals are unaffected.'
   return errText(e)
 }
@@ -957,9 +1215,26 @@ function depositRefusal(e: unknown, reprice: string): string | null {
 
 function rebalanceRefusal(e: unknown): string {
   const name = revertName(e)
-  if (name === 'PositionInRange') return 'In range — nothing to rebalance. The band only moves once the price has left it.'
-  if (name === 'RebalanceWouldNotChangeRange') return 'The new band would be the same as the current one: the price has not yet moved a full tick-spacing step past the edge. The keeper will rebalance as soon as it has.'
+  if (name === 'PositionInRange') return 'In range — nothing to rebalance. The band only moves once the price has left it (and, for a shape, once the live price agrees with its 5-minute average).'
+  if (name === 'RebalanceWouldNotChangeRange' || name === 'RangeUnchanged') return 'The new band would be the same as the current one: the price has not yet moved a full tick-spacing step past the edge. The keeper will rebalance as soon as it has.'
+  if (name === 'NotRebalanceable') return 'A limit order is never re-centred: it fills, expires, or you cancel it.'
+  if (name === 'TWAPSpotDivergence') return 'The price is moving too fast against its five-minute average for a safe re-cut right now. Try again in a minute or two; nothing was changed.'
   return errText(e)
+}
+
+/** depositShape's own refusals in plain words; null for anything else. */
+function shapeRefusal(e: unknown): string | null {
+  const name = revertName(e)
+  if (name === 'WrongSideAmounts') return 'A curve and a bid-ask take both tokens; a limit order takes one — the token the order sells, or the one it buys with.'
+  if (name === 'ShapeTooWide') return 'The widest shell is wider than the vault allows — narrow the core or use fewer shells.'
+  if (name === 'BadRangeCount') return 'A curve has one to four shells.'
+  if (name === 'BadWidth') return 'The width must be at least one tick spacing.'
+  if (name === 'BadExpiry') return 'The expiry is already in the past — set it further out, or leave it blank.'
+  if (name === 'CloseOnFillOnlyForLimit') return 'Settle-on-fill and expiry apply to limit orders only.'
+  if (name === 'RangeAtBoundary') return 'This shape would reach past the pool\'s price limits — narrow it.'
+  if (name === 'TWAPSpotDivergence') return 'The live price sits too far from its 5-minute average for this shape to be placed safely right now (a curve\'s core must hold both). Try again in a few minutes; nothing was deposited.'
+  if (name === 'NotAShape') return 'Pick a curve, a bid-ask or a limit order — a plain band goes through the normal deposit.'
+  return null
 }
 
 /** The name of a custom error viem decoded from the ABI. It lives in the
@@ -1029,11 +1304,11 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd }: {
   if (trace === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
   const base = trace.base, real = trace.real
   if (!base) return <div className="pnl dim">couldn't trace this position's deposit.</div>
-  if (p.liquidity === undefined) return <div className="pnl dim">holdings read failed — retrying…</div>
+  const amt = positionHoldings(p, tick)
+  if (!amt) return <div className="pnl dim">holdings read failed — retrying…</div>
 
   const price = tickToPrice(tick, vp.token0.decimals, vp.token1.decimals)
   const d0 = 10 ** vp.token0.decimals, d1 = 10 ** vp.token1.decimals
-  const amt = positionAmounts(p.liquidity, tick, p.tickLower, p.tickUpper)
   const held = (Number(base.amount0) / d0) * price + Number(base.amount1) / d1
   const now = (amt.amount0 / d0) * price + amt.amount1 / d1
   // UP emissions are income the position earned, not something that was held,
@@ -1174,6 +1449,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [pnlOpen, setPnlOpen] = useState<string | null>(null)
   const [tank2, setTank2] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
   const [moveSeed, setMoveSeedState] = useState<MoveSeed | null>(storedSeed)
+  // the deposit form's shape, drawn on the pool's chart before it is signed
+  const [preview, setPreview] = useState<ShapeRange[] | null>(null)
+  const [rangesOpen, setRangesOpen] = useState<string | null>(null)
   const setMoveSeed = (s: MoveSeed | null) => {
     setMoveSeedState(s)
     try { if (s) sessionStorage.setItem('ibex.moveSeed', JSON.stringify(s)); else sessionStorage.removeItem('ibex.moveSeed') } catch { /* fine */ }
@@ -1212,11 +1490,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     for (const p of positions) {
       const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === p.poolId.toLowerCase())
       const st = vp ? poolState[vp.pool] : undefined
-      if (!vp || !st || !p.liquidity) { unpriced++; continue }   // same guard as the card
+      const amt = vp && st ? positionHoldings(p, st.tick) : null
+      if (!vp || !st || !amt) { unpriced++; continue }   // same guard as the card
       const price = tickToPrice(st.tick, vp.token0.decimals, vp.token1.decimals)
       const usd1 = quoteUsd(vp, price, upPrice, ethUsd)
       if (usd1 == null) { unpriced++; continue }
-      const amt = positionAmounts(p.liquidity, st.tick, p.tickLower, p.tickUpper)
       sum += ((amt.amount0 / 10 ** vp.token0.decimals) * price + amt.amount1 / 10 ** vp.token1.decimals) * usd1
       priced++
     }
@@ -1489,14 +1767,14 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
 
               {chartShown === vp.poolId && (
                 <Suspense fallback={<div className="chartwrap"><div className="bandchart" /></div>}>
-                  <BandChart vp={vp} positions={mine} tick={st?.tick ?? null} />
+                  <BandChart vp={vp} positions={mine} tick={st?.tick ?? null} preview={openForm === vp.poolId ? preview : null} />
                 </Suspense>
               )}
 
               {isOwner && openForm === vp.poolId && account && (
                 <DepositForm key={`${vp.poolId}:${account}`} vp={vp} account={account} balances={balFor(vp)}
                   recs={recs?.pools[vp.pool] ?? null} recAge={recAge}
-                  expert={expert} onExpert={setExpert} seed={moveSeed}
+                  expert={expert} onExpert={setExpert} seed={moveSeed} onPreview={setPreview}
                   run={run} busy={busy} status={status} onDone={() => { setOpenForm(null); setMoveSeed(null) }} />
               )}
 
@@ -1513,9 +1791,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               {mine.length === 0 && <div className="nopos">{valid ? 'no positions in this pool' : ''}</div>}
 
               {mine.map((p) => {
-                const amt = st && p.liquidity
-                  ? positionAmounts(p.liquidity, st.tick, p.tickLower, p.tickUpper)
-                  : null
+                const amt = st ? positionHoldings(p, st.tick) : null
+                const isLimit = p.strategy === STRATEGY_LIMIT
+                const nowS = Math.floor(Date.now() / 1000)
                 const v0 = amt ? (amt.amount0 / 10 ** vp.token0.decimals) * price : 0
                 const v1 = amt ? amt.amount1 / 10 ** vp.token1.decimals : 0
                 const ratio0 = v0 + v1 > 0 ? (v0 / (v0 + v1)) * 100 : 0
@@ -1528,12 +1806,27 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       <span className="flags">
                         {V2_ON && <span className={`chip ${p.kind === 'v2' ? 'on' : ''}`}
                                         title={p.kind === 'v2' ? 'held by IBEX V2' : 'held by IBEX V1 — new deposits open on V2'}>{p.kind === 'v2' ? 'V2' : 'V1'}</span>}
+                        {p.ranges && (
+                          // the shape badge: its name and the distribution glyph, so the shape reads in a list
+                          <span className="chip shapechip" title={`${shapeName(p.strategy)}: ${SHAPE_BLURB[p.strategy]}`}>
+                            {shapeName(p.strategy)}{isLimit ? ` · ${!!p.sellSide !== quoteInToken0(vp) ? 'sell' : 'buy'} ${(quoteInToken0(vp) ? vp.token1 : vp.token0).symbol}` : ''}
+                            <ShapeGlyph strategy={p.strategy} ranges={p.ranges} width={44} height={12} flip={quoteInToken0(vp)}
+                              red={p.ranges.map((r, i, all) => {
+                                // the same rules as the range list: a bid-ask's ask, a sell of the base
+                                const shape = all.filter((x) => x.weightBps !== 0)
+                                if (r.weightBps === 0 || !st) return false
+                                if (p.strategy === STRATEGY_BIDASK) return !(shape.length === 2 ? (i === 0) !== quoteInToken0(vp) : (r.upper <= st.tick) !== quoteInToken0(vp))
+                                if (isLimit) return !!p.sellSide !== quoteInToken0(vp)
+                                return false
+                              })} />
+                          </span>
+                        )}
                         {/* Spell both out. Side by side, "auto" and "compound"
                             read as the single phrase "auto compound" — they are
                             two independent settings, and the owner of the first
                             live position misread them exactly that way. These
                             match the checkbox labels that set them. */}
-                        {p.autoSnuggle ? <span className="chip on">auto-rebalance</span> : <span className="chip">manual</span>}
+                        {isLimit ? null : p.autoSnuggle ? <span className="chip on">auto-rebalance</span> : <span className="chip">manual</span>}
                         {p.autoCompound && <span className="chip on">auto-compound</span>}
                         {vp.gauged && !p.staked && (
                           <span className="chip warn" title="the gauge does not hold this position, so it earns no emissions — press Stake in gauge below">not staked</span>
@@ -1541,7 +1834,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       </span>
                       <span className="dim">{p.rebalances} rebalance{p.rebalances === 1 ? '' : 's'} · opened {ago(p.depositedAt)}</span>
                     </div>
-                    {st && <Range tick={st.tick} p={p} />}
+                    {st && <Range tick={st.tick} p={p} vp={vp} now={nowS} />}
                     <div className="holdings">
                       {amt && (
                         <span className="hold">
@@ -1592,8 +1885,44 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         <button className="linkbtn" onClick={() => setPnlOpen(pnlOpen === pk(p) ? null : pk(p))}>
                           {pnlOpen === pk(p) ? 'hide PnL' : 'PnL'}
                         </button>
+                        {p.ranges && (
+                          <>
+                            {' · '}
+                            <button className="linkbtn" onClick={() => setRangesOpen(rangesOpen === pk(p) ? null : pk(p))}>
+                              {rangesOpen === pk(p) ? 'hide ranges' : `${p.ranges.length} range${p.ranges.length === 1 ? '' : 's'}`}
+                            </button>
+                          </>
+                        )}
                       </span>
                     </div>
+                    {p.ranges && rangesOpen === pk(p) && st && (
+                      // the group's ranges one by one: band, share of the group's value, stake
+                      <div className="rangelist">
+                        {p.ranges.map((r, i) => {
+                          const a = r.liquidity !== undefined ? positionAmounts(r.liquidity, st.tick, r.lower, r.upper) : null
+                          const val = a ? (a.amount0 / 10 ** vp.token0.decimals) * price + a.amount1 / 10 ** vp.token1.decimals : null
+                          const share = val != null && v0 + v1 > 0 ? (val / (v0 + v1)) * 100 : null
+                          const holds = st.tick >= r.lower && st.tick < r.upper
+                          const lo = shownPrice(vp, tickToPrice(r.lower, vp.token0.decimals, vp.token1.decimals))
+                          const hi = shownPrice(vp, tickToPrice(r.upper, vp.token0.decimals, vp.token1.decimals))
+                          const [plo, phi] = [Math.min(lo, hi), Math.max(lo, hi)]
+                          const tail = r.weightBps === 0
+                          return (
+                            <div key={String(r.tokenId)} className="rangerow">
+                              <span className="pid">#{String(r.tokenId)}</span>
+                              <span>{tail ? 'tail' : p.strategy === STRATEGY_CURVE ? (i === 0 ? 'core' : `shell ${i + 1}`) : p.strategy === STRATEGY_BIDASK
+                                ? (p.ranges!.filter((x) => x.weightBps !== 0).length === 2 ? ((i === 0) !== quoteInToken0(vp) ? 'bid' : 'ask') : holds ? 'flank' : (r.upper <= st.tick) !== quoteInToken0(vp) ? 'bid' : 'ask')
+                                : 'order'}</span>
+                              <span className="dim">{plo.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(plo) })} – {phi.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(phi) })}</span>
+                              <span className={holds ? 'ok' : 'dim'}>{holds ? 'holds the price' : (st.tick < r.lower) !== quoteInToken0(vp) ? 'above the price' : 'below the price'}</span>
+                              <span className="dim">{share != null ? `${share.toFixed(0)}% of value` : '…'}{!tail && p.strategy === STRATEGY_CURVE && ` · target ${r.weightBps / 100}%`}</span>
+                              {vp.gauged && (r.staked ? <span className="chip on">staked</span> : <span className="chip warn" title="the gauge does not hold this range, so it earns no emissions — Stake in gauge below stakes every range">not staked</span>)}
+                              {tail && <span className="dim" title="surplus the shape could not take at the last re-cut, parked against the price on its own side; folded back in at the next rebalance">surplus parked by a rebalance</span>}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
                     {pnlOpen === pk(p) && st && (
                       <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} />
                     )}
@@ -1622,18 +1951,26 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               ...vaultFor(p), functionName: 'harvest', args: [p.id],
                             }).catch((e) => { if (revertName(e) === 'NoFeesToHarvest') throw new Error('No fees to claim yet.'); throw e }))}>Claim fees</button>
                         )}
-                        <button className="act" disabled={!!busy}
-                          onClick={() => run(`rebalancing #${p.id}`, () => sendTx({
-                            ...vaultFor(p), functionName: 'manualSnuggle', args: [p.id],
-                          }).catch((e) => { throw new Error(rebalanceRefusal(e)) }))}>Rebalance now</button>
-                        <button className="act" disabled={!!busy}
-                          onClick={() => setEditing(editing === pk(p) ? null : pk(p))}>
-                          {editing === pk(p) ? 'close' : 'Edit band'}
-                        </button>
-                        <button className="act" disabled={!!busy}
-                          onClick={() => setAdding(adding === pk(p) ? null : pk(p))}>
-                          {adding === pk(p) ? 'close' : 'Add funds'}
-                        </button>
+                        {!isLimit && (
+                          <button className="act" disabled={!!busy}
+                            onClick={() => run(`rebalancing #${p.id}`, () => sendTx({
+                              ...vaultFor(p), functionName: 'manualSnuggle', args: [p.id],
+                            }).catch((e) => { throw new Error(rebalanceRefusal(e)) }))}>Rebalance now</button>
+                        )}
+                        {!isLimit && (
+                          <button className="act" disabled={!!busy}
+                            onClick={() => setEditing(editing === pk(p) ? null : pk(p))}>
+                            {editing === pk(p) ? 'close' : 'Edit band'}
+                          </button>
+                        )}
+                        {!p.ranges && (
+                          // adds keep the band's ratio, which is a one-range idea: a shape is
+                          // grown by a second position for now (FundsFacet refuses NotSpot)
+                          <button className="act" disabled={!!busy}
+                            onClick={() => setAdding(adding === pk(p) ? null : pk(p))}>
+                            {adding === pk(p) ? 'close' : 'Add funds'}
+                          </button>
+                        )}
                         {V2_ON && p.kind === 'v1' && account && (
                           // the "move to V2" helper: close on V1, then the deposit form opens
                           // pre-filled with what came back and the band it had, aimed at V2
@@ -1680,9 +2017,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                                 // only refusal a withdraw can hit in normal use
                                 if (revertName(e) === 'MinimumHoldTimeNotMet') throw new Error('Deposited less than a minute ago — withdrawals open one minute after a deposit. Try again shortly.')
                                 throw e
-                              })).then(() => setConfirmW(null))}>Confirm withdraw — closes position</button>
+                              })).then(() => setConfirmW(null))}>{isLimit ? 'Confirm cancel — settles what it holds to your wallet' : 'Confirm withdraw — closes position'}</button>
                           : <button className="act ghosted" disabled={!!busy}
-                              onClick={() => setConfirmW(pk(p))}>Close position</button>}
+                              onClick={() => setConfirmW(pk(p))}>{isLimit ? 'Cancel order' : 'Close position'}</button>}
                       </div>
                     )}
                     {!isOwner && (

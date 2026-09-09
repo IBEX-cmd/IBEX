@@ -9,7 +9,11 @@ import {
   type IChartApi, type IPriceLine, type IPrimitivePaneRenderer, type IPrimitivePaneView,
   type ISeriesApi, type ISeriesPrimitive, type SeriesAttachedParameter, type Time,
 } from 'lightweight-charts'
-import { priceLabel, pricePrecision, quoteInToken0, shownPrice, tickToPrice, type VaultPool, type VaultPosition } from './vaultdata'
+import {
+  priceLabel, pricePrecision, quoteInToken0, shownPrice, STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, tickToPrice,
+  type VaultPool, type VaultPosition,
+} from './vaultdata'
+import type { ShapeRange } from './shapes'
 
 type Tf = '5m' | '1h' | '1d'
 /** GeckoTerminal path + how many candles: a day of 5m, two weeks of 1h, half a year of 1d */
@@ -112,11 +116,13 @@ class BandPrimitive implements ISeriesPrimitive<Time> {
   }
 }
 
-export default function BandChart({ vp, positions, tick }: {
+export default function BandChart({ vp, positions, tick, preview }: {
   vp: VaultPool
   positions: VaultPosition[]
   /** live pool tick, null while the pool state is still loading */
   tick: number | null
+  /** the deposit form's shape, drawn before it is signed (expert mode) */
+  preview?: ShapeRange[] | null
 }) {
   const box = useRef<HTMLDivElement>(null)
   const chart = useRef<IChartApi | null>(null)
@@ -341,7 +347,13 @@ export default function BandChart({ vp, positions, tick }: {
     return () => { ctl.abort(); clearInterval(id) }
   }, [vp, tf])
 
-  // band(s) + live price: redrawn whenever the positions or the pool tick move
+  // band(s) + live price: redrawn whenever the positions or the pool tick move.
+  // A shape draws every range: a curve's shells stacked (the core darkest, each
+  // shell lighter — alpha follows liquidity density), a bid-ask's bid green and
+  // ask red, a limit red (sell) or green (buy), a tail faint grey; a preview
+  // from the deposit form in blue. Edge lines: the band the keeper judges gets
+  // max / min; a curve's outermost shell, a bid-ask's second flank and a limit's
+  // trigger edge are named as such.
   useEffect(() => {
     const cs = candles.current, bp = bands.current
     if (!cs || !bp) return
@@ -350,32 +362,92 @@ export default function BandChart({ vp, positions, tick }: {
     const many = positions.length > 1
     // band edges in the shown orientation: when the price is inverted for
     // display, the upper tick becomes the lower shown price, so sort after
-    const edges = (p: VaultPosition) => {
-      const a = shownPrice(vp, tickToPrice(p.tickLower, dec0, dec1)), b = shownPrice(vp, tickToPrice(p.tickUpper, dec0, dec1))
+    const edges = (lower: number, upper: number) => {
+      const a = shownPrice(vp, tickToPrice(lower, dec0, dec1)), b = shownPrice(vp, tickToPrice(upper, dec0, dec1))
       return { lo: Math.min(a, b), hi: Math.max(a, b) }
     }
-    bp.set(positions.map((p) => {
-      const inRange = tick != null && tick >= p.tickLower && tick < p.tickUpper
-      return { ...edges(p), fill: inRange ? 'rgba(61,220,132,0.13)' : 'rgba(224,179,65,0.11)' }
-    }))
+    const fills: { lo: number; hi: number; fill: string }[] = []
+    const line = (price: number, color: string, title: string, style = LineStyle.Solid) =>
+      lines.current.push(cs.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title }))
     for (const p of positions) {
       const inRange = tick != null && tick >= p.tickLower && tick < p.tickUpper
       const color = inRange ? GREEN_DIM : WARN
-      const tag = many ? `#${p.tokenId} ` : ''
-      const { lo, hi } = edges(p)
-      lines.current.push(
-        cs.createPriceLine({ price: hi, color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: `${tag}max` }),
-        cs.createPriceLine({ price: lo, color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: `${tag}min` }),
-      )
+      const tag = many ? `#${p.id} ` : ''
+      if (!p.ranges) {
+        fills.push({ ...edges(p.tickLower, p.tickUpper), fill: inRange ? 'rgba(61,220,132,0.13)' : 'rgba(224,179,65,0.11)' })
+        const { lo, hi } = edges(p.tickLower, p.tickUpper)
+        line(hi, color, `${tag}max`); line(lo, color, `${tag}min`)
+        continue
+      }
+      const shape = p.ranges.filter((r) => r.weightBps !== 0)
+      const inv = quoteInToken0(vp)
+      // a flank under the SHOWN price is the bid (holds the quote token, green); the
+      // contract's sell side (token0 in, above in ticks) is a sell of the base only when
+      // the pool is shown the usual way round
+      // with both flanks the tick-lower one is the bid whatever the price did since
+      // (a bid the price fell through is still the bid); one flank left: below the
+      // tick a bid, above it an ask, holding the price unknown (drawn as a bid)
+      const isBid = (r: { lower: number; upper: number }) => {
+        const tickBid = shape.length === 2 ? r === shape[0] : tick == null ? true : r.upper <= tick ? true : r.lower > tick ? false : true
+        return tickBid !== inv
+      }
+      const sellOfBase = !!p.sellSide !== inv
+      for (const r of p.ranges) {
+        const e = edges(r.lower, r.upper)
+        if (r.weightBps === 0) { fills.push({ ...e, fill: 'rgba(139,154,146,0.10)' }); continue }
+        if (p.strategy === STRATEGY_CURVE) {
+          // density ∝ weight / width: the core is the densest, every shell out lighter
+          const dens = r.weightBps / Math.max(1, r.upper - r.lower)
+          const top = Math.max(...shape.map((x) => x.weightBps / Math.max(1, x.upper - x.lower)))
+          const a = 0.05 + 0.13 * (dens / top)
+          fills.push({ ...e, fill: inRange ? `rgba(61,220,132,${a.toFixed(3)})` : `rgba(224,179,65,${(a * 0.85).toFixed(3)})` })
+        } else {
+          // green holds the quote (a bid, a buy of the base); red holds the base (an ask, a sell)
+          const green = p.strategy === STRATEGY_LIMIT ? !sellOfBase : isBid(r)
+          // fully crossed = the price is past the flank on its far side (a tick-bid
+          // below the lower edge, a tick-ask above the upper), not merely away from it
+          const tickBid = isBid(r) !== inv
+          const converted = tick != null && p.strategy === STRATEGY_BIDASK && (tickBid ? tick < r.lower : tick >= r.upper)
+          const a = converted ? 0.06 : 0.12
+          fills.push({ ...e, fill: green ? `rgba(61,220,132,${a})` : `rgba(217,95,95,${a})` })
+        }
+      }
+      if (p.strategy === STRATEGY_CURVE) {
+        const core = shape[0], outer = shape[shape.length - 1]
+        const c = edges(core.lower, core.upper)
+        line(c.hi, color, `${tag}core max`); line(c.lo, color, `${tag}core min`)
+        if (outer !== core) {
+          const o = edges(outer.lower, outer.upper)
+          line(o.hi, color, `${tag}max`, LineStyle.Dashed); line(o.lo, color, `${tag}min`, LineStyle.Dashed)
+        }
+      } else if (p.strategy === STRATEGY_LIMIT) {
+        const r = shape[0] ?? p.ranges[0]
+        const e = edges(r.lower, r.upper)
+        // the edge the price must cross for the order to fill: a sell fills when the
+        // price rises through its top, a buy when it falls through its bottom
+        line(sellOfBase ? e.hi : e.lo, sellOfBase ? RED : GREEN, `${tag}fills at`)
+        line(sellOfBase ? e.lo : e.hi, DIM, `${tag}${sellOfBase ? 'sell' : 'buy'} edge`, LineStyle.Dashed)
+      } else if (p.strategy === STRATEGY_BIDASK) {
+        for (const r of shape) {
+          const e = edges(r.lower, r.upper)
+          const bid = isBid(r)
+          const name = bid ? 'bid' : 'ask'
+          line(e.hi, bid ? GREEN_DIM : RED, `${tag}${name} max`); line(e.lo, bid ? GREEN_DIM : RED, `${tag}${name} min`)
+        }
+      }
     }
+    if (preview && preview.length) {
+      for (const r of preview) fills.push({ ...edges(r.lower, r.upper), fill: `rgba(90,160,255,${(0.05 + 0.09 * r.weightBps / 10_000).toFixed(3)})` })
+      const lo = Math.min(...preview.map((r) => r.lower)), hi = Math.max(...preview.map((r) => r.upper))
+      const e = edges(lo, hi)
+      line(e.hi, '#5aa0ff', 'preview max', LineStyle.Dashed); line(e.lo, '#5aa0ff', 'preview min', LineStyle.Dashed)
+    }
+    bp.set(fills)
     if (price != null) {
       const inAny = positions.some((p) => tick! >= p.tickLower && tick! < p.tickUpper)
-      lines.current.push(cs.createPriceLine({
-        price: shownPrice(vp, price), color: inAny || positions.length === 0 ? GREEN : WARN, lineWidth: 1, lineStyle: LineStyle.Dotted,
-        axisLabelVisible: true, title: 'now',
-      }))
+      line(shownPrice(vp, price), inAny || positions.length === 0 ? GREEN : WARN, 'now', LineStyle.Dotted)
     }
-  }, [positions, tick, price, dec0, dec1, vp, lastClose])   // lastClose: re-run once candles exist, so the lines land on a scaled chart
+  }, [positions, tick, price, dec0, dec1, vp, lastClose, preview])   // lastClose: re-run once candles exist, so the lines land on a scaled chart
 
   return (
     <div className="chartwrap" ref={wrap}>
@@ -395,7 +467,7 @@ export default function BandChart({ vp, positions, tick }: {
           )}
         </span>
         <span className="dim">
-          {note || <>{priceLabel(vp)} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · band and price from the chain</>}
+          {note || <>{priceLabel(vp)} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · bands and price from the chain{preview?.length ? ' · blue: the deposit form\'s shape' : ''}</>}
         </span>
       </div>
     </div>

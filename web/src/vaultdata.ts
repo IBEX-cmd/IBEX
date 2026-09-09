@@ -74,6 +74,7 @@ export const VAULT2_ABI = [
       { name: 'expiry', type: 'uint64' }, { name: 'outOfRangeSince', type: 'uint64' }, { name: 'depositTimestamp', type: 'uint64' },
       { name: 'totalRebalances', type: 'uint32' }, { name: 'lastRebalanceTime', type: 'uint32' },
       { name: 'cumulativeFees0', type: 'uint128' }, { name: 'cumulativeFees1', type: 'uint128' }, { name: 'cumulativeRewards', type: 'uint128' },
+      { name: 'sellSide', type: 'bool' },
       { name: 'ranges', type: 'tuple[]', components: [
         { name: 'tokenId', type: 'uint256' }, { name: 'lower', type: 'int24' }, { name: 'upper', type: 'int24' },
         { name: 'weightBps', type: 'uint16' }, { name: 'manager', type: 'address' }] },
@@ -89,8 +90,12 @@ export const VAULT2_ABI = [
       { name: 'tickSpacing', type: 'int24' }, { name: 'active', type: 'bool' },
       { name: 'positionAdapter', type: 'address' }, { name: 'rewardAdapter', type: 'address' }] },
 ] as const
-/** V2 strategy 0 is Spot — the only shape this app manages until leg D. */
+/** V2 strategies (AppStorage.Strategy). Spot is what simple mode mints; the
+ *  three shapes live under expert mode (leg D). */
 export const STRATEGY_SPOT = 0
+export const STRATEGY_CURVE = 1
+export const STRATEGY_BIDASK = 2
+export const STRATEGY_LIMIT = 3
 
 export const NFPM_MIN_ABI = [
   { name: 'positions', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }],
@@ -480,6 +485,41 @@ export interface VaultPosition {
    *  stake failed and it is earning no emissions (audit 2026-09-07) */
   staked: boolean
   liquidity?: bigint
+  /** V2: the position's shape (STRATEGY_*); V1 is always spot */
+  strategy: number
+  /** V2 shapes: every range of the group. tickLower/tickUpper above are then
+   *  the band the keeper judges (a curve's core, a bid-ask's flank union). A
+   *  weight of 0 marks a tail: surplus the shape could not take, parked
+   *  against the price by a rebalance. */
+  ranges?: PositionRange[]
+  /** limit orders: settle to the wallet once fully crossed / after expiry (0 = none) */
+  closeOnFill?: boolean
+  expiry?: number
+  sellSide?: boolean
+}
+
+export interface PositionRange {
+  tokenId: bigint; lower: number; upper: number; weightBps: number; manager: `0x${string}`
+  liquidity?: bigint
+  staked: boolean
+  pendingUp: bigint
+}
+
+/** What a position holds at `tick`, both tokens in raw units: one range for
+ *  V1 and V2 spot, every range summed for a shape. Null while any range's
+ *  liquidity read is missing. */
+export function positionHoldings(p: VaultPosition, tick: number): { amount0: number; amount1: number } | null {
+  if (p.ranges) {
+    let amount0 = 0, amount1 = 0
+    for (const r of p.ranges) {
+      if (r.liquidity === undefined) return null
+      const a = positionAmounts(r.liquidity, tick, r.lower, r.upper)
+      amount0 += a.amount0; amount1 += a.amount1
+    }
+    return { amount0, amount1 }
+  }
+  if (p.liquidity === undefined) return null
+  return positionAmounts(p.liquidity, tick, p.tickLower, p.tickUpper)
 }
 
 /** All vault positions owned by `who`, newest first. Enumerates the vault's
@@ -548,11 +588,23 @@ async function fetchLiquidity(entries: { poolId: string; tokenId: bigint; manage
 async function attachPendingUp(positions: VaultPosition[]) {
   await Promise.all(positions.map(async (pos) => {
     const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === pos.poolId.toLowerCase())
-    if (vp) {
-      const r = await fetchPendingUp(vp, pos.tokenId, pos.kind === 'v2' ? VAULT2! : VAULT)
-      pos.pendingUp = r ?? 0n
-      pos.staked = r !== null
+    if (!vp) return
+    const vault = pos.kind === 'v2' ? VAULT2! : VAULT
+    if (pos.ranges) {
+      // a shape: every range is its own stake; the group's UP is their sum and
+      // the group counts as staked only when each of them is
+      await Promise.all(pos.ranges.map(async (r) => {
+        const got = await fetchPendingUp(vp, r.tokenId, vault)
+        r.pendingUp = got ?? 0n
+        r.staked = got !== null
+      }))
+      pos.pendingUp = pos.ranges.reduce((s, r) => s + r.pendingUp, 0n)
+      pos.staked = pos.ranges.every((r) => r.staked)
+      return
     }
+    const r = await fetchPendingUp(vp, pos.tokenId, vault)
+    pos.pendingUp = r ?? 0n
+    pos.staked = r !== null
   }))
 }
 
@@ -578,6 +630,7 @@ async function fetchV1Positions(who: `0x${string}`): Promise<VaultPosition[]> {
       pendingUp: 0n,
       staked: true,
       liquidity: liq[i],
+      strategy: STRATEGY_SPOT,
     }
   }).reverse()
   await attachPendingUp(positions)
@@ -589,12 +642,23 @@ type V2Position = {
   owner: `0x${string}`; poolId: `0x${string}`; strategy: number; rangeWidthBps: number; rebalanceDelay: bigint
   autoSnuggle: boolean; autoCompound: boolean; closeOnFill: boolean; expiry: bigint; outOfRangeSince: bigint
   depositTimestamp: bigint; totalRebalances: number; lastRebalanceTime: number
-  cumulativeFees0: bigint; cumulativeFees1: bigint; cumulativeRewards: bigint; ranges: readonly V2Range[]
+  cumulativeFees0: bigint; cumulativeFees1: bigint; cumulativeRewards: bigint; sellSide: boolean; ranges: readonly V2Range[]
 }
 
-/** The user's V2 positions. Spot positions only: a shape group (leg D) has
- *  several ranges and its own card, and is skipped here rather than shown as
- *  a spot position with the wrong band. */
+/** The band the diamond's keeper judges: the one range (spot, limit), the core
+ *  (a curve's ranges[0]) or the flanks' union (bid-ask). Tails (weight 0) are
+ *  never the band — KeeperFacet._band, mirrored. */
+function groupBand(strategy: number, ranges: readonly { lower: number; upper: number; weightBps: number }[]): [number, number] {
+  const shape = ranges.filter((r) => r.weightBps !== 0)
+  const use = shape.length ? shape : ranges
+  const lower = Number(use[0].lower)
+  const upper = Number(strategy === STRATEGY_BIDASK ? use[use.length - 1].upper : use[0].upper)
+  return [lower, upper]
+}
+
+/** The user's V2 positions, every shape: one card per position, the group is
+ *  the unit (the ranges ride along for the chart and the per-range list). A
+ *  position with no range left (a limit already settled) is not shown. */
 async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
   const vault = VAULT2!
   const ids = [...(await client.readContract({ address: vault, abi: VAULT2_ABI, functionName: 'userPositions', args: [who] }) as readonly bigint[])]
@@ -606,21 +670,37 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
   const kept: { id: bigint; p: V2Position }[] = []
   rows.forEach((r, i) => {
     const p = r as unknown as V2Position
-    if (p.strategy === STRATEGY_SPOT && p.ranges.length === 1) kept.push({ id: ids[i], p })
+    if (p.ranges.length >= 1) kept.push({ id: ids[i], p })
   })
-  const liq = await fetchLiquidity(kept.map(({ p }) => ({ poolId: p.poolId, tokenId: p.ranges[0].tokenId, manager: p.ranges[0].manager })))
-  const positions: VaultPosition[] = kept.map(({ id, p }, i) => ({
-    kind: 'v2' as const, id,
-    tokenId: p.ranges[0].tokenId, poolId: p.poolId, owner: p.owner,
-    widthBps: Number(p.rangeWidthBps), tickLower: Number(p.ranges[0].lower), tickUpper: Number(p.ranges[0].upper),
-    autoSnuggle: p.autoSnuggle, autoCompound: p.autoCompound,
-    delaySec: Number(p.rebalanceDelay), outOfRangeSince: Number(p.outOfRangeSince), rebalances: Number(p.totalRebalances),
-    depositedAt: Number(p.depositTimestamp),
-    cumulativeFees0: p.cumulativeFees0, cumulativeFees1: p.cumulativeFees1, cumulativeRewards: p.cumulativeRewards,
-    pendingUp: 0n,
-    staked: true,
-    liquidity: liq[i],
-  })).reverse()
+  // one liquidity read per range, all positions in one multicall
+  const flat = kept.flatMap(({ p }) => p.ranges.map((r) => ({ poolId: p.poolId, tokenId: r.tokenId, manager: r.manager })))
+  const liq = await fetchLiquidity(flat)
+  let k = 0
+  const positions: VaultPosition[] = kept.map(({ id, p }) => {
+    const ranges: PositionRange[] = p.ranges.map((r) => ({
+      tokenId: r.tokenId, lower: Number(r.lower), upper: Number(r.upper), weightBps: Number(r.weightBps), manager: r.manager,
+      liquidity: liq[k++], staked: true, pendingUp: 0n,
+    }))
+    const [tickLower, tickUpper] = groupBand(p.strategy, ranges)
+    const spot = p.strategy === STRATEGY_SPOT
+    return {
+      kind: 'v2' as const, id,
+      tokenId: ranges[0].tokenId, poolId: p.poolId, owner: p.owner,
+      widthBps: Number(p.rangeWidthBps), tickLower, tickUpper,
+      autoSnuggle: p.autoSnuggle, autoCompound: p.autoCompound,
+      delaySec: Number(p.rebalanceDelay), outOfRangeSince: Number(p.outOfRangeSince), rebalances: Number(p.totalRebalances),
+      depositedAt: Number(p.depositTimestamp),
+      cumulativeFees0: p.cumulativeFees0, cumulativeFees1: p.cumulativeFees1, cumulativeRewards: p.cumulativeRewards,
+      pendingUp: 0n,
+      staked: true,
+      liquidity: spot ? ranges[0].liquidity : undefined,
+      strategy: p.strategy,
+      // a spot position keeps V1's single-range reads (liquidity, tokenId); a
+      // shape carries its ranges and every holdings figure sums over them
+      ranges: spot ? undefined : ranges,
+      closeOnFill: p.closeOnFill, expiry: Number(p.expiry), sellSide: p.sellSide,
+    }
+  }).reverse()
   await attachPendingUp(positions)
   return positions
 }
@@ -739,8 +819,20 @@ export const VAULT_WRITE_ABI = [
 export const VAULT2_WRITE_ABI = [
   ...VAULT_WRITE_ABI,
   { name: 'remint', type: 'function', stateMutability: 'nonpayable', inputs: [{ type: 'uint256' }], outputs: [] },
+  // StrategyFacet.depositShape(ShapeParams): a curve, a bid-ask or a limit order
+  { name: 'depositShape', type: 'function', stateMutability: 'nonpayable', outputs: [{ type: 'uint256' }],
+    inputs: [{ name: 'p', type: 'tuple', components: [
+      { name: 'poolId', type: 'bytes32' }, { name: 'strategy', type: 'uint8' },
+      { name: 'amount0Desired', type: 'uint256' }, { name: 'amount1Desired', type: 'uint256' },
+      { name: 'widthSpacings', type: 'int24' }, { name: 'shells', type: 'uint8' }, { name: 'side', type: 'uint8' },
+      { name: 'rebalanceDelay', type: 'uint256' }, { name: 'autoSnuggle', type: 'bool' }, { name: 'autoCompound', type: 'bool' },
+      { name: 'closeOnFill', type: 'bool' }, { name: 'expiry', type: 'uint64' }, { name: 'deadline', type: 'uint256' },
+      { name: 'ref', type: 'address' }] }] },
   ...(['NotSpot', 'PositionDoesNotExist', 'NotAuthorized', 'NotPositionOwner', 'Paused', 'Reentrancy',
-       'ManagerMismatch', 'TokenIdCollision', 'PoolAlreadyAdded', 'InvalidActionType', 'InvalidAddress'] as const)
+       'ManagerMismatch', 'TokenIdCollision', 'PoolAlreadyAdded', 'InvalidActionType', 'InvalidAddress',
+       // the shape facets' own refusals (leg D)
+       'NotAShape', 'WrongSideAmounts', 'CloseOnFillOnlyForLimit', 'BadExpiry', 'ShapeTooWide', 'BadRangeCount',
+       'BadWidth', 'RangeAtBoundary', 'NotRebalanceable', 'RangeUnchanged', 'InvalidShapeWidth'] as const)
     .map((name) => ({ name, type: 'error', inputs: [] } as const)),
 ] as const
 
