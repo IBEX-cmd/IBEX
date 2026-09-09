@@ -155,7 +155,65 @@ contract StrategyTest is Test {
         vm.prank(alice);
         vm.expectRevert(StrategyFacet.TWAPSpotDivergence.selector);
         sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
+        // a TWAP inside the divergence bound but whose core would not hold spot: refused too,
+        // or every shell would mint one-sided (review 2026-09-09)
+        vm.mockCall(address(posAdp), abi.encodeWithSelector(posAdp.getTWAPTick.selector), abi.encode(int24(_tick() + 80)));
+        vm.prank(alice);
+        vm.expectRevert(StrategyFacet.TWAPSpotDivergence.selector);
+        sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 5, 2, LibShapes.Side.Buy));
         vm.clearMockedCalls();
+        // more shells than the library allows
+        vm.prank(alice);
+        vm.expectRevert(LibShapes.BadRangeCount.selector);
+        sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 5, 5, LibShapes.Side.Buy));
+        // a dead deadline and an unlisted pool
+        StrategyFacet.ShapeParams memory late = _params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy);
+        late.deadline = block.timestamp - 1;
+        vm.prank(alice);
+        vm.expectRevert(PositionBase.DeadlineExpired.selector);
+        sf.depositShape(late);
+        StrategyFacet.ShapeParams memory nopool = _params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy);
+        nopool.poolId = keccak256("no such pool");
+        vm.prank(alice);
+        vm.expectRevert(Base.PoolNotApproved.selector);
+        sf.depositShape(nopool);
+    }
+
+    function test_curve_stakeFailure_leavesNftHeld_andWithdrawable() public {
+        vm.mockCallRevert(address(rewAdp), abi.encodeWithSelector(rewAdp.stake.selector), "gauge refused");
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
+        vm.clearMockedCalls();
+        Position memory p = pf.getPosition(id);
+        for (uint256 i = 0; i < 2; i++) {
+            assertFalse(rewAdp.isStaked(p.ranges[i].tokenId), "not staked");
+            assertEq(pf.positionOfNft(UP_NFPM, p.ranges[i].tokenId), id, "still registered");
+        }
+        vm.warp(block.timestamp + 61);
+        vm.prank(alice);
+        pf.withdraw(id, false);
+        assertEq(pf.userPositionCount(alice), 0);
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+    }
+
+    function test_bidAsk_twapSpotStraddle_flanksNeverOverlap() public {
+        // TWAP one tick above spot, across a spacing boundary when spot sits at one:
+        // the bid is placed against the lower tick, the ask against the higher
+        int24 spot = _tick();
+        vm.mockCall(address(posAdp), abi.encodeWithSelector(posAdp.getTWAPTick.selector), abi.encode(int24(spot + 11)));
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.BidAsk, 0.3 ether, 900e6, 3, 0, LibShapes.Side.Buy));
+        vm.clearMockedCalls();
+        Position memory p = pf.getPosition(id);
+        assertTrue(p.ranges[0].upper <= spot, "bid below spot");
+        assertTrue(p.ranges[1].lower > spot + 11, "ask above the higher tick");
+        assertTrue(p.ranges[1].lower >= p.ranges[0].upper + 10, "at least the price's space between them");
+        // expiry is a limit-order field
+        StrategyFacet.ShapeParams memory q = _params(Strategy.BidAsk, 0.3 ether, 900e6, 3, 0, LibShapes.Side.Buy);
+        q.expiry = uint64(block.timestamp + 1 days);
+        vm.prank(alice);
+        vm.expectRevert(StrategyFacet.CloseOnFillOnlyForLimit.selector);
+        sf.depositShape(q);
     }
 
     // ---- bid-ask ----
@@ -200,6 +258,8 @@ contract StrategyTest is Test {
         assertTrue(ps.closeOnFill && ps.expiry == block.timestamp + 1 days, "flags stored");
         assertFalse(ps.autoSnuggle, "a limit order is never rebalanced");
         assertTrue(rewAdp.isStaked(ps.ranges[0].tokenId));
+        // a sell took WETH only: the wallet's USDG is untouched
+        assertEq(IERC20Like(USDG).balanceOf(alice), 3000e6, "no token1 pulled for a sell");
         // not yet crossed
         assertFalse(LibShapes.crossed(_tick(), LibShapes.Range(ps.ranges[0].lower, ps.ranges[0].upper, 10_000), LibShapes.Side.Sell));
 

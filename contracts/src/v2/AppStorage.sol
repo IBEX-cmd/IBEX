@@ -19,7 +19,10 @@ struct RangeSlot {
     uint256 tokenId;
     int24 lower;
     int24 upper;
-    uint16 weightBps;       // share of the position's capital this range carries (sum = 10_000)
+    uint16 weightBps;       // TARGET share of the position's capital (sum = 10_000): the mint at spot decides
+                            // the real split; a bid-ask's flanks are 50/50 across DIFFERENT tokens
+                            // (bid = token1, ask = token0). Never split capital by it in a group rebalance
+                            // without re-deriving the real amounts (review 2026-09-09).
     address manager;        // the position manager this NFT lives on: the registry key uses THIS, never the pool's current adapter (V2 review)
 }
 

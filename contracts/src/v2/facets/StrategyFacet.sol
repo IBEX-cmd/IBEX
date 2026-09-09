@@ -52,8 +52,11 @@ contract StrategyFacet is PositionBase {
         address ref;
     }
 
+    /// `used0` / `used1` are what the ranges actually took; the weights are targets, the
+    /// mint at spot decides the real split and the rest went back to the owner.
     event ShapeCreated(uint256 indexed positionId, address indexed owner, bytes32 indexed poolId, Strategy strategy,
-        int24 widthSpacings, uint8 shells, LibShapes.Side side, bool closeOnFill, uint64 expiry, uint256[] tokenIds);
+        int24 widthSpacings, uint8 shells, LibShapes.Side side, bool closeOnFill, uint64 expiry, uint256[] tokenIds,
+        uint256 used0, uint256 used1);
 
     function depositShape(ShapeParams calldata p) external nonReentrant whenNotPaused returns (uint256 positionId) {
         if (block.timestamp > p.deadline) revert DeadlineExpired();
@@ -70,6 +73,7 @@ contract StrategyFacet is PositionBase {
         uint24 coreBps = _widthBps(p.widthSpacings, pc.tickSpacing);
         SnuggleLogic.validateParameters(coreBps, p.rebalanceDelay, SnuggleLogic.ValidationBounds(s.minRangeWidthBps, s.maxRangeWidthBps));
         if (p.strategy == Strategy.Curve && p.shells > 1) {
+            if (p.shells > LibShapes.MAX_CURVE_RANGES) revert LibShapes.BadRangeCount();
             if (uint256(coreBps) << (p.shells - 1) > s.maxRangeWidthBps) revert ShapeTooWide();
         }
         _setReferrer(msg.sender, p.ref);
@@ -91,7 +95,7 @@ contract StrategyFacet is PositionBase {
         if (actual1 > used1) IERC20(pc.token1).safeTransfer(msg.sender, actual1 - used1);
 
         emit ShapeCreated(positionId, msg.sender, p.poolId, p.strategy, p.widthSpacings, p.shells, p.side,
-            p.closeOnFill, p.expiry, tokenIds);
+            p.closeOnFill, p.expiry, tokenIds, used0, used1);
     }
 
     // ---------- internals ----------
@@ -131,6 +135,11 @@ contract StrategyFacet is PositionBase {
         int24 dn = twap < spot ? twap : spot;
         if (p.strategy == Strategy.Curve) {
             r = LibShapes.curve(twap, pc.tickSpacing, p.widthSpacings, p.shells);
+            // the shells are centred on the TWAP but the pool mints at SPOT: a core that
+            // does not hold spot would mint every shell one-sided and hand the other token
+            // straight back — a one-token stack labelled "curve" (review 2026-09-09; the
+            // same gate remint applies)
+            if (spot < r[0].lower || spot >= r[0].upper) revert TWAPSpotDivergence();
         } else if (p.strategy == Strategy.BidAsk) {
             // each flank against the conservative tick for its side, equal weight
             r = new LibShapes.Range[](2);
