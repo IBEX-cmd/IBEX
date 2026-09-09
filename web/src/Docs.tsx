@@ -811,8 +811,9 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="shapes">Shapes (IBEX V2)</h2>
         <p>
-          Not open yet: every position today is a single band. IBEX V2 adds three
-          shapes under expert mode, and this is what they will and will not do.
+          IBEX V2 is live (deployed 2026-09-09): new deposits open on it, V1 positions
+          keep running where they are. V2 adds three shapes under expert mode, and this is
+          what they do and do not do.
         </p>
         <p>
           <strong>Curve</strong>: one to four nested bands centred on the price, each
