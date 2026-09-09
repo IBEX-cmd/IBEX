@@ -114,8 +114,10 @@ library DeployV2Lib {
             if (already) { w.skipped++; emit PoolSkipped(id, pool, "duplicate id (V1 relist)"); continue; }
             address pa2; address mgr;
             if (pa == v1Helper) {
-                // the phantom entry that grants the fee helper its allowances
-                pa2 = w.feeHelper; mgr = v.upNfpm;
+                // V1's phantom entries exist only to grant the fee helper its allowances; V2's
+                // addPoolDirect grants them with every real listing (gate review), so they are
+                // not ported — and their token pairs were never validated (one is reversed)
+                w.skipped++; emit PoolSkipped(id, pool, "phantom fee-helper entry (V2 grants the helper per listing)"); continue;
             } else {
                 mgr = IPositionAdapter(pa).positionManager();
                 if (mgr == v.upNfpm) pa2 = w.posAdapter;

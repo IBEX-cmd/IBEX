@@ -28,6 +28,8 @@ interface IPing { function ping() external pure returns (uint256); }
 
 /// @notice Fork rehearsal of script/DeployV2.s.sol: the same library, the live V1 vault
 ///         as the source of listings, and the result exercised end to end.
+interface IERC20Allow { function allowance(address, address) external view returns (uint256); }
+
 contract DeployV2Test is Test {
     address constant V1 = 0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed;
     address constant UP_NFPM = 0x07F44c47743A2f36414A82b9F558ECFCf0EEdCEf;
@@ -107,16 +109,24 @@ contract DeployV2Test is Test {
     function _checkPorted(bytes32 id, address v1Helper) internal returns (bool) {
         V1Entry memory e = _v1(id);
         if (!e.active) return false;
-        address mgr = e.pa == v1Helper ? UP_NFPM : IPositionAdapter(e.pa).positionManager();
+        if (e.pa == v1Helper) {
+            // V1's phantom fee-helper entries are not ported: V2 grants the helper per listing
+            (,,,,, bool ph,,) = AdminFacet(w.diamond).approvedPools(id);
+            assertFalse(ph, "phantom entry must not be ported");
+            return false;
+        }
+        address mgr = IPositionAdapter(e.pa).positionManager();
         if (mgr != UP_NFPM && mgr != UNI_NFPM) return false;
         (address pool2, address t02, address t12, uint24 fee2, int24 sp2, bool active2, IPositionAdapter pa2, IRewardAdapter ra2)
             = AdminFacet(w.diamond).approvedPools(id);
         assertEq(pool2, e.pool, "pool"); assertEq(t02, e.t0, "token0"); assertEq(t12, e.t1, "token1");
         assertEq(fee2, e.fee, "fee"); assertEq(sp2, e.sp, "spacing"); assertTrue(active2, "active");
-        if (e.pa == v1Helper) assertEq(address(pa2), w.feeHelper, "phantom -> V2 helper");
-        else if (mgr == UP_NFPM) assertEq(address(pa2), w.posAdapter, "up adapter");
+        if (mgr == UP_NFPM) assertEq(address(pa2), w.posAdapter, "up adapter");
         else assertEq(address(pa2), w.uniAdapter, "uni adapter");
-        if (e.ra == address(0) || e.pa == v1Helper) assertEq(address(ra2), address(0), "no reward adapter");
+        // the fee helper's allowance comes with the listing, for both tokens
+        assertEq(IERC20Allow(e.t0).allowance(w.diamond, w.feeHelper), type(uint256).max, "helper allowance token0");
+        assertEq(IERC20Allow(e.t1).allowance(w.diamond, w.feeHelper), type(uint256).max, "helper allowance token1");
+        if (e.ra == address(0)) assertEq(address(ra2), address(0), "no reward adapter");
         else {
             // exactly what the port decides: V2's adapter iff its gauge probe passes today
             bool alive;
