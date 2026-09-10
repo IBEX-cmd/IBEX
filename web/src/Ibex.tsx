@@ -442,8 +442,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     setPool(null)
     const want = ZAP || (expert && shapesOn)
     if (want) fetchZapPoolState(vp).then((s) => { if (live) setPool(s) })
-    // the preview says "at today's price": keep the tick fresh while the form is open
-    const iv = want && expert && shapesOn
+    // keep the tick fresh while the form is open, in every mode: the zap plan, the
+    // "match" ratio and the "fill both" line all read it, and a 2% band's split
+    // swings with where the price sits inside the spacing — a match computed on a
+    // tick from minutes ago left the form proposing a swap against its own
+    // numbers (user, 2026-09-11)
+    const iv = want
       ? setInterval(() => { fetchZapPoolState(vp).then((s) => { if (live && s) setPool((prev) => prev && prev.tick === s.tick ? prev : s) }) }, 20_000)
       : null
     return () => { live = false; if (iv) clearInterval(iv) }
