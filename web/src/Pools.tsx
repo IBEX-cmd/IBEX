@@ -4,7 +4,9 @@ import head from './assets/ibex-head.png'
 import upMark from './assets/up-mark.svg'
 import uniMark from './assets/uniswap-mark.png'
 import { ago, Brand } from './ui'
-import { VAULT_POOLS, fetchBandRecs, fmtApr, fmtNetDay, incomeApr, netPctDay, type BandRecs, type VaultPool, type Venue } from './vaultdata'
+import { client } from './chain'
+import { recutCostWei, recutGas } from './shapes'
+import { fetchEthPrice, fmtApr, fmtNetDay, incomeApr, netPctDay, STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT, V2_ON, VAULT_POOLS, fetchBandRecs, type BandRecs, type VaultPool, type Venue } from './vaultdata'
 
 /** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
  *  landing → pools → per-pool dashboard). The content decision is settled:
@@ -68,11 +70,37 @@ const fmtUsd = (v: number | undefined) =>
     : v >= 1000 ? `$${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k`
       : `$${Math.round(v)}`
 
+/** What one keeper move costs the tank per shape, at today's basefee (IBEX V2,
+ *  plan leg D: "gas-per-shape on the board"). Costs only: per-shape yield estimates
+ *  wait for the recorder to hold weeks of shape positions, so none is shown. The
+ *  archetypes are the form's defaults — a 3-shell curve, a two-flank bid-ask, a
+ *  one-range limit — and the figures come from the same model the form and the
+ *  card use (shapes.tsx, fork rehearsal 2026-09-09). */
+const SHAPE_COSTS: [string, number, number][] = [
+  ['band', STRATEGY_SPOT, 1], ['curve', STRATEGY_CURVE, 3], ['bid-ask', STRATEGY_BIDASK, 2], ['limit', STRATEGY_LIMIT, 1],
+]
+const fmtMove = (wei: bigint, ethUsd: number | null) => {
+  const eth = Number(wei) / 1e18
+  if (ethUsd == null) return `${eth.toFixed(eth >= 0.01 ? 3 : 4)} ETH`
+  const usd = eth * ethUsd
+  return usd >= 1 ? `$${usd.toFixed(2)}` : `${Math.round(usd * 100)}¢`
+}
+
 export default function Pools({ onOpen, onHome }: {
   onOpen: (poolId: string) => void; onHome: () => void
 }) {
   const [venue, setVenue] = useState<Venue>('up')
   const [recs, setRecs] = useState<BandRecs | null>(null)
+  // today's basefee and ETH price, for the per-shape cost line (V2 only)
+  const [baseFee, setBaseFee] = useState<bigint | null>(null)
+  const [ethUsd, setEthUsd] = useState<number | null>(null)
+  useEffect(() => {
+    if (!V2_ON) return
+    let live = true
+    client.getBlock({ blockTag: 'latest' }).then((b) => { if (live && b.baseFeePerGas != null) setBaseFee(b.baseFeePerGas) }).catch(() => {})
+    fetchEthPrice().then((v) => { if (live) setEthUsd(v) }).catch(() => {})
+    return () => { live = false }
+  }, [])
   const [sort, setSort] = useState<Sort>('picks')
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
 
@@ -232,6 +260,14 @@ export default function Pools({ onOpen, onHome }: {
                   </span>
                 )}
               </div>
+              {V2_ON && baseFee != null && (
+                <div className="pcshapes dim"
+                  title={`What one keeper move charges your V2 gas tank at today's basefee, per shape: a band re-centre, a three-shell curve re-cut, a bid-ask flank re-cut, a limit-order settlement. From the same model as the deposit form; a busy block can double it. Shapes are in expert mode. No per-shape yield figure yet — the recorder needs weeks of shape positions first.`}>
+                  one keeper move · {SHAPE_COSTS.map(([name, st, n], i) => (
+                    <span key={name}>{i > 0 && ' · '}{name} <em>{fmtMove(recutCostWei(recutGas(st, n), baseFee), ethUsd)}</em></span>
+                  ))}
+                </div>
+              )}
               <div className="pcfoot dim">
                 {loading ? 'loading recorded behaviour…'
                   : unmeasured ? 'young pool — no recorded history yet, size unknown'
