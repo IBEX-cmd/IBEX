@@ -1191,6 +1191,18 @@ export default function Docs({ onHome, scrollTo = null }: {
           no management fee, nothing charged for claiming.
         </p>
         <p>
+          <strong>When it is taken.</strong> Only at the moment earnings are
+          collected, and from those earnings: when the keeper moves a band or
+          re-cuts a shape, when you claim rewards, when you add funds to a band,
+          and when a position is closed, withdrawn or a limit order is settled.
+          Nothing is charged by the day or the month, and nothing is charged
+          while fees and emissions sit uncollected in the pool or the gauge —
+          which is also why the card&apos;s earned figure moves in steps. With
+          compounding on, the fee comes off before the rest is folded back in. A
+          quarter of it goes to your referrer if you have one; the rest to the
+          treasury.
+        </p>
+        <p>
           A band move does not swap, so it pays no fee to the pool — see{' '}
           <Jump to="snuggle">Not a rebalancer</Jump>. Its only cost is the gas
           charged to your tank.
