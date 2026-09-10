@@ -36,6 +36,43 @@ const wiredProviders = new WeakSet<object>()
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 
+/** EIP-6963: every injected wallet announces itself; window.ethereum is only
+ *  whichever extension won the race for it. With two extensions installed the
+ *  page used to ask the wrong one — a session MetaMask held went unseen on
+ *  load, and Connect waited on a prompt the other extension never showed
+ *  (user, 2026-09-10: "the page shows me as disconnected, but I am connected"). */
+interface Announced { info: { uuid: string; name: string; rdns: string }; provider: EthProvider }
+const announced: Announced[] = []
+if (typeof window !== 'undefined') {
+  window.addEventListener('eip6963:announceProvider', (e) => {
+    const d = (e as CustomEvent<Announced>).detail
+    if (d?.provider && !announced.some((a) => a.info.uuid === d.info.uuid)) announced.push(d)
+  })
+  window.dispatchEvent(new Event('eip6963:requestProvider'))
+}
+/** every injected provider the page can see, announced ones first */
+const injectedProviders = (): EthProvider[] => {
+  const out: EthProvider[] = announced.map((a) => a.provider)
+  if (window.ethereum && !out.includes(window.ethereum)) out.push(window.ethereum)
+  return out
+}
+const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string): Promise<T> =>
+  new Promise<T>((res, rej) => {
+    const t = setTimeout(() => rej(new Error(msg)), ms)
+    p.then((v) => { clearTimeout(t); res(v) }, (e) => { clearTimeout(t); rej(e) })
+  })
+/** The injected wallet that already holds a session for this site (eth_accounts
+ *  is silent), else null. Asked in turn, a few seconds each. */
+async function injectedWithSession(): Promise<{ p: EthProvider; accs: string[] } | null> {
+  for (const p of injectedProviders()) {
+    try {
+      const accs = (await withTimeout(p.request({ method: 'eth_accounts' }), 3000, 'no answer')) as string[]
+      if (accs?.length) return { p, accs }
+    } catch { /* this one is asleep or has no session: try the next */ }
+  }
+  return null
+}
+
 export function useAccount(): Address | null {
   return useSyncExternalStore(
     (cb) => { subs.add(cb); return () => { subs.delete(cb) } },
@@ -75,7 +112,7 @@ function devProvider(): Promise<EthProvider> {
   return devProviderP
 }
 
-export const hasWallet = () => DEV_PK !== null || (typeof window !== 'undefined' && !!window.ethereum)
+export const hasWallet = () => DEV_PK !== null || (typeof window !== 'undefined' && (!!window.ethereum || announced.length > 0))
 export const hasWalletConnect = () => WC_PROJECT_ID.length > 0
 
 async function ensureChain(p: EthProvider) {
@@ -172,11 +209,17 @@ export async function connect(kind?: WalletKind): Promise<Address> {
     p = await devProvider()
     accs = (await p.request({ method: 'eth_accounts' })) as string[]
   } else {
-    const inj = window.ethereum
-    if (!inj) throw new Error('No wallet extension found — install Rabby or MetaMask, or use WalletConnect.')
+    const cands = injectedProviders()
+    if (!cands.length) throw new Error('No wallet extension found — install Rabby or MetaMask, or use WalletConnect.')
     if (wcProvider?.session) { try { await wcProvider.disconnect() } catch { /* fine */ } }   // one session at a time
-    p = inj
-    accs = (await inj.request({ method: 'eth_requestAccounts' })) as string[]
+    // a wallet that already holds a session for this site needs no prompt
+    const held = await injectedWithSession()
+    if (held) { p = held.p; accs = held.accs }
+    else {
+      p = cands[0]
+      accs = (await withTimeout(p.request({ method: 'eth_requestAccounts' }), 45_000,
+        'The wallet did not answer in 45 s. Open its window for a pending prompt; if more than one wallet extension is installed, one of them may be holding the page — disable the others, or use WalletConnect.')) as string[]
+    }
   }
   if (!accs?.length) throw new Error('Wallet returned no accounts.')
   try {
@@ -207,10 +250,10 @@ export async function restore(): Promise<void> {
       const p = await devProvider()
       provider = p; account = ((await p.request({ method: 'eth_accounts' })) as string[])[0] as Address; emit()
     } catch { /* stays disconnected */ }
-  } else if (k === 'injected' && window.ethereum) {
+  } else if (k === 'injected' && injectedProviders().length) {
     try {
-      const accs = (await window.ethereum.request({ method: 'eth_accounts' })) as string[]
-      if (accs?.length) { provider = window.ethereum; account = accs[0] as Address; wire(provider); emit() }
+      const held = await injectedWithSession()
+      if (held) { provider = held.p; account = held.accs[0] as Address; wire(provider); emit() }
     } catch { /* stays disconnected */ }
   } else if (k === 'walletconnect' && hasWalletConnect()) {
     try {
