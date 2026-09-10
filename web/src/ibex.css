@@ -356,6 +356,13 @@ button.act.newpos { margin-left: 12px; }
   .boardnav { flex-wrap: wrap; }
   .boardlinks { margin-left: 0; width: 100%; }
   .poolboard { grid-template-columns: 1fr; }
+  /* thumbs, not pointers (mobile audit 2026-09-10): the text-sized controls —
+     board links, chart timeframes, link buttons, the chart chip — measured
+     18–24px tall; each gets a 36px tap box without changing its look */
+  .boardlinks a, .chartbar button, .chartbar a, .linkbtn, .pcchart {
+    min-height: 36px; display: inline-flex; align-items: center; box-sizing: border-box;
+  }
+  .check input { width: 18px; height: 18px; }
 }
 
 /* suggest-a-pool (#/suggest) */
