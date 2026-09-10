@@ -363,6 +363,9 @@ button.act.newpos { margin-left: 12px; }
     min-height: 36px; display: inline-flex; align-items: center; box-sizing: border-box;
   }
   .check input { width: 18px; height: 18px; }
+  /* the intro's two-column grid has a 380px column minimum: on a 375px screen the
+     paragraphs overflowed and were clipped at the right edge (mobile audit 2026-09-10) */
+  .boardblurb { grid-template-columns: 1fr; }
 }
 
 /* suggest-a-pool (#/suggest) */
