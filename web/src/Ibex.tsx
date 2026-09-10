@@ -217,7 +217,9 @@ function fmtDur(s: number): string {
 const lsGet = (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* fine */ } }
 
-type Runner = (label: string, fn: () => Promise<unknown>) => Promise<boolean>
+/** `step` renames the busy label mid-flow: a deposit is several signatures, and a label
+ *  stuck on the first one ("zapping…") hid which prompt the wallet was holding (user, 2026-09-10). */
+type Runner = (label: string, fn: (step: (label: string) => void) => Promise<unknown>) => Promise<boolean>
 
 /** The deposit form writes to whichever vault takes NEW positions (V2 once live). */
 const DEPOSIT_ABI = DEPOSIT_KIND === 'v2' ? VAULT2_WRITE_ABI : VAULT_WRITE_ABI
@@ -562,7 +564,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   /** Sell the slice the band doesn't need, and report what came back. The zap
    *  is handed only that slice — never the whole deposit — so the approval it
    *  holds is the smallest one that does the job. */
-  const runZap = async (p: NonNullable<typeof plan>, feePips: number, deadline: bigint): Promise<[bigint, bigint]> => {
+  const runZap = async (p: NonNullable<typeof plan>, feePips: number, deadline: bigint, step: (l: string) => void): Promise<[bigint, bigint]> => {
     const sell = p.sellToken0 ? vp.token0 : vp.token1
     const buy = p.sellToken0 ? vp.token1 : vp.token0
     const venue = ZAP_ROUTER[vp.venue]
@@ -570,13 +572,16 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       address: sell.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, ZAP!],
     }) as bigint
     if (allowance < p.amountIn) {
-      await sendTx({ address: sell.addr, abi: ERC20_ABI, functionName: 'approve', args: [ZAP!, p.amountIn] })
+      step(`approve ${sell.symbol} for the swap · confirm in your wallet`)
+      await sendTx({ address: sell.addr, abi: ERC20_ABI, functionName: 'approve', args: [ZAP!, p.amountIn] },
+                   { onSent: () => step('approval sent · waiting for it to confirm') })
     }
+    step('swap · confirm in your wallet')
     const hash = await sendTx({
       address: ZAP!, abi: ZAP_ABI, functionName: 'zap',
       args: [sell.addr, buy.addr, p.amountIn, p.amountIn, venue.kind, venue.addr,
              vp.venue === 'uni' ? feePips : vp.tickSpacing, p.minOut, deadline],
-    }).catch((e) => {
+    }, { onSent: () => step('swap sent · waiting for it to confirm') }).catch((e) => {
       // the zap's own refusals in plain words (gate-2 review 2026-09-07)
       const n = revertName(e)
       if (n === 'Undersold') throw new Error('The price moved more than 1% while the swap was pending — nothing was sold. Try again.')
@@ -598,7 +603,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   /** 'zap' sells the slice the band doesn't need and deposits both sides;
    *  'single' places the one token as a range order (auto-rebalance forced
    *  off, or the keeper would re-centre the fill); 'both' deposits as typed. */
-  const submit = (mode: 'zap' | 'single' | 'both') => run(mode === 'zap' ? 'zapping' : 'depositing', async () => {
+  const submit = (mode: 'zap' | 'single' | 'both') => run(mode === 'zap' ? 'zapping' : 'depositing', async (step) => {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
     await wrapIfNeeded()   // the WETH must exist before the zap can sell a slice of it
     let [d0, d1] = [a0, a1]
@@ -617,7 +622,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         liquidity: now.liquidity,
       })
       if (fresh) {
-        ;[d0, d1] = await runZap(fresh, now.feePips, deadline)
+        ;[d0, d1] = await runZap(fresh, now.feePips, deadline, step)
         // the form now shows the post-swap legs, so a retry after a failed
         // deposit (or a press of max) re-plans from what the wallet holds
         // and never sells a second slice (audit 2026-09-07)
@@ -638,9 +643,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         address: tok.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, DEPOSIT_VAULT],
       }) as bigint
       if (allowance < amt) {
-        await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [DEPOSIT_VAULT, amt] })
+        step(`approve ${tok.symbol} for the deposit · confirm in your wallet`)
+        await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [DEPOSIT_VAULT, amt] },
+                     { onSent: () => step('approval sent · waiting for it to confirm') })
       }
     }
+    step('deposit · confirm in your wallet')
+    const sent = { onSent: () => step('deposit sent · waiting for it to confirm') }
     // a vault refusal in plain words (the raw "reverted with signature 0x…"
     // is what the user saw for a pool with too short an observation ring)
     const plain = (e: unknown) => { const s = depositRefusal(e, 'Press max again to re-price, then try again.'); throw s ? new Error(s) : e }
@@ -649,13 +658,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         address: DEPOSIT_VAULT, abi: DEPOSIT_ABI, functionName: 'deposit',
         // the referrer travels only on the first deposit; the vault ignores it after that
         args: [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, referrerFor(account)],
-      }).catch(plain)
+      }, sent).catch(plain)
     } else {
       const tok = d0 > 0n ? vp.token0 : vp.token1
       await sendTx({
         address: DEPOSIT_VAULT, abi: DEPOSIT_ABI, functionName: 'depositSingleSided',
         args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, effWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, referrerFor(account)],
-      }).catch(plain)
+      }, sent).catch(plain)
     }
     zapped.current = null
     setV0(''); setV1(''); onDone()
@@ -664,7 +673,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   /** A curve, a bid-ask or a limit order: approvals, then one depositShape. The
    *  mint at today's price decides the real split; what the shape cannot hold
    *  comes straight back in the same transaction. */
-  const submitShape = () => run('depositing', async () => {
+  const submitShape = () => run('depositing', async (step) => {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
     await wrapIfNeeded()
     for (const [amt, tok] of [[a0, vp.token0], [a1, vp.token1]] as const) {
@@ -673,9 +682,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         address: tok.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, VAULT2!],
       }) as bigint
       if (allowance < amt) {
-        await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [VAULT2!, amt] })
+        step(`approve ${tok.symbol} for the deposit · confirm in your wallet`)
+        await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [VAULT2!, amt] },
+                     { onSent: () => step('approval sent · waiting for it to confirm') })
       }
     }
+    step('deposit · confirm in your wallet')
     const expiry = shape === STRATEGY_LIMIT && expiryH !== ''
       ? BigInt(Math.floor(Date.now() / 1000) + Math.round(Number(expiryH) * 3600)) : 0n
     await sendTx({
@@ -686,7 +698,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         rebalanceDelay: BigInt(delay), autoSnuggle: auto, autoCompound: comp,
         closeOnFill: shape === STRATEGY_LIMIT ? closeOnFill : false, expiry, deadline, ref: referrerFor(account),
       }],
-    }).catch((e) => { const said = shapeRefusal(e) ?? depositRefusal(e, 'Try again in a moment.'); throw said ? new Error(said) : e })
+    }, { onSent: () => step('deposit sent · waiting for it to confirm') }).catch((e) => { const said = shapeRefusal(e) ?? depositRefusal(e, 'Try again in a moment.'); throw said ? new Error(said) : e })
     setV0(''); setV1(''); onDone()
   })
 
@@ -986,7 +998,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {/* the page-level lines sit under the nav, out of view when the form is
           scrolled to; a stuck 'depositing…' looked like dead buttons (user,
           2026-09-07). Repeated here, where the click happened. */}
-      {busy && <div className="busy">{busy}… (the wallet may be waiting for you)</div>}
+      {busy && <div className="busy">{busy}…{/confirm|wallet/.test(busy) || !/sent|waiting/.test(busy) ? ' (the wallet may be waiting for you)' : ''}</div>}
       {status && <div className="err">{status}</div>}
     </div>
   )
@@ -1699,7 +1711,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
    *  state refreshed after a confirmed transaction. */
   const run: Runner = async (label, fn) => {
     setBusy(label); setStatus('')
-    try { await fn(); await refresh(); return true }
+    try { await fn((l) => setBusy(l)); await refresh(); return true }
     catch (e) { setStatus(errText(e)); return false }
     finally { setBusy('') }
   }

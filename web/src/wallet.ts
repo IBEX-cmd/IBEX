@@ -276,7 +276,7 @@ export async function disconnect() {
 export async function sendTx(req: {
   address: Address; abi: Abi; functionName: string
   args?: readonly unknown[]; value?: bigint
-}): Promise<`0x${string}`> {
+}, opts?: { onSent?: (hash: `0x${string}`) => void }): Promise<`0x${string}`> {
   const p = provider
   if (!p || !account) throw new Error('Connect your wallet first.')
   await ensureChain(p)
@@ -292,6 +292,7 @@ export async function sendTx(req: {
   // the headroom costs nothing.
   const gas = await client.estimateContractGas({ ...req, account } as any)
   const hash = await wc.writeContract({ ...(request as any), gas: (gas * 130n) / 100n })
+  opts?.onSent?.(hash)   // signed and sent: the caller can say it is now waiting on the chain, not the wallet
   let rcpt
   try {
     rcpt = await client.waitForTransactionReceipt({ hash, timeout: 180_000 })
