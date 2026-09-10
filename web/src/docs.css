@@ -138,6 +138,13 @@
   margin: 10px 2px 0;
 }
 .fig text { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+/* a phone squeezes a 720-unit drawing into ~340px and its 13px labels into 6px
+   (mobile pass 2026-09-10): keep the drawing legible and let it scroll sideways
+   inside its own box, as the tables do */
+@media (max-width: 640px) {
+  .fig { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .fig svg { min-width: 600px; }
+}
 
 .dtable { width: 100%; border-collapse: collapse; margin: 6px 0 18px; font-size: var(--t-sm); }
 .dtable th, .dtable td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--ib-line, #1e2b25); }
