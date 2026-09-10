@@ -12,7 +12,7 @@ import {
   type VaultPool, type VaultPosition,
 } from './vaultdata'
 import { planZap, snapWidth } from './zap'
-import { CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
+import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { connect, disconnect, errText, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
@@ -494,6 +494,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     return previewRanges(shape, pool.tick, vp.tickSpacing, widthSpacings, shells, contractSell)
   }, [shapesOn, expert, pool, shape, widthSpacings, shells, contractSell, vp.tickSpacing, widthTooWide, widthTooNarrow, curveTooWide])
   useEffect(() => { onPreview?.(shape === STRATEGY_SPOT ? null : preview) }, [preview, shape, onPreview])
+
   /** "lo – hi" in shown prices, whichever tick is which */
   const span = (r: ShapeRange) => {
     const a = shownPrice(vp, tickToPrice(r.lower, vp.token0.decimals, vp.token1.decimals))
@@ -524,6 +525,61 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const ethSpendable = balances && balances.eth > GAS_DUST ? balances.eth - GAS_DUST : 0n
   const payEthOn = !!wethTok && payEth && ethSpendable > 0n
   const autoWrap = payEthOn && wethGap > 0n && !!canWrap
+
+  // "match" and "fill both" (user, 2026-09-10): a wallet's two balances are rarely in
+  // the band's ratio, and max on both sides handed the zap most of one token to sell
+  // ($10 of WETH and all the UP). The band, not the depositor, sets the ratio: fill
+  // the other side from the one typed, or both to the most the wallet can place
+  // without a swap. A spot band is one range; a curve's shells hold their weight
+  // shares by value, so the group's ratio is the weighted sum of the shells'.
+  const bandNeed = useMemo(() => {
+    if (!pool || (shape !== STRATEGY_SPOT && shape !== STRATEGY_CURVE) || widthTooWide || widthTooNarrow || curveTooWide) return null
+    let ranges: ShapeRange[]
+    if (shape === STRATEGY_SPOT) {
+      const r = centred(pool.tick, vp.tickSpacing, widthSpacings)
+      ranges = r ? [{ lower: r[0], upper: r[1], weightBps: 10_000 }] : []
+    } else ranges = preview ?? previewRanges(shape, pool.tick, vp.tickSpacing, widthSpacings, shells, contractSell)
+    const sqrtP = Math.pow(1.0001, pool.tick / 2), px = sqrtP * sqrtP
+    let n0 = 0, n1 = 0
+    for (const r of ranges) {
+      const n = needPerLiquidity(sqrtP, r.lower, r.upper)
+      const val = n.amount0 * px + n.amount1        // token1 per unit of liquidity in this range
+      if (!(val > 0)) continue
+      const L = r.weightBps / val                    // the range's capital share, as liquidity
+      n0 += L * n.amount0; n1 += L * n.amount1
+    }
+    return n0 > 0 && n1 > 0 ? { amount0: n0, amount1: n1 } : null
+  }, [pool, shape, widthSpacings, shells, contractSell, preview, vp.tickSpacing, widthTooWide, widthTooNarrow, curveTooWide])
+  /** what the other side needs for `amt` on `side`, 2% over: the surplus comes straight back */
+  const counterpart = (side: 0 | 1, amt: bigint): bigint | null => {
+    if (!bandNeed || amt <= 0n) return null
+    const x = side === 0 ? (Number(amt) * bandNeed.amount1) / bandNeed.amount0 : (Number(amt) * bandNeed.amount0) / bandNeed.amount1
+    return Number.isFinite(x) && x > 0 ? BigInt(Math.ceil(x * 1.02)) : null
+  }
+  // what each side can spend: the wallet's token, plus its ETH on the WETH side when paying with ETH
+  const spendable0 = (balances?.t0 ?? 0n) + (wethTok === vp.token0 && payEthOn ? ethSpendable : 0n)
+  const spendable1 = (balances?.t1 ?? 0n) + (wethTok === vp.token1 && payEthOn ? ethSpendable : 0n)
+  const [matchNote, setMatchNote] = useState<{ text: string; v0: string; v1: string } | null>(null)
+  const matchFrom = (side: 0 | 1) => {
+    let want = counterpart(side, side === 0 ? a0 : a1)
+    if (want == null) return
+    const cap = side === 0 ? spendable1 : spendable0
+    const [mine, other] = side === 0 ? [vp.token0, vp.token1] : [vp.token1, vp.token0]
+    const short = want > cap
+    if (short) want = cap
+    const v = formatUnits(want, other.decimals)
+    ;(side === 0 ? setV1 : setV0)(v)
+    setMatchNote(short ? { text: `your ${other.symbol} covers less than that — filled to the balance; the ${mine.symbol} beyond it comes straight back`,
+                          v0: side === 0 ? v0 : v, v1: side === 0 ? v : v1 } : null)
+  }
+  const balancedMax = useMemo(() => {
+    if (!bandNeed || !balances) return null
+    const need1 = counterpart(0, spendable0)
+    if (need1 != null && need1 <= spendable1) return { d0: spendable0, d1: need1 }
+    const need0 = counterpart(1, spendable1)
+    return need0 != null ? { d0: need0 > spendable0 ? spendable0 : need0, d1: spendable1 } : null
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bandNeed, balances, spendable0, spendable1])
   /** Wrap what the typed WETH amount needs beyond the wallet's WETH, from the
    *  LIVE balance: a retry after a failed deposit must not wrap a second time
    *  on stale numbers. Nothing to do when the wallet already holds enough. */
@@ -702,7 +758,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     setV0(''); setV1(''); onDone()
   })
 
-  const balRow = (tok: { symbol: string; decimals: number }, bal: bigint | undefined, set: (s: string) => void, off = false) => {
+  const balRow = (tok: { symbol: string; decimals: number }, bal: bigint | undefined, set: (s: string) => void, off = false, side: 0 | 1 = 0) => {
+    const other = side === 0 ? vp.token1 : vp.token0
+    const otherAmt = side === 0 ? a1 : a0
     // the WETH side, paying with ETH: the wallet's ETH counts, and max takes both
     const plusEth = tok === wethTok && payEthOn ? ethSpendable : 0n
     const total = bal !== undefined ? bal + plusEth : undefined
@@ -712,6 +770,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         {plusEth > 0n && bal !== undefined && <> + {fmt(plusEth, 18, 4)} ETH</>}
         {total !== undefined && total > 0n && !off && (
           <button className="linkbtn" onClick={() => set(formatUnits(total, tok.decimals))}>max</button>
+        )}
+        {bandNeed && !off && otherAmt > 0n && (
+          <button className="linkbtn" title={`fill ${tok.symbol} to what the band needs beside the ${other.symbol} entered`}
+                  onClick={() => matchFrom(side === 0 ? 1 : 0)}>match {other.symbol}</button>
         )}
       </span>
     )
@@ -755,18 +817,29 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 <span>{vp.token0.symbol}{off0 && <span className="dim"> · not for this order</span>}</span>
                 <input placeholder={off0 ? '—' : '0.0'} value={v0} disabled={off0}
                   onChange={(e) => setV0(num(e.target.value))} inputMode="decimal" />
-                {balRow(vp.token0, balances?.t0, setV0, off0)}
+                {balRow(vp.token0, balances?.t0, setV0, off0, 0)}
               </label>
               <label>
                 <span>{vp.token1.symbol}{off1 && <span className="dim"> · not for this order</span>}</span>
                 <input placeholder={off1 ? '—' : '0.0'} value={v1} disabled={off1}
                   onChange={(e) => setV1(num(e.target.value))} inputMode="decimal" />
-                {balRow(vp.token1, balances?.t1, setV1, off1)}
+                {balRow(vp.token1, balances?.t1, setV1, off1, 1)}
               </label>
             </>
           )
         })()}
       </div>
+      {balancedMax && balancedMax.d0 > 0n && balancedMax.d1 > 0n && (
+        <div className="matchrow dim">
+          the most both sides can place at this band without a swap:{' '}
+          <em>{fmt(balancedMax.d0, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol}</em> +{' '}
+          <em>{fmt(balancedMax.d1, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}</em>
+          <button className="linkbtn" onClick={() => {
+            setV0(formatUnits(balancedMax.d0, vp.token0.decimals)); setV1(formatUnits(balancedMax.d1, vp.token1.decimals)); setMatchNote(null)
+          }}>fill both</button>
+        </div>
+      )}
+      {matchNote && matchNote.v0 === v0 && matchNote.v1 === v1 && <div className="wrapnote">{matchNote.text}</div>}
       {wethTok && balances && balances.eth > GAS_DUST && (
         <div className="zapnote">
           <label className="check">

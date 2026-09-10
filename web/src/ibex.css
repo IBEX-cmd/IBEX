@@ -222,6 +222,8 @@ button.act.newpos { margin-left: 12px; }
 .delayfield { display: inline-flex; gap: 6px; align-items: center; }
 .delayfield input { width: 64px; }
 .balrow { font-size: 12px; }
+.matchrow { font-size: 12px; margin-top: -4px; }
+.matchrow em { font-style: normal; color: var(--ib-text, #dfe7e2); font-variant-numeric: tabular-nums; }
 .wrapnote { font-size: 13px; color: var(--ib-warn, #e0b341); }
 .depnote { font-size: 13px; align-self: center; }
 .zapnote { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; font-size: 13px; }
