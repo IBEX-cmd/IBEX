@@ -10,7 +10,7 @@ import {
   type ISeriesApi, type ISeriesPrimitive, type SeriesAttachedParameter, type Time,
 } from 'lightweight-charts'
 import {
-  priceLabel, pricePrecision, quoteInToken0, shownPrice, STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, tickToPrice,
+  priceLabel, pricePrecision, quoteInToken0, shownPrice, STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT, tickToPrice,
   type VaultPool, type VaultPosition,
 } from './vaultdata'
 import type { ShapeRange } from './shapes'
@@ -373,7 +373,11 @@ export default function BandChart({ vp, positions, tick, preview }: {
       const inRange = tick != null && tick >= p.tickLower && tick < p.tickUpper
       const color = inRange ? GREEN_DIM : WARN
       const tag = many ? `#${p.id} ` : ''
-      if (!p.ranges) {
+      // a V1 band, or a V2 spot band (one range, strategy spot): the band and its two
+      // edges. Before 2026-09-10 a V2 spot took the flank branch below: a faint red
+      // fill as if it were an ask, and no edge lines (user: "band not showing on the
+      // chart", the first V2 position).
+      if (!p.ranges || p.strategy === STRATEGY_SPOT) {
         fills.push({ ...edges(p.tickLower, p.tickUpper), fill: inRange ? 'rgba(61,220,132,0.13)' : 'rgba(224,179,65,0.11)' })
         const { lo, hi } = edges(p.tickLower, p.tickUpper)
         line(hi, color, `${tag}max`); line(lo, color, `${tag}min`)
