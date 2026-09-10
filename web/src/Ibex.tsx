@@ -907,6 +907,31 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           <ProfileCards recs={recs} sel={profile}
             onSel={(k, pr) => { setProfile(k); setWidthPct((pr.width_bps / 100).toString()); setDelay(pr.delay_s) }} />
           <span className="dim recnote">band shapes from recorded pool behaviour · updated {recAge}</span>
+          {/* the profiles are measured for a $1,000 position; keeper gas is a fixed cost per
+              move, so at a small size a churny band eats itself (user, 2026-09-11: the
+              "balanced" 2% band at $5/day gas on a $65 deposit). Say it here, in the
+              deposit's own numbers, and point at the cheapest profile offered. */}
+          {(() => {
+            const pr = profile ? recs.profiles[profile] : null
+            const gas = pr?.gas_usd_day
+            if (!pr || gas == null || !priceInfo || priceInfo.usd1 == null || a0 < 0n || a1 < 0n) return null
+            const depUsd = ((Number(a0) / 10 ** vp.token0.decimals) * priceInfo.price + Number(a1) / 10 ** vp.token1.decimals) * priceInfo.usd1
+            if (!(depUsd > 0)) return null
+            const share = (gas / depUsd) * 100
+            if (share < 1) return null
+            const cheapest = PROFILE_ORDER.map((k) => [k, recs.profiles[k]] as const)
+              .filter(([k, p]) => p && k !== profile && p.gas_usd_day != null && p.gas_usd_day < gas)
+              .sort((x, y) => x[1]!.gas_usd_day! - y[1]!.gas_usd_day!)[0]
+            const income = (pr.fees_pct_day ?? 0) + (pr.emis_pct_day ?? 0)
+            return (
+              <span className="recnote warn">
+                at this size, keeping the {profile} band costs about {fmtUsd(gas)} a day from your tank — {share.toFixed(share < 10 ? 1 : 0)}% of
+                the deposit every day{income > 0 && <>, against a recorded income of {income.toFixed(1)}%/day</>}. Gas is the same whatever
+                your size; the profiles are measured for a $1,000 position.
+                {cheapest && <> The {cheapest[0]} band costs {fmtUsd(cheapest[1]!.gas_usd_day!)} a day.</>}
+              </span>
+            )
+          })()}
         </>
       )}
       {!expert && !recs && (
