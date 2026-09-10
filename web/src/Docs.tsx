@@ -824,8 +824,17 @@ export default function Docs({ onHome, scrollTo = null }: {
           conservative, balanced, aggressive — differing in width and in how
           long price must sit outside the band before the keeper moves it. Wider
           and slower means fewer rebalances and less realised loss; narrower and
-          faster means more fees and more churn. If you would rather set the
-          numbers yourself, expert mode does that.
+          faster means more fees and more churn. Each is the best-earning width
+          the recorded history found under its own rule: <em>aggressive</em> is
+          any width, moved after 5 minutes; <em>balanced</em> must have moved at
+          most three times a day and been in range at least half the time, moved
+          after 15 minutes; <em>conservative</em> at most twice a day and never
+          narrower than twenty spacings, moved after an hour. A pool where no
+          width meets a rule simply does not offer that profile. The figures are
+          measured for a $1,000 position, and keeper gas is the same whatever
+          your size, so the form says when a profile would cost a real share of
+          a smaller deposit every day. If you would rather set the numbers
+          yourself, expert mode does that.
         </p>
         <p>
           <strong>4. Deposit.</strong> Enter one token or both — see{' '}
