@@ -766,9 +766,14 @@ export default function Docs({ onHome, scrollTo = null }: {
           sometimes exactly what you want.
         </p>
         <p>
-          <strong>Wrapping ETH.</strong> If a pool wants WETH and you hold native
-          ETH, the deposit screen offers to wrap the shortfall for you before
-          depositing, so it is one flow rather than a detour.
+          <strong>Pay with ETH.</strong> If a pool wants WETH and you hold native
+          ETH, the deposit screen counts that ETH toward the WETH side: the balance
+          line and <em>max</em> include it, and whatever the deposit needs beyond
+          the WETH you hold is wrapped first, as one extra signature, then the
+          deposit runs. A little ETH is always kept back for gas. It is on by
+          default whenever the wallet holds ETH; untick <em>pay with ETH</em> and
+          the WETH side comes from your WETH balance only, with a manual wrap
+          offered when it falls short.
         </p>
         <p>
           <strong>Zap.</strong> If what you hold does not match what the band
