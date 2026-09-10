@@ -141,6 +141,7 @@ const CBBTC = '0xCEC185eB182c47d1bA1EFc84e6959e18cd620Be4' as const
 // Uni-lane memes (user-picked 2026-08-31; young pools, no telemetry yet)
 const IF = '0x232CDFc415D10b673845D83Dc02ba2eaBe7e30d1' as const
 const JUGGERNAUT = '0xD7321801CAae694090694Ff55A9323139F043B88' as const
+const FRONG = '0x6245e67affA44a23077f0Ea7f981a8DC743a0c47' as const
 const POOLS_T = '0x385b36Ff682Ab4C76E7c37A66b96aABC466471d5' as const
 const RVH = '0x96765066f6a040a21EB027167D2315B707c82633' as const   // Ravenhood (user-added 2026-09-02)
 const AUSD = '0x4f11d7603D1B0D0f021Db552D8A6d88d7fa38ecf' as const  // Arrow USD, 18 decimals (user-added 2026-09-02)
@@ -302,6 +303,15 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'WETH / JUGGERNAUT', venue: 'up',
     pool: '0x038c8887edDD3D107bAD196C10f9A7395Ae269DD',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'JUGGERNAUT', decimals: 18, addr: JUGGERNAUT },
+    tickSpacing: 200, gauged: true,
+  },
+  // Listed 2026-09-10 on V2 only (satellite v7 queue → execute, reward adapter V2);
+  // ~1.9 WETH deep, gauge live at ~94 UP/day: a small pool, and the card says so.
+  {
+    poolId: pid('up:WETH/FRONG:ts200'),
+    label: 'WETH / FRONG', venue: 'up',
+    pool: '0x9334BbCBE77C0883d704f71Db35CCF636639334c',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'FRONG', decimals: 18, addr: FRONG },
     tickSpacing: 200, gauged: true,
   },
   // Uni lane carries the fee tier in the label: WETH/USDG lists at two tiers,
