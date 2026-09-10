@@ -1739,7 +1739,10 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
           <button className="vtab" onClick={onBoard}>← all pools</button>
           <span className="vtab on">{focusPool?.label ?? 'my positions'}</span>
         </div>
-        <input className="addr" placeholder="your address 0x…" value={addr}
+        {/* the box is for looking at any address; once a wallet is connected it only
+            repeats the account chip, so on a phone it makes way for the content
+            (mobile pass 2026-09-10). Disconnect and it is back. */}
+        <input className={`addr ${account ? 'connected' : ''}`} placeholder="your address 0x…" value={addr}
           onChange={(e) => setAddr(e.target.value.trim())} spellCheck={false} />
         {account
           ? <button className="wallet on" title="click to disconnect" onClick={() => disconnect()}>{short(account)}</button>

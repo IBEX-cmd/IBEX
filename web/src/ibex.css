@@ -155,6 +155,7 @@
 
 @media (max-width: 640px) {
   .addr { margin-left: 0; min-width: 0; flex: 1 1 100%; }
+  .addr.connected { display: none; }   /* connected: the account chip already says who */
 }
 
 /* ── write layer ─────────────────────────────────────────────────────────── */
