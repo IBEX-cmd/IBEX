@@ -295,6 +295,15 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'AI', decimals: 18, addr: AI },
     tickSpacing: 200, gauged: true,
   },
+  // Listed 2026-09-10 on V2 only (satellite v7 queue → execute, reward adapter V2); the
+  // pool's observation ring was raised to 360 the same day. ~2 WETH deep, gauge live.
+  {
+    poolId: pid('up:WETH/JUGGERNAUT:ts200'),
+    label: 'WETH / JUGGERNAUT', venue: 'up',
+    pool: '0x038c8887edDD3D107bAD196C10f9A7395Ae269DD',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'JUGGERNAUT', decimals: 18, addr: JUGGERNAUT },
+    tickSpacing: 200, gauged: true,
+  },
   // Uni lane carries the fee tier in the label: WETH/USDG lists at two tiers,
   // and the tier is real information on every card.
   {
