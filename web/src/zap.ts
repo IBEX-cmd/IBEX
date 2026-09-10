@@ -161,8 +161,12 @@ export function planZap(args: {
   // than is actually there.
   let amountIn = BigInt(Math.floor(q.amountIn))
   if (amountIn > held) amountIn = held
-  // Below a thousandth of the side being sold the swap is all fee and no fit.
-  if (amountIn <= 0n || held === 0n || (amountIn * 1000n) / held === 0n) return null
+  // Below 4% of the side being sold the swap is all fee and no fit: the vault
+  // returns the sliver a band cannot place, which costs nothing, while a swap
+  // that size pays the pool fee (1% on some pools) to fix a rounding gap. "fill
+  // both" leaves exactly such a gap by design (2% over on the matched side), and
+  // the form was still offering to balance it (2026-09-10).
+  if (amountIn <= 0n || held === 0n || (amountIn * 100n) / held < 4n) return null
 
   const expectedOut = q.sellToken0 ? q.post1 - Number(args.bal1) : q.post0 - Number(args.bal0)
   const minOut = BigInt(Math.floor(Math.max(0, expectedOut) * (1 - args.slippageBps / 10_000)))
