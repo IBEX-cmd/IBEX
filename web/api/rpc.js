@@ -20,6 +20,11 @@
 // Env (Vercel project settings): DWELLIR_API_KEY — a key of its own
 // ("vercel-proxy"), NOT the box's IP-whitelisted one: function egress IPs are
 // not stable. Revocable in the Dwellir dashboard on its own.
+// LOGS_RPC_URL (2026-09-11): a full JSON-RPC URL, key in its path (Alchemy
+// style), used INSTEAD of Dwellir when set. Dwellir capped eth_getLogs at 500
+// blocks on the Developer plan that afternoon, which refuses every dashboard
+// query that scans from the deploy block; Alchemy serves any range under 10k
+// logs. The URL is never logged or echoed. Either upstream missing -> 503.
 const DWELLIR = 'https://api-robinhood-mainnet-archive.n.dwellir.com/'
 const ADDR = /^0x[0-9a-fA-F]{40}$/
 const HEX = /^0x[0-9a-fA-F]{1,16}$/
@@ -130,13 +135,22 @@ export function upstreamBody(body) {
   return { jsonrpc: '2.0', id: body.id ?? 1, method: 'eth_getLogs', params: [filter] }
 }
 
+/** Where the validated query goes: LOGS_RPC_URL when set (must be https),
+ *  else Dwellir with its key header; null when neither is configured. */
+export function upstream(env) {
+  const u = String(env.LOGS_RPC_URL || '').trim()
+  if (u) return u.startsWith('https://') ? { url: u, headers: {} } : null
+  const key = env.DWELLIR_API_KEY
+  return key ? { url: DWELLIR, headers: { 'x-api-key': key } } : null
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
     return res.status(405).json({ error: 'POST only' })
   }
-  const key = process.env.DWELLIR_API_KEY
-  if (!key) return res.status(503).json({ error: 'relay not configured' })
+  const up = upstream(process.env)
+  if (!up) return res.status(503).json({ error: 'relay not configured' })
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown'
   if (throttled(ip)) return res.status(429).json({ error: 'slow down' })
   if (+(req.headers['content-length'] || 0) > MAX_BODY) return res.status(413).json({ error: 'too large' })
@@ -148,10 +162,10 @@ export default async function handler(req, res) {
   // platform 500 or a function held open for minutes (audit 2026-09-07)
   let r, text
   try {
-    r = await fetch(DWELLIR, {
+    r = await fetch(up.url, {
       method: 'POST',
       redirect: 'error',   // never carry the key across a redirect
-      headers: { 'content-type': 'application/json', 'x-api-key': key },
+      headers: { 'content-type': 'application/json', ...up.headers },
       body: JSON.stringify(upstreamBody(body)),
       signal: AbortSignal.timeout(15_000),
     })

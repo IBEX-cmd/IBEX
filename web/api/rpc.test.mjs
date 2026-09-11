@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 // be dropped, never widened (gate review 2026-09-09)
 const DIAMOND = '0xcbbe2a5c3a22be749d5ddf24e9534f98951983e2'
 process.env.V2_CONTRACTS = ` ${DIAMOND.toUpperCase()} , not-an-address, 0x1234`
-const { validLogsRequest, upstreamBody } = await import('./rpc.js')
+const { validLogsRequest, upstreamBody, upstream } = await import('./rpc.js')
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const POOL = '0xEbc250ae14467403029D4943CA4ad4B53B511f34'
@@ -50,4 +50,10 @@ for (const [body, re] of cases) {
 const up = upstreamBody(req({ address: VAULT, topics: [CREATED], fromBlock: '0x2a12e83', toBlock: 'latest', extra: 'x' }, { junk: true }))
 assert.deepEqual(Object.keys(up.params[0]).sort(), ['address', 'fromBlock', 'toBlock', 'topics'])
 assert.deepEqual(Object.keys(up).sort(), ['id', 'jsonrpc', 'method', 'params'])
-console.log(`rpc.test: ${cases.length + 2} accept/reject cases ok`)
+// upstream choice (2026-09-11): LOGS_RPC_URL wins when set and is https; Dwellir with
+// its key header otherwise; nothing configured -> null (the handler answers 503)
+assert.equal(upstream({}), null)
+assert.deepEqual(upstream({ DWELLIR_API_KEY: 'k' }), { url: 'https://api-robinhood-mainnet-archive.n.dwellir.com/', headers: { 'x-api-key': 'k' } })
+assert.deepEqual(upstream({ DWELLIR_API_KEY: 'k', LOGS_RPC_URL: ' https://x.example/v2/abc ' }), { url: 'https://x.example/v2/abc', headers: {} })
+assert.equal(upstream({ DWELLIR_API_KEY: 'k', LOGS_RPC_URL: 'http://x.example/v2/abc' }), null)   // never plain http
+console.log(`rpc.test: ${cases.length + 6} accept/reject cases ok`)
