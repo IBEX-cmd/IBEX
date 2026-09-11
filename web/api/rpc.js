@@ -12,7 +12,9 @@
 // Scope, deliberately narrow: POST, one JSON-RPC request, eth_getLogs only,
 // one address, forwarded verbatim; Dwellir's JSON comes back as-is (errors
 // included) so viem treats the relay like any RPC. Per-instance throttle as a
-// speed bump. Not configured (no key) -> 503, and the client's fallback
+// speed bump; the global per-IP cap (120 per 60 s, 429) is a Vercel Firewall
+// rule on this path since 2026-09-11, enforced at the edge before the
+// function runs. Not configured (no key) -> 503, and the client's fallback
 // transport moves on to the public RPCs.
 //
 // Env (Vercel project settings): DWELLIR_API_KEY — a key of its own
