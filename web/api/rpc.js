@@ -175,8 +175,16 @@ export default async function handler(req, res) {
       error: { code: -32000, message: 'relay upstream unreachable' } })
   }
   // upstream HTTP failures (403 key, 5xx) become a JSON-RPC error the client
-  // can read; a JSON-RPC error from the node passes through untouched
+  // can read; a JSON-RPC error from the node passes through untouched — also
+  // when it rides on a 4xx status, as Alchemy's do (a range or size refusal
+  // is the message the client needs, not "upstream 400"; 2026-09-11)
   if (!r.ok) {
+    let j = null
+    try { j = JSON.parse(text) } catch { /* not JSON: fall through */ }
+    if (j && j.jsonrpc === '2.0' && j.error && typeof j.error.message === 'string') {
+      return res.status(200).json({ jsonrpc: '2.0', id: body.id ?? 1,
+        error: { code: Number(j.error.code) || -32000, message: String(j.error.message).slice(0, 300) } })
+    }
     return res.status(200).json({ jsonrpc: '2.0', id: body.id ?? 1,
       error: { code: -32000, message: `relay upstream ${r.status}` } })
   }
