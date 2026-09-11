@@ -61,10 +61,13 @@ const PRICE_TOPICS = new Set([
   '0xcf2aa50876cdfbb541206f89af0ee78d44a2abf8d328e37fa4917f982149848a', // Sync
 ])
 const MAX_PRICE_SPAN = 900_000
-const VAULT_CONTRACTS = new Set([
+const V1_CONTRACTS = new Set([
   '0xa5d95af71bba66b1f3b31db657b5fa76f9c5f8ed', // vault proxy
   '0x78f6e54bd2bd433ac13ac7eb55e7321a34c68fa1', // IbexGasBank (ActionCharged)
   '0xe1eb68a9203928d4cf88ac4be03ee894d0e6ddb8', // StakingManager (ProtocolFeesDistributed, ReferralPaymentRedirected)
+])
+const VAULT_CONTRACTS = new Set([
+  ...V1_CONTRACTS,
   // IBEX V2 once deployed: the diamond, its gas bank and its StakingManager, from
   // the Vercel env (V2_CONTRACTS, comma-separated) so no redeploy is needed to
   // admit them; malformed entries are dropped, never widened
@@ -127,6 +130,68 @@ export function validLogsRequest(body) {
 
 /** The upstream request rebuilt from the validated fields only — nothing the
  *  client sent beyond them travels to Dwellir. */
+// ── the box's own index of vault events (2026-09-11) ──────────────────────
+// Every provider we can reach caps eth_getLogs far below the dashboard's
+// from-deploy-block scans (Dwellir 500 blocks on our plan, permanent). So the
+// box keeps the vault-event logs itself (scripts/log_index.py) and publishes
+// them to Vercel Blob; vault-event queries are answered from that file here,
+// and only the price-window events still travel upstream. The file is public
+// chain data. Missing, malformed or stale (> 30 min) -> the upstream as before.
+const INDEX_BASE = process.env.LOGS_INDEX_BASE || 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/'
+const INDEX_TTL_MS = 60_000, INDEX_STALE_S = 1800
+const indexCache = new Map()   // kind -> { at, etag, file, p: Promise<file | null> }
+/** The published index for one contract set: { generated, head, contracts, logs }
+ *  or null. Re-fetched at most once a minute per instance, conditionally (an
+ *  unchanged file costs a 304, not the multi-MB body); a failed fetch is not
+ *  cached, so the next request retries (review 2026-09-11). */
+async function indexFile(kind) {
+  const hit = indexCache.get(kind)
+  if (hit && Date.now() - hit.at < INDEX_TTL_MS) return hit.p
+  const prev = hit?.file || null, etag = hit?.etag || null
+  const p = (async () => {
+    try {
+      const r = await fetch(`${INDEX_BASE}logs_${kind}.json?t=${Math.floor(Date.now() / INDEX_TTL_MS)}`,
+        { signal: AbortSignal.timeout(8_000), headers: etag ? { 'if-none-match': etag } : {} })
+      let file = prev
+      if (r.status !== 304) {
+        if (!r.ok) throw new Error(String(r.status))
+        const j = await r.json()
+        if (!j || !Array.isArray(j.logs) || typeof j.generated !== 'number' || !Array.isArray(j.contracts)) throw new Error('shape')
+        file = j
+        indexCache.set(kind, { at: Date.now(), etag: r.headers.get('etag'), file, p: Promise.resolve(file) })
+      }
+      if (!file || Date.now() / 1000 - file.generated > INDEX_STALE_S) return null
+      return file
+    } catch {
+      indexCache.delete(kind)
+      return null
+    }
+  })()
+  indexCache.set(kind, { at: Date.now(), etag, file: prev, p })
+  return p
+}
+
+/** The validated filter applied to indexed logs: exact address, positional
+ *  topics (null = any, array = any of), inclusive block range. */
+export function filterIndexed(logs, f) {
+  const addr = f.address.toLowerCase()
+  const from = f.fromBlock === 'latest' ? Infinity : parseInt(f.fromBlock, 16)
+  const to = f.toBlock === undefined || f.toBlock === 'latest' ? Infinity : parseInt(f.toBlock, 16)
+  const want = f.topics.map((t) => t === null ? null : Array.isArray(t) ? t.map((x) => x.toLowerCase()) : t.toLowerCase())
+  return logs.filter((l) => {
+    if (l.address !== addr) return false
+    const bn = parseInt(l.blockNumber, 16)
+    if (bn < from || bn > to) return false
+    for (let i = 0; i < want.length; i++) {
+      const w = want[i]
+      if (w === null) continue
+      const have = (l.topics[i] || '').toLowerCase()
+      if (Array.isArray(w) ? !w.includes(have) : have !== w) return false
+    }
+    return true
+  })
+}
+
 export function upstreamBody(body) {
   const f = body.params[0]
   const filter = { address: f.address, topics: f.topics }
@@ -157,6 +222,18 @@ export default async function handler(req, res) {
   const body = req.body
   const bad = validLogsRequest(body)
   if (bad) return res.status(400).json({ error: bad })
+  const f = body.params[0]
+  if (!PRICE_TOPICS.has(f.topics[0].toLowerCase())) {
+    const kind = V1_CONTRACTS.has(f.address.toLowerCase()) ? 'v1' : 'v2'
+    const idx = await indexFile(kind)
+    // only for contracts the file names: a contract admitted through the env but
+    // not yet indexed must go upstream, not get an empty answer (review 2026-09-11)
+    if (idx && idx.contracts.includes(f.address.toLowerCase())) {
+      res.setHeader('cache-control', 'no-store')
+      res.setHeader('x-ibex-source', 'index')
+      return res.status(200).json({ jsonrpc: '2.0', id: body.id ?? 1, result: filterIndexed(idx.logs, f) })
+    }
+  }
   // a thrown fetch (DNS, reset, the redirect:'error' path) or a hung socket
   // becomes the same JSON-RPC error the client already handles, instead of a
   // platform 500 or a function held open for minutes (audit 2026-09-07)

@@ -1054,7 +1054,44 @@ const ACTION_CHARGED_EVT = {
  *  in the first, a quiet one may need a day (~860k blocks). The public RPC caps
  *  a query at 10k logs, so a window that errors is simply skipped — a pool that
  *  busy has already answered from a smaller one. */
-const LOOKBACK = [2_000n, 20_000n, 200_000n, 900_000n]
+const LOOKBACK = [400n, 2_000n, 20_000n, 200_000n, 900_000n]
+
+// ── the box's price index (2026-09-11) ──────────────────────────────────────
+// Every log provider we can reach caps eth_getLogs far below these windows
+// (Dwellir 500 blocks on our plan, permanent), so the price at a block comes
+// from the recorder's telemetry: one [block, sqrtPriceX96] sample per 5 minutes
+// per recorded pool, published per pool by scripts/log_index.py. The log
+// windows above stay as the fallback (a 400-block window still fits) and for
+// blocks older than the index.
+const PRICE_INDEX_BASE = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/price/'
+const priceSeries = new Map<string, Promise<[number, string][] | null>>()
+function fetchPriceSeries(pool: string): Promise<[number, string][] | null> {
+  const key = pool.toLowerCase()
+  let p = priceSeries.get(key)
+  if (!p) {
+    p = fetch(`${PRICE_INDEX_BASE}${key}.json?v=${Math.floor(Date.now() / 300_000)}`, { cache: 'no-store' })
+      .then((r) => r.ok ? r.json() : null)
+      .then((j) => Array.isArray(j?.samples) && j.samples.length ? j.samples as [number, string][] : null)
+      .catch(() => null)
+    priceSeries.set(key, p)
+    setTimeout(() => priceSeries.delete(key), 300_000)
+  }
+  return p
+}
+/** The index's last sample at or before `block`, as token1 per token0 in human
+ *  units; null when the block is before the index or the pool is not in it. A
+ *  sample more than ~10 minutes (2400 blocks) before the block is returned as
+ *  `stale: true` so the caller can try the chain first. */
+async function priceFromIndex(pool: string, dec0: number, dec1: number, block: bigint): Promise<{ price: number; stale: boolean } | null> {
+  const samples = await fetchPriceSeries(pool)
+  if (!samples) return null
+  const b = Number(block)
+  if (b < samples[0][0]) return null
+  let lo = 0, hi = samples.length - 1
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (samples[mid][0] <= b) lo = mid; else hi = mid - 1 }
+  const sp = Number(samples[lo][1]) / 2 ** 96
+  return { price: sp * sp * 10 ** (dec0 - dec1), stale: b - samples[lo][0] > 2400 }
+}
 
 /** Pool price (token1 per token0, human units) at `block`: the sqrt price of
  *  the last Swap at or before it. Null when the pool had no trade in the day
@@ -1062,6 +1099,8 @@ const LOOKBACK = [2_000n, 20_000n, 200_000n, 900_000n]
 export async function fetchPoolPriceAt(
   pool: `0x${string}`, dec0: number, dec1: number, block: bigint,
 ): Promise<number | null> {
+  const idx = IS_TESTNET ? null : await priceFromIndex(pool, dec0, dec1, block)
+  if (idx && !idx.stale) return idx.price
   for (const span of LOOKBACK) {
     try {
       const logs = await logClient.getLogs({
@@ -1072,6 +1111,7 @@ export async function fetchPoolPriceAt(
         return sp * sp * 10 ** (dec0 - dec1)
       }
     } catch { /* window too busy or transient — try the next */ }
+    if (idx) return idx.price   // the chain's short window did not answer: the index's sample is close enough
   }
   return null
 }
@@ -1091,6 +1131,21 @@ export async function fetchHubUsdAt(symbol: string, block: bigint): Promise<numb
   }
   if (symbol === 'UP') {
     if (IS_TESTNET) return null
+    let viaIndex: number | null = null
+    // a listed WETH/UP V3 pool is in the price index; the UP/USDG V2 pair's
+    // Sync logs stay as the fallback
+    for (const vp of VAULT_POOLS) {
+      const s0 = vp.token0.symbol, s1 = vp.token1.symbol
+      if (!((s0 === 'WETH' && s1 === 'UP') || (s0 === 'UP' && s1 === 'WETH'))) continue
+      const idx = await priceFromIndex(vp.pool, vp.token0.decimals, vp.token1.decimals, block)
+      if (!idx) continue
+      const weth = await fetchHubUsdAt('WETH', block)
+      if (weth == null) break
+      const upInWeth = s0 === 'UP' ? idx.price : 1 / idx.price   // token1 per token0
+      if (!(upInWeth > 0)) continue
+      if (!idx.stale) return upInWeth * weth
+      viaIndex = upInWeth * weth   // a sample >10 min before the block: the chain first, this as the fallback
+    }
     for (const span of LOOKBACK) {
       try {
         const logs = await logClient.getLogs({
@@ -1101,6 +1156,7 @@ export async function fetchHubUsdAt(symbol: string, block: bigint): Promise<numb
           if (reserve0 && reserve1) return (Number(reserve1) / 1e6) / (Number(reserve0) / 1e18)
         }
       } catch { /* next window */ }
+      if (viaIndex != null) return viaIndex
     }
   }
   return null

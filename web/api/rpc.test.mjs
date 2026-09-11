@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 // be dropped, never widened (gate review 2026-09-09)
 const DIAMOND = '0xcbbe2a5c3a22be749d5ddf24e9534f98951983e2'
 process.env.V2_CONTRACTS = ` ${DIAMOND.toUpperCase()} , not-an-address, 0x1234`
-const { validLogsRequest, upstreamBody, upstream } = await import('./rpc.js')
+const { validLogsRequest, upstreamBody, upstream, filterIndexed } = await import('./rpc.js')
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const POOL = '0xEbc250ae14467403029D4943CA4ad4B53B511f34'
@@ -56,4 +56,14 @@ assert.equal(upstream({}), null)
 assert.deepEqual(upstream({ DWELLIR_API_KEY: 'k' }), { url: 'https://api-robinhood-mainnet-archive.n.dwellir.com/', headers: { 'x-api-key': 'k' } })
 assert.deepEqual(upstream({ DWELLIR_API_KEY: 'k', LOGS_RPC_URL: ' https://x.example/v2/abc ' }), { url: 'https://x.example/v2/abc', headers: {} })
 assert.equal(upstream({ DWELLIR_API_KEY: 'k', LOGS_RPC_URL: 'http://x.example/v2/abc' }), null)   // never plain http
-console.log(`rpc.test: ${cases.length + 6} accept/reject cases ok`)
+// the index filter (2026-09-11): address, positional topics with null / any-of, block range
+const L = (address, topics, bn) => ({ address, topics, blockNumber: '0x' + bn.toString(16), data: '0x' })
+const T1 = '0x' + 'aa'.repeat(32), T2 = '0x' + 'bb'.repeat(32), A = '0x' + '11'.repeat(32), B = '0x' + '22'.repeat(32)
+const IDX = [L(VAULT.toLowerCase(), [T1, A], 100), L(VAULT.toLowerCase(), [T1, B], 200), L(VAULT.toLowerCase(), [T2, A], 300), L('0x' + '99'.repeat(20), [T1, A], 400)]
+const pick = (f) => filterIndexed(IDX, f).map((l) => parseInt(l.blockNumber, 16))
+assert.deepEqual(pick({ address: VAULT, topics: [T1], fromBlock: '0x0', toBlock: 'latest' }), [100, 200])
+assert.deepEqual(pick({ address: VAULT, topics: [T1, B], fromBlock: '0x0' }), [200])
+assert.deepEqual(pick({ address: VAULT, topics: [T1, [A, B]], fromBlock: '0x65', toBlock: '0xc8' }), [200])
+assert.deepEqual(pick({ address: VAULT, topics: [null, A], fromBlock: '0x0', toBlock: 'latest' }), [100, 300])
+assert.deepEqual(pick({ address: VAULT.toUpperCase().replace('0X', '0x'), topics: [T1.toUpperCase().replace('0X', '0x')], fromBlock: '0x0' }), [100, 200])
+console.log(`rpc.test: ${cases.length + 11} accept/reject cases ok`)

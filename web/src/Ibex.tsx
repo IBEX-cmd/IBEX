@@ -1490,6 +1490,9 @@ function loadTrace(p: VaultPosition, vp: VaultPool): Promise<DepositTrace> {
     .then(async (base) => ({ base, real: base ? await fetchRealPnlInputs(base, vp, p.owner, p.kind).catch(() => null) : null }))
     .catch(() => ({ base: null, real: null }))
   traceCache.set(key, { at: Date.now(), t })
+  // a deposit made a minute ago is not in the box's index yet (it publishes
+  // every minute): an empty trace is kept for one minute, not ten
+  t.then((r) => { if (!r.base) traceCache.set(key, { at: Date.now() - TRACE_TTL_MS + 60_000, t }) })
   return t
 }
 function useDepositTrace(p: VaultPosition, vp: VaultPool): DepositTrace | 'loading' {
