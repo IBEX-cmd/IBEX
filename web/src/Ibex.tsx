@@ -229,10 +229,27 @@ const pk = (p: VaultPosition) => `${p.kind}:${p.id}`
 
 /** One gas tank. Each vault meters through its own bank, so with V2 live a
  *  wallet can have two; the label says which. */
-function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK, label = 'Keeper gas' }: {
+/** One keeper move per shape, as the tank card prices it: a band re-centre, a
+ *  three-shell curve re-cut, a bid-ask flank re-cut, a limit settlement — the
+ *  form's defaults, from the same model as the form's own cost line (shapes.tsx,
+ *  fork rehearsal 2026-09-09). Lived on the board's cards 2026-09-10/11; moved
+ *  here because the card was getting messy (user). */
+const SHAPE_MOVES: [string, number, number][] = [
+  ['band', STRATEGY_SPOT, 1], ['curve', STRATEGY_CURVE, 3], ['bid-ask', STRATEGY_BIDASK, 2], ['limit', STRATEGY_LIMIT, 1],
+]
+const fmtMove = (wei: bigint, ethUsd: number | null) => {
+  const eth = Number(wei) / 1e18
+  if (ethUsd == null) return `${eth.toFixed(eth >= 0.01 ? 3 : 4)} ETH`
+  const usd = eth * ethUsd
+  return usd >= 1 ? `$${usd.toFixed(2)}` : `${Math.round(usd * 100)}¢`
+}
+
+function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK, label = 'Keeper gas', baseFee = null, ethUsd = null }: {
   tank: { balance: bigint; floor: bigint; active: boolean } | null
   owner: `0x${string}`; isOwner: boolean; run: Runner; busy: string
   bank?: `0x${string}`; label?: string
+  /** today's basefee and ETH price: with them the V2 card prices one move per shape */
+  baseFee?: bigint | null; ethUsd?: number | null
 }) {
   // V1's actions are ~0.85M gas; a V2 shape re-cut is 4–5M, so the V2 tank starts bigger
   const isV2 = bank !== GAS_BANK
@@ -254,8 +271,16 @@ function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK, label = 'K
       <div className="tankbar"><div className="fill" style={{ width: `${pct}%` }} /></div>
       <div className="tankmeta">
         <span>{bal.toFixed(5)} ETH</span>
-        <span className="dim">floor {floor.toFixed(3)} · charged per action, withdraw any time{isV2 && ' · a shape re-cut costs about 0.002–0.005 ETH: keep several of those'}</span>
+        <span className="dim">floor {floor.toFixed(3)} · charged per action, withdraw any time{isV2 && baseFee == null && ' · a shape re-cut costs about 0.002–0.005 ETH: keep several of those'}</span>
       </div>
+      {isV2 && baseFee != null && (
+        <div className="tankmoves dim"
+          title="What one keeper move charges this tank at today's basefee, per shape: a band re-centre, a three-shell curve re-cut, a bid-ask flank re-cut, a limit-order settlement. From the same model as the deposit form's cost line; a busy block can double it. Keep several moves' worth in the tank.">
+          one keeper move at today's gas · {SHAPE_MOVES.map(([name, st, n], i) => (
+            <span key={name}>{i > 0 && ' · '}{name} <em>{fmtMove(recutCostWei(recutGas(st, n), baseFee), ethUsd)}</em></span>
+          ))}
+        </div>
+      )}
       {isOwner && (
         <div className="tankact">
           <input value={amt} onChange={(e) => setAmt(num(e.target.value))} inputMode="decimal" />
@@ -1881,7 +1906,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       {/* with V2 live the V2 tank is the one that matters for new positions; the V1
           tank stays visible while the wallet still has V1 positions or gas in it */}
       {valid && V2_ON && <TankCard tank={tank2} owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy}
-                                    bank={GAS_BANK2!} label="Keeper gas · V2" />}
+                                    bank={GAS_BANK2!} label="Keeper gas · V2" baseFee={baseFee} ethUsd={ethUsd} />}
       {valid && (!V2_ON || positions.some((p) => p.kind === 'v1') || (tank?.balance ?? 0n) > 0n) && (
         <TankCard tank={tank} owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy}
                   label={V2_ON ? 'Keeper gas · V1' : 'Keeper gas'} />

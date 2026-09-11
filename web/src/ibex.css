@@ -347,8 +347,8 @@ button.act.newpos { margin-left: 12px; }
 .pcstats em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* a band that lost to holding over the window: said in a muted red, not hidden */
 .pcstats .neg em { color: var(--ib-red, #e06c6c); }
-.pcshapes { font-size: 12px; color: var(--ib-dim, #8b9a92); font-variant-numeric: tabular-nums; }
-.pcshapes em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; }
+.tankmoves { margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tankmoves em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; }
 .pick { color: var(--ib-green, #3ddc84); font-weight: 600; }
 .sortbar { font-size: 13px; margin: 6px 0 0; }
 .sortbar .linkbtn { color: var(--ib-dim, #8b9a92); text-decoration: none; }
