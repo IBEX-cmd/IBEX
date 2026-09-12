@@ -150,7 +150,11 @@ const DJT = '0x1D11f0496982706C5e14A514D4E79F2e6BdE4516' as const
 // three more Robinhood stock tokens (official beacon, verified 2026-09-12), V2 listings
 const QQQ = '0xD5f3879160bc7c32ebb4dC785F8a4F505888de68' as const
 const TTWO = '0x5e81213613b6B86EaB4c6c50d718d34359459786' as const
-const IBM = '0x980dcf6766FA79f5Cf0c4AAdb3ab477ff15a9619' as const    // Trump Media wrapper (scout candidate, listed 2026-09-04)
+const IBM = '0x980dcf6766FA79f5Cf0c4AAdb3ab477ff15a9619' as const
+// the up. stock lanes of 2026-09-12 bring three tokens the vault had not held (official beacon, LP probe clean)
+const GLD = '0xC9a981FEE1F9DEc688bb123ccDeCc63D0deBFC4e' as const
+const COIN = '0x6330D8C3178a418788dF01a47479c0ce7CCF450b' as const
+const INTC = '0xc72b96e0E48ecd4DC75E1e45396e26300BC39681' as const    // Trump Media wrapper (scout candidate, listed 2026-09-04)
 const RBLX = '0xF0C4BF4C582cb3836e98394b1d4e7B7281101bE8' as const   // Roblox wrapper (scout candidate, listed 2026-09-04)
 const CHUMP = '0x0E0d2C89a5a019FE1cF762e5e33187631DACC21B' as const  // Chump Coin (vetted + listed 2026-09-09, claude-mem #14685)
 const MICRODUCK = '0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-07)
@@ -325,6 +329,79 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'USDG / STONKBROKER', venue: 'up',
     pool: '0x3319CaF98A5C6C947Cb7e6eC6D45d0a8CA090668',
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'STONKBROKER', decimals: 18, addr: STONKBROKER },
+    tickSpacing: 60, gauged: true,
+  },
+  // 2026-09-12, V2 only: the up. stock lanes — every gauged Robinhood-stock pool on up. with
+  // $25k+ of book (AAPL $339k down to INTC $25k), all paying UP; the first stock pools with
+  // emissions rather than fees. Rings raised to 360 where needed, probes clean.
+  {
+    poolId: pid('up:USDG/AAPL:ts60'),
+    label: 'USDG / AAPL', venue: 'up',
+    pool: '0x19D55ABa3E5d2C389B7011c634725136dFDcaE33',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'AAPL', decimals: 18, addr: AAPL },
+    tickSpacing: 60, gauged: true,
+  },
+  {
+    poolId: pid('up:USDG/GLD:ts10'),
+    label: 'USDG / GLD', venue: 'up',
+    pool: '0xc9dc17b3fa4d12022E980B1e8Ed118d29c58F2a8',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'GLD', decimals: 18, addr: GLD },
+    tickSpacing: 10, gauged: true,
+  },
+  {
+    poolId: pid('up:USDG/MSFT:ts60'),
+    label: 'USDG / MSFT', venue: 'up',
+    pool: '0x4230750b3C69AE6054A3F778d75Adc2e9A27D70f',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'MSFT', decimals: 18, addr: MSFT },
+    tickSpacing: 60, gauged: true,
+  },
+  {
+    poolId: pid('up:GOOGL/USDG:ts60'),
+    label: 'GOOGL / USDG', venue: 'up',
+    pool: '0xE279774B0Bf7e23E4f4aaf3c7bbC552BC5A92A28',
+    token0: { symbol: 'GOOGL', decimals: 18, addr: GOOGL }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 60, gauged: true,
+  },
+  {
+    poolId: pid('up:SPCX/USDG:ts10'),
+    label: 'SPCX / USDG', venue: 'up',
+    pool: '0x9d590437ABaAe12cf9fE0627cAF4CFd633152599',
+    token0: { symbol: 'SPCX', decimals: 18, addr: SPCX }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 10, gauged: true,
+  },
+  {
+    poolId: pid('up:TSLA/USDG:ts60'),
+    label: 'TSLA / USDG', venue: 'up',
+    pool: '0x77BF6D7D6F18C2c0cA0673f95af96a8812a3cb86',
+    token0: { symbol: 'TSLA', decimals: 18, addr: TSLA }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 60, gauged: true,
+  },
+  {
+    poolId: pid('up:SPY/USDG:ts60'),
+    label: 'SPY / USDG', venue: 'up',
+    pool: '0x5aD1A528CD9DE3962CB6C75fF250e434887479C1',
+    token0: { symbol: 'SPY', decimals: 18, addr: SPY }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 60, gauged: true,
+  },
+  {
+    poolId: pid('up:USDG/COIN:ts60'),
+    label: 'USDG / COIN', venue: 'up',
+    pool: '0xF13a2d87E13904E0B38270686D5953A7D8207b91',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'COIN', decimals: 18, addr: COIN },
+    tickSpacing: 60, gauged: true,
+  },
+  {
+    poolId: pid('up:USDG/NVDA:ts60'),
+    label: 'USDG / NVDA', venue: 'up',
+    pool: '0x18A5aF4E442F8be68968Cc1f00D537F8af2D12Cd',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'NVDA', decimals: 18, addr: NVDA },
+    tickSpacing: 60, gauged: true,
+  },
+  {
+    poolId: pid('up:USDG/INTC:ts60'),
+    label: 'USDG / INTC', venue: 'up',
+    pool: '0x6290Be6e6913708866E6f17eaf3F4FCC7d3fdF67',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'INTC', decimals: 18, addr: INTC },
     tickSpacing: 60, gauged: true,
   },
   // Uni lane carries the fee tier in the label: WETH/USDG lists at two tiers,
