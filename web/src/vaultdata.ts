@@ -146,7 +146,11 @@ const POOLS_T = '0x385b36Ff682Ab4C76E7c37A66b96aABC466471d5' as const
 const RVH = '0x96765066f6a040a21EB027167D2315B707c82633' as const   // Ravenhood (user-added 2026-09-02)
 const AUSD = '0x4f11d7603D1B0D0f021Db552D8A6d88d7fa38ecf' as const  // Arrow USD, 18 decimals (user-added 2026-09-02)
 const STRIKE = '0x5aeD379A72BD2533371d153135c47d5EB61BaBc8' as const  // Strike (OAKToken, fixed supply; scout candidate, user-added 2026-09-03)
-const DJT = '0x1D11f0496982706C5e14A514D4E79F2e6BdE4516' as const    // Trump Media wrapper (scout candidate, listed 2026-09-04)
+const DJT = '0x1D11f0496982706C5e14A514D4E79F2e6BdE4516' as const
+// three more Robinhood stock tokens (official beacon, verified 2026-09-12), V2 listings
+const QQQ = '0xD5f3879160bc7c32ebb4dC785F8a4F505888de68' as const
+const TTWO = '0x5e81213613b6B86EaB4c6c50d718d34359459786' as const
+const IBM = '0x980dcf6766FA79f5Cf0c4AAdb3ab477ff15a9619' as const    // Trump Media wrapper (scout candidate, listed 2026-09-04)
 const RBLX = '0xF0C4BF4C582cb3836e98394b1d4e7B7281101bE8' as const   // Roblox wrapper (scout candidate, listed 2026-09-04)
 const CHUMP = '0x0E0d2C89a5a019FE1cF762e5e33187631DACC21B' as const  // Chump Coin (vetted + listed 2026-09-09, claude-mem #14685)
 const MICRODUCK = '0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-07)
@@ -314,6 +318,15 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'FRONG', decimals: 18, addr: FRONG },
     tickSpacing: 200, gauged: true,
   },
+  // Listed 2026-09-12 on V2 only: the fourth STONKBROKER pool, USDG-quoted on the 60
+  // spacing; gauge live, the scout's best gauged net over the recorded week.
+  {
+    poolId: pid('up:USDG/STONKBROKER:ts60'),
+    label: 'USDG / STONKBROKER', venue: 'up',
+    pool: '0x3319CaF98A5C6C947Cb7e6eC6D45d0a8CA090668',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'STONKBROKER', decimals: 18, addr: STONKBROKER },
+    tickSpacing: 60, gauged: true,
+  },
   // Uni lane carries the fee tier in the label: WETH/USDG lists at two tiers,
   // and the tier is real information on every card.
   {
@@ -356,6 +369,30 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'USDG / RBLX · 0.3%', venue: 'uni',
     pool: '0x1BDB8e3A79Cb1a7F228808739311E23098D33d43',
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'RBLX', decimals: 18, addr: RBLX },
+    tickSpacing: 60, gauged: false,
+  },
+  // 2026-09-12, V2 only: three more stock lanes from the scout's top net-yield rows —
+  // QQQ for capacity ($34k, 94% in range), TTWO and IBM for yield (0.8–0.9%/day net).
+  // Tokens are Robinhood's own (official beacon), so they are in the keeper's stock set.
+  {
+    poolId: pid('uni:USDG/QQQ:f500'),
+    label: 'USDG / QQQ · 0.05%', venue: 'uni',
+    pool: '0xD60A5d14dB690B7Afad71F76B108071D7175597d',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'QQQ', decimals: 18, addr: QQQ },
+    tickSpacing: 10, gauged: false,
+  },
+  {
+    poolId: pid('uni:TTWO/USDG:f3000'),
+    label: 'TTWO / USDG · 0.3%', venue: 'uni',
+    pool: '0xD9Ab4b7fAe6DC2f7020134Ec744A8F53Ef3E5E24',
+    token0: { symbol: 'TTWO', decimals: 18, addr: TTWO }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: pid('uni:USDG/IBM:f3000'),
+    label: 'USDG / IBM · 0.3%', venue: 'uni',
+    pool: '0x8cD848ce18b829C5c769AFf27164078bB52e0E97',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'IBM', decimals: 18, addr: IBM },
     tickSpacing: 60, gauged: false,
   },
   {
