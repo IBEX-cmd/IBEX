@@ -414,3 +414,8 @@ button.act.newpos { margin-left: 12px; }
 .stakechoice .seg button.on { background: var(--ib-green-dim, #1f7a4c); color: var(--ib-text, #dfe7e2); }
 .stakechoice .recnote { flex-basis: 100%; }
 .stakechoice .recnote em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; }
+
+/* the board's search (2026-09-16): ticker or contract address, both venues */
+.searchbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0 0; font-size: 13px; }
+.searchbar input { width: min(100%, 360px); background: var(--ib-panel, #111714); color: var(--ib-text, #dfe7e2); border: 1px solid var(--ib-line, #1e2b25); border-radius: 8px; padding: 8px 12px; font: inherit; font-family: ui-monospace, "IBM Plex Mono", monospace; }
+.searchbar input:focus { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }

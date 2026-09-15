@@ -74,6 +74,8 @@ export default function Pools({ onOpen, onHome }: {
   const [venue, setVenue] = useState<Venue>('up')
   const [recs, setRecs] = useState<BandRecs | null>(null)
   const [sort, setSort] = useState<Sort>('picks')
+  // search by ticker or contract address (a token's or the pool's); a query looks across both venues
+  const [query, setQuery] = useState('')
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
 
   const balOf = (vp: VaultPool) => {
@@ -88,7 +90,10 @@ export default function Pools({ onOpen, onHome }: {
     return !!b && (b.capacity_usd ?? 0) >= PICK_MIN_CAPACITY_USD
       && b.in_range_pct >= PICK_MIN_IN_RANGE && netOf(vp) >= PICK_MIN_NET_PCT_DAY
   }
-  const lane = VAULT_POOLS.filter((p) => p.venue === venue)
+  const q = query.trim().toLowerCase()
+  const matches = (p: VaultPool) => !q || [p.label, p.token0.symbol, p.token1.symbol, p.pool, p.token0.addr, p.token1.addr, p.poolId]
+    .some((s) => s.toLowerCase().includes(q))
+  const lane = (q ? VAULT_POOLS : VAULT_POOLS.filter((p) => p.venue === venue)).filter(matches)
   // `|| 0`: two unmeasured pools are both -Infinity, and -Infinity minus
   // -Infinity is NaN, which a sort comparator must never return (the order of
   // such pairs became engine-dependent)
@@ -152,6 +157,10 @@ export default function Pools({ onOpen, onHome }: {
             </p>
             <BandMotif />
           </div>
+          <p className="searchbar">
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="search a ticker or contract address" aria-label="search pools" spellCheck={false} />
+            {q && <span className="dim">{lane.length === 0 ? 'no listed pool matches — a pool has to be listed on IBEX before it can be used' : `${lane.length} match${lane.length === 1 ? '' : 'es'} across both venues`}</span>}
+          </p>
           {recs && (
             <p className="sortbar dim">
               order:{' '}
