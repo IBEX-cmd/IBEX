@@ -546,6 +546,18 @@ export default function Docs({ onHome, scrollTo = null }: {
           the band file, and read the capacity beside it before the rate.
         </p>
         <p>
+          <strong>Why it is far below the venue&apos;s &ldquo;max APR&rdquo;.</strong> up.&apos;s pool
+          page shows figures in the tens of thousands of percent. That number is the gauge&apos;s
+          reward rate divided by the smallest position that could capture it: one tick step wide,
+          0.1% on a spacing-10 pool. Liquidity packed that tightly is enormous per dollar, so the
+          per-dollar rate is astronomical, and it counts only the moments the price sits inside
+          that sliver, with no impermanent loss and no re-cuts. It is a best-case instant, not a
+          return. The figure here is what a $1,000 band at the shown width earned over the recorded
+          days with the real keeper rules, time out of range and re-cuts included. On SPCX/USDG the
+          venue showed 67,158% while the recorder measured 0.7% a day for a 1%-wide band and 0.25% for
+          a 3%-wide one, net of impermanent loss. Both are honest; only one is what stays in your wallet.
+        </p>
+        <p>
           <strong>The net figure is the one the order is built on.</strong> Each
           card also shows what the balanced band netted per day over the
           recorded window: emissions on gauged pools, trading fees on fee-lane
