@@ -48,6 +48,8 @@ export const VAULT_ABI = [
       { name: 'tickSpacing', type: 'int24' }, { name: 'active', type: 'bool' },
       { name: 'positionAdapter', type: 'address' }, { name: 'rewardAdapter', type: 'address' }] },
   { name: 'performanceFeeBps', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  // the emissions-or-fees choice (2026-09-16): false when the owner chose swap fees; absent before the cut
+  { name: 'stakingEnabled', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'bool' }] },
   // referrals (2026-09-06): who referred a wallet, and the share the vault pays a referrer
   { name: 'referrer', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'address' }] },
   { name: 'referralFeeBps', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
@@ -97,6 +99,14 @@ export const STRATEGY_CURVE = 1
 export const STRATEGY_BIDASK = 2
 export const STRATEGY_LIMIT = 3
 
+const MAX_U128 = (1n << 128n) - 1n
+const NFPM_COLLECT_ABI = [
+  { name: 'collect', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ name: 'params', type: 'tuple', components: [
+      { name: 'tokenId', type: 'uint256' }, { name: 'recipient', type: 'address' },
+      { name: 'amount0Max', type: 'uint128' }, { name: 'amount1Max', type: 'uint128' }] }],
+    outputs: [{ name: 'amount0', type: 'uint256' }, { name: 'amount1', type: 'uint256' }] },
+] as const
 export const NFPM_MIN_ABI = [
   { name: 'positions', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }],
     outputs: [{ type: 'uint96' }, { type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'int24' },
@@ -617,6 +627,10 @@ export interface VaultPosition {
   /** false when the gauge does not know this position — the deposit-time
    *  stake failed and it is earning no emissions (audit 2026-09-07) */
   staked: boolean
+  /** V2: false when the owner chose swap fees over emissions (setStaking / deposit flag); undefined on V1 */
+  stakingEnabled?: boolean
+  /** V2, unstaked ranges: swap fees sitting in the NFT, not yet collected (a static collect) */
+  accrued0?: bigint; accrued1?: bigint
   liquidity?: bigint
   /** V2: the position's shape (STRATEGY_*); V1 is always spot */
   strategy: number
@@ -808,6 +822,28 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
   // one liquidity read per range, all positions in one multicall
   const flat = kept.flatMap(({ p }) => p.ranges.map((r) => ({ poolId: p.poolId, tokenId: r.tokenId, manager: r.manager })))
   const liq = await fetchLiquidity(flat)
+  // the emissions-or-fees choice: one view per position; before the cut that added it the
+  // call fails and every position reads as staking, which is what it is
+  const choice = await client.multicall({
+    contracts: kept.map(({ id }) => ({ address: vault, abi: VAULT2_ABI, functionName: 'stakingEnabled', args: [id] } as const)),
+    allowFailure: true,
+  })
+  const enabled = choice.map((c) => c.status === 'success' ? (c.result as boolean) : true)
+  // fees accruing inside an unstaked range: a static collect as the diamond (the NFT owner)
+  const accrued = await Promise.all(kept.map(async ({ p }, i) => {
+    if (enabled[i]) return null
+    let a0 = 0n, a1 = 0n
+    for (const r of p.ranges) {
+      try {
+        const { result } = await client.simulateContract({
+          address: r.manager, abi: NFPM_COLLECT_ABI, functionName: 'collect', account: vault,
+          args: [{ tokenId: r.tokenId, recipient: vault, amount0Max: MAX_U128, amount1Max: MAX_U128 }],
+        })
+        a0 += result[0]; a1 += result[1]
+      } catch { /* a range the manager refuses to quote: shown as nothing accrued */ }
+    }
+    return [a0, a1] as const
+  }))
   let k = 0
   const positions: VaultPosition[] = kept.map(({ id, p }) => {
     const ranges: PositionRange[] = p.ranges.map((r) => ({
@@ -825,7 +861,9 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
       depositedAt: Number(p.depositTimestamp),
       cumulativeFees0: p.cumulativeFees0, cumulativeFees1: p.cumulativeFees1, cumulativeRewards: p.cumulativeRewards,
       pendingUp: 0n,
-      staked: true,
+      staked: enabled[kept.findIndex((x) => x.id === id)],
+      stakingEnabled: enabled[kept.findIndex((x) => x.id === id)],
+      accrued0: accrued[kept.findIndex((x) => x.id === id)]?.[0], accrued1: accrued[kept.findIndex((x) => x.id === id)]?.[1],
       liquidity: spot ? ranges[0].liquidity : undefined,
       strategy: p.strategy,
       // a spot position keeps V1's single-range reads (liquidity, tokenId); a
@@ -973,6 +1011,13 @@ export const VAULT2_WRITE_ABI = [
        'NotAShape', 'WrongSideAmounts', 'CloseOnFillOnlyForLimit', 'BadExpiry', 'ShapeTooWide', 'BadRangeCount',
        'BadWidth', 'RangeAtBoundary', 'NotRebalanceable', 'RangeUnchanged', 'InvalidShapeWidth'] as const)
     .map((name) => ({ name, type: 'error', inputs: [] } as const)),
+  // the emissions-or-fees choice (2026-09-16): the deposit with a trailing `stake`, and the switch on a live position
+  { name: 'deposit', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'bytes32' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint24' },
+             { type: 'uint256' }, { type: 'bool' }, { type: 'bool' }, { type: 'uint256' }, { type: 'address' }, { type: 'bool' }],
+    outputs: [{ type: 'uint256' }] },
+  { name: 'setStaking', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'uint256' }, { type: 'bool' }], outputs: [] },
 ] as const
 
 export const GAS_BANK_WRITE_ABI = [
@@ -1335,6 +1380,9 @@ export interface BandProfile {
   // share of the in-range book — an estimate) and UP emissions (gauge rate ×
   // this band's share of staked liquidity — measured). Present since 2026-08-30.
   fees_pct_day?: number; emis_pct_day?: number
+  // the other side of the emissions-or-fees choice (2026-09-16): the swap fees this band
+  // would earn OUT of the gauge (equals fees_pct_day on a fee-lane pool)
+  fees_if_unstaked_pct_day?: number
 }
 /** Annualised income of a band profile, fees + emissions, before impermanent
  *  loss and gas: the APR shown on the board and dashboard (user decision

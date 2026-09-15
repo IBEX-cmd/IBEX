@@ -405,3 +405,12 @@ button.act.newpos { margin-left: 12px; }
 /* pool header: name · gauged · + new position on the left, price on the right */
 .pooltitle { display: flex; align-items: center; flex-wrap: wrap; }
 .recstamp { margin: 8px 0 0; font-size: 12px; }
+
+/* the emissions-or-fees choice on the deposit form (2026-09-16) */
+.stakechoice { align-items: baseline; flex-wrap: wrap; gap: 8px 12px; }
+.stakechoice .lbl { color: var(--ib-dim, #8b9a92); font-size: 13px; }
+.stakechoice .seg { display: inline-flex; border: 1px solid var(--ib-line, #1e2b25); border-radius: 8px; overflow: hidden; }
+.stakechoice .seg button { background: none; border: 0; color: var(--ib-dim, #8b9a92); padding: 6px 12px; font: inherit; cursor: pointer; }
+.stakechoice .seg button.on { background: var(--ib-green-dim, #1f7a4c); color: var(--ib-text, #dfe7e2); }
+.stakechoice .recnote { flex-basis: 100%; }
+.stakechoice .recnote em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; }

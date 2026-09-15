@@ -1212,6 +1212,17 @@ export default function Docs({ onHome, scrollTo = null }: {
           treasury.
         </p>
         <p>
+          <strong>Emissions or fees.</strong> On a gauged up. pool a staked position earns UP
+          emissions and hands its swap fees to the gauge&apos;s voters; an unstaked one keeps the
+          swap fees and earns no UP. Since September 2026 every V2 position on such a pool carries
+          that choice: it is set on the deposit form (emissions by default) and switchable on the
+          position card at any time. The form shows both sides in the recorder&apos;s own numbers for
+          the band you picked, so the choice is a comparison, not a guess. Switching to fees takes
+          the position out of the gauge at once and pays the UP earned so far; switching back
+          stakes it again. Either way the keeper keeps the band the same and the performance fee
+          applies to whichever income the position earns.
+        </p>
+        <p>
           A band move does not swap, so it pays no fee to the pool — see{' '}
           <Jump to="snuggle">Not a rebalancer</Jump>. Its only cost is the gas
           charged to your tank.

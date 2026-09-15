@@ -421,6 +421,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const [delay, setDelay] = useState(900)
   const [auto, setAuto] = useState(true)
   const [comp, setComp] = useState(true)
+  // the emissions-or-fees choice on a gauged pool (V2, 2026-09-16): staked = UP emissions,
+  // unstaked = the pool's swap fees. Emissions by default; the line under it says which
+  // side the recorder measured higher for this band
+  const [stake, setStake] = useState(true)
   const [profile, setProfile] = useState<string | null>(null)
   const [zapOn, setZapOn] = useState(true)
   const [pool, setPool] = useState<{ tick: number; feePips: number; liquidity: number } | null>(null)
@@ -741,8 +745,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     if (d0 > 0n && d1 > 0n) {
       await sendTx({
         address: DEPOSIT_VAULT, abi: DEPOSIT_ABI, functionName: 'deposit',
-        // the referrer travels only on the first deposit; the vault ignores it after that
-        args: [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, referrerFor(account)],
+        // the referrer travels only on the first deposit; the vault ignores it after that.
+        // Choosing fees on a gauged pool takes the overload with the trailing flag (V2 only)
+        args: (DEPOSIT_KIND === 'v2' && vp.gauged && !stake
+          ? [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, referrerFor(account), false]
+          : [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, referrerFor(account)]) as never,
       }, sent).catch(plain)
     } else {
       const tok = d0 > 0n ? vp.token0 : vp.token1
@@ -750,6 +757,14 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         address: DEPOSIT_VAULT, abi: DEPOSIT_ABI, functionName: 'depositSingleSided',
         args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, effWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, referrerFor(account)],
       }, sent).catch(plain)
+      if (DEPOSIT_KIND === 'v2' && vp.gauged && !stake) {
+        // the one-token deposit has no flag on chain: the choice is a second signature on
+        // the position it just made (the newest of the wallet's positions)
+        step('switch to fees · confirm in your wallet')
+        const ids = await client.readContract({ address: VAULT2!, abi: VAULT2_ABI, functionName: 'userPositions', args: [account as `0x${string}`] }) as readonly bigint[]
+        const newest = ids.reduce((m, x) => x > m ? x : m, 0n)
+        if (newest > 0n) await sendTx({ address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'setStaking', args: [newest, false] })
+      }
     }
     zapped.current = null
     setV0(''); setV1(''); onDone()
@@ -1069,6 +1084,30 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         )}
         <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
       </div>
+      {DEPOSIT_KIND === 'v2' && vp.gauged && shape === STRATEGY_SPOT && (() => {
+        // the numbers behind the choice: this band's measured emissions against the swap
+        // fees it would earn out of the gauge, from the same recorder window as the profiles
+        const pr = recs ? (!expert && profile ? recs.profiles[profile] : recs.profiles.balanced) : null
+        const em = pr?.emis_pct_day, fe = pr?.fees_if_unstaked_pct_day
+        const both = em != null && fe != null
+        const feesWin = both && fe > em * 1.1, emisWin = both && em > fe * 1.1
+        return (
+          <div className="deprow stakechoice">
+            <span className="lbl">earn</span>
+            <span className="seg">
+              <button type="button" className={stake ? 'on' : ''} onClick={() => setStake(true)}>UP emissions</button>
+              <button type="button" className={!stake ? 'on' : ''} onClick={() => setStake(false)}>swap fees</button>
+            </span>
+            <span className="recnote dim">
+              {both
+                ? <>for this band the recorder measured emissions ≈ <em>{em.toFixed(2)}%/day</em> and swap fees ≈ <em>{fe.toFixed(2)}%/day</em>
+                    {feesWin ? ' — fees pay more here right now' : emisWin ? ' — emissions pay more here right now' : ' — about even'}. </>
+                : null}
+              staked positions earn UP and hand their swap fees to the gauge&apos;s voters; unstaked ones keep the fees and earn no UP. switchable later on the card.
+            </span>
+          </div>
+        )
+      })()}
       {shape !== STRATEGY_SPOT ? (
         <div className="deprow">
           <button className="act primaryact" disabled={bad || !!busy} onClick={submitShape}>
@@ -2073,7 +2112,12 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             match the checkbox labels that set them. */}
                         {isLimit ? null : p.autoSnuggle ? <span className="chip on">auto-rebalance</span> : <span className="chip">manual</span>}
                         {p.autoCompound && <span className="chip on">auto-compound</span>}
-                        {vp.gauged && !p.staked && (
+                        {vp.gauged && p.kind === 'v2' && (
+                          p.stakingEnabled === false
+                            ? <span className="chip" title="the owner chose the pool's swap fees over UP emissions for this position (switchable below)">earning swap fees</span>
+                            : <span className="chip on" title="staked in the pool's gauge: earns UP emissions; its swap fees go to the gauge's voters (switchable below)">earning UP</span>
+                        )}
+                        {vp.gauged && !p.staked && p.stakingEnabled !== false && (
                           <span className="chip warn" title="the gauge does not hold this position, so it earns no emissions — press Stake in gauge below">not staked</span>
                         )}
                       </span>
@@ -2117,6 +2161,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       <span className="dim">
                         earned {fmt(p.cumulativeFees0, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} ·{' '}
                         {fmt(p.cumulativeFees1, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}
+                        {((p.accrued0 ?? 0n) > 0n || (p.accrued1 ?? 0n) > 0n) && (
+                          <span title="swap fees sitting in the position's NFT, not yet collected: they reach you (minus the performance fee) at a claim, a re-cut or a close">
+                            {' '}· accruing {fmt(p.accrued0 ?? 0n, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} · {fmt(p.accrued1 ?? 0n, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}
+                          </span>
+                        )}
                         {(p.cumulativeRewards + p.pendingUp) > 0n && (
                           <span title={`${fmt(p.cumulativeRewards, 18, 4)} UP claimed + ${fmt(p.pendingUp, 18, 4)} UP accruing in the gauge`}>
                             {' '}· {fmt(p.cumulativeRewards + p.pendingUp, 18, 4)} UP
@@ -2192,20 +2241,29 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                     )}
                     {isOwner && (
                       <div className="posact">
-                        {vp.gauged && !p.staked && (
+                        {vp.gauged && !p.staked && p.stakingEnabled !== false && (
                           <button className="act primaryact" disabled={!!busy}
                             title="the deposit-time stake did not take; this stakes the position in the pool's gauge so it earns emissions"
                             onClick={() => run(`staking #${p.id}`, () => sendTx({
                               ...vaultFor(p), functionName: 'stakePosition', args: [p.id],
                             }))}>Stake in gauge</button>
                         )}
-                        {vp.gauged && p.staked && (
+                        {vp.gauged && p.staked && p.stakingEnabled !== false && (
                           <button className="act" disabled={!!busy}
                             onClick={() => run(`claiming #${p.id}`, () => sendTx({
                               ...vaultFor(p), functionName: 'claimStakingRewards', args: [p.id],
                             }))}>Claim rewards</button>
                         )}
-                        {!vp.gauged && (
+                        {vp.gauged && p.kind === 'v2' && (
+                          <button className="act ghosted" disabled={!!busy}
+                            title={p.stakingEnabled === false
+                              ? 'stakes the position in the gauge: from now it earns UP emissions and its swap fees go to the voters'
+                              : 'takes the position out of the gauge now (UP earned so far is paid out): from now it keeps the pool\'s swap fees and earns no UP'}
+                            onClick={() => run(p.stakingEnabled === false ? `switching #${p.id} to emissions` : `switching #${p.id} to fees`, () => sendTx({
+                              address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'setStaking', args: [p.id, p.stakingEnabled === false],
+                            }))}>{p.stakingEnabled === false ? 'Earn UP instead' : 'Earn fees instead'}</button>
+                        )}
+                        {(!vp.gauged || (p.kind === 'v2' && p.stakingEnabled === false)) && (
                           // fee-lane pools have no gauge, so the only way to
                           // realise fees without a rebalance or a close is
                           // the vault's harvest (gate-2 review 2026-09-07)
