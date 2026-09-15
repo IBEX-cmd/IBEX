@@ -161,7 +161,9 @@ contract KeeperFacet is PositionBase {
                 totalRebalances: pos.totalRebalances,
                 cumulativeFees0: pos.cumulativeFees0, cumulativeFees1: pos.cumulativeFees1, cumulativeRewards: pos.cumulativeRewards,
                 pool: pc.pool, token0: pc.token0, token1: pc.token1, fee: pc.fee, tickSpacing: pc.tickSpacing,
-                adapter: pc.positionAdapter, rewardAdapter: pc.rewardAdapter,
+                // an opted-out position hands the library no reward adapter: a skipped re-cut
+                // must not re-stake the old NFT (there are no rewards to split either way)
+                adapter: pc.positionAdapter, rewardAdapter: pos.noStake && rewards == 0 ? IRewardAdapter(address(0)) : pc.rewardAdapter,
                 twapInterval: s.twapInterval, slippageBps: s.slippageBps,
                 performanceFeeBps: s.performanceFeeBps, referralFeeBps: s.referralFeeBps,
                 treasury: s.treasury, stakingManager: sm, isExempt: s.feeExempt[pos.owner],
@@ -180,7 +182,7 @@ contract KeeperFacet is PositionBase {
         // goes under the manager the range was minted on, the new one under the manager
         // the pool's adapter mints on today (they differ only after a relist to another venue)
         address newMgr = pc.positionAdapter.positionManager();
-        _stake(pc, newMgr, res.newTokenId);
+        _stakeFor(positionId, pc, newMgr, res.newTokenId);
         delete s.nftToPosition[LibAppStorage.nftKey(r.manager, oldTid)];
         if (s.tokenToPosition[oldTid] == positionId) delete s.tokenToPosition[oldTid];
         s.nftToPosition[LibAppStorage.nftKey(newMgr, res.newTokenId)] = positionId;

@@ -30,7 +30,18 @@ contract PositionFacet is PositionBase {
         external nonReentrant whenNotPaused returns (uint256 positionId)
     {
         return _deposit(poolId, amount0Desired, amount1Desired, rangeWidthBps, rebalanceDelay,
-            autoSnuggleEnabled, autoCompoundEnabled, deadline, ref, false);
+            autoSnuggleEnabled, autoCompoundEnabled, deadline, ref, false, true);
+    }
+
+    /// @notice The same deposit with the emissions choice: `stake` false keeps every range of the
+    ///         position out of the gauge, so it earns the pool's swap fees instead of UP (a staked
+    ///         position's fees go to the gauge's voters). Switchable later with setStaking.
+    function deposit(bytes32 poolId, uint256 amount0Desired, uint256 amount1Desired, uint24 rangeWidthBps,
+        uint256 rebalanceDelay, bool autoSnuggleEnabled, bool autoCompoundEnabled, uint256 deadline, address ref, bool stake)
+        external nonReentrant whenNotPaused returns (uint256 positionId)
+    {
+        return _deposit(poolId, amount0Desired, amount1Desired, rangeWidthBps, rebalanceDelay,
+            autoSnuggleEnabled, autoCompoundEnabled, deadline, ref, false, stake);
     }
 
     function depositSingleSided(bytes32 poolId, address token, uint256 amount, uint24 rangeWidthBps,
@@ -41,12 +52,12 @@ contract PositionFacet is PositionBase {
         if (token != pc.token0 && token != pc.token1) revert TokenNotInPool();
         bool isToken0 = token == pc.token0;
         return _deposit(poolId, isToken0 ? amount : 0, isToken0 ? 0 : amount, rangeWidthBps, rebalanceDelay,
-            autoSnuggleEnabled, autoCompoundEnabled, deadline, ref, true);
+            autoSnuggleEnabled, autoCompoundEnabled, deadline, ref, true, true);
     }
 
     function _deposit(bytes32 poolId, uint256 amount0Desired, uint256 amount1Desired, uint24 rangeWidthBps,
         uint256 rebalanceDelay, bool autoSnuggleEnabled, bool autoCompoundEnabled, uint256 deadline, address ref,
-        bool singleSided) internal returns (uint256 positionId)
+        bool singleSided, bool stake) internal returns (uint256 positionId)
     {
         if (block.timestamp > deadline) revert DeadlineExpired();
         if (s.stakingManager == address(0)) revert StakingManagerNotSet();
@@ -67,10 +78,11 @@ contract PositionFacet is PositionBase {
             }), deadline);
         if (r.liquidity == 0) revert ZeroLiquidityMinted();
         positionId = _create(poolId, Strategy.Spot, rangeWidthBps, rebalanceDelay, autoSnuggleEnabled, autoCompoundEnabled);
+        if (!stake) s.positions[positionId].noStake = true;
         address mgr = pc.positionAdapter.positionManager();
         _addRange(positionId, mgr, r.tokenId, r.tickLower, r.tickUpper, 10_000);
         // stake sits in the manager's try/catch, as in V1: a failed stake never fails the deposit
-        _stake(pc, mgr, r.tokenId);
+        _stakeFor(positionId, pc, mgr, r.tokenId);
         emit PositionCreated(positionId, msg.sender, poolId, Strategy.Spot, r.tokenId, r.tickLower, r.tickUpper, r.liquidity, autoSnuggleEnabled);
     }
 

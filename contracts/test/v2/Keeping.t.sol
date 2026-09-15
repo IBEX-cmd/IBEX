@@ -596,6 +596,155 @@ contract V2KeepingTest is Test {
         vm.expectRevert(FundsFacet.Expired.selector);
         ff.increaseLiquidity(id, 1, 1, block.timestamp - 1);
     }
+
+    // ---------- the emissions-or-fees choice (2026-09-16) ----------
+
+    function _depositChoosingFees(address who) internal returns (uint256 id) {
+        _fund(who, 0.05 ether, 150e6);
+        vm.startPrank(who);
+        IERC20Like(WETH).approve(d, type(uint256).max);
+        IERC20Like(USDG).approve(d, type(uint256).max);
+        id = pf.deposit(POOL_ID, 0.05 ether, 150e6, 200, 0, true, false, block.timestamp + 600, address(0), false);
+        vm.stopPrank();
+    }
+
+    function test_choice_feesAtDeposit_staysUnstakedThroughRecut_andHarvests() public {
+        uint256 id = _depositChoosingFees(alice);
+        uint256 tid = pf.getPosition(id).ranges[0].tokenId;
+        assertFalse(rewAdp.isStaked(tid), "chose fees: must not be in the gauge");
+        assertFalse(rf.stakingEnabled(id));
+        assertEq(ICLGaugeLike(GAUGE).stakedValues(address(rewAdp)).length, 0, "nothing of ours in the gauge");
+        _tradeThrough();
+        uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
+        vm.prank(alice);
+        rf.harvest(id);                                    // the fee-lane path, on a gauged pool by choice
+        assertTrue(IERC20Like(USDG).balanceOf(alice) > u0 || IERC20Like(WETH).balanceOf(alice) > w0, "harvest paid the owner");
+        // a keeper re-cut keeps the choice
+        Position memory p = pf.getPosition(id);
+        _pushPriceBelow(p.ranges[0].lower);
+        vm.warp(block.timestamp + 600);
+        vm.startPrank(keeper);
+        kf.executeKeeperAction(id, 1);
+        kf.executeKeeperAction(id, 2);
+        vm.stopPrank();
+        uint256 tid2 = pf.getPosition(id).ranges[0].tokenId;
+        assertTrue(tid2 != tid, "re-cut minted a new NFT");
+        assertFalse(rewAdp.isStaked(tid2), "the new NFT must stay out of the gauge");
+        assertFalse(rf.stakingEnabled(id));
+        // add funds keeps it out too
+        _fund(alice, 0.02 ether, 60e6);
+        vm.prank(alice);
+        ff.increaseLiquidity(id, 0.02 ether, 60e6, block.timestamp + 600);
+        assertFalse(rewAdp.isStaked(tid2), "add funds must not stake an opted-out position");
+        // and withdraw still works
+        vm.warp(block.timestamp + 61);
+        vm.prank(alice);
+        pf.withdraw(id, false);
+        assertEq(pf.userPositionCount(alice), 0);
+    }
+
+    function test_choice_setStakingFalse_leavesGauge_thenTrue_returns() public {
+        uint256 id = _deposit(alice, 0, true, address(0));
+        uint256 tid = pf.getPosition(id).ranges[0].tokenId;
+        assertTrue(rewAdp.isStaked(tid), "default deposit stakes");
+        assertTrue(rf.stakingEnabled(id));
+        vm.warp(block.timestamp + 3600);                   // emissions accrue in the gauge
+        vm.prank(bob);
+        vm.expectRevert(Base.NotPositionOwner.selector);
+        rf.setStaking(id, false);
+        vm.prank(alice);
+        rf.setStaking(id, false);
+        assertFalse(rewAdp.isStaked(tid), "setStaking(false) must unstake now");
+        assertFalse(rf.stakingEnabled(id));
+        assertEq(ICLGaugeLike(GAUGE).stakedValues(address(rewAdp)).length, 0);
+        // a re-cut after the switch stays out
+        Position memory p = pf.getPosition(id);
+        _pushPriceBelow(p.ranges[0].lower);
+        vm.warp(block.timestamp + 600);
+        vm.startPrank(keeper);
+        kf.executeKeeperAction(id, 1);
+        kf.executeKeeperAction(id, 2);
+        vm.stopPrank();
+        uint256 tid2 = pf.getPosition(id).ranges[0].tokenId;
+        assertFalse(rewAdp.isStaked(tid2), "re-cut after opting out must stay unstaked");
+        // back in
+        vm.prank(alice);
+        rf.setStaking(id, true);
+        assertTrue(rewAdp.isStaked(tid2), "setStaking(true) must stake now");
+        assertTrue(rf.stakingEnabled(id));
+        vm.prank(alice);
+        vm.expectRevert(RewardsFacet.AlreadyInGauge.selector);
+        rf.stakePosition(id);
+    }
+
+    function test_choice_stakePosition_isTheEmissionsChoice() public {
+        uint256 id = _depositChoosingFees(alice);
+        assertFalse(rf.stakingEnabled(id));
+        vm.prank(alice);
+        rf.stakePosition(id);
+        assertTrue(rf.stakingEnabled(id), "an explicit stake opts back in");
+        assertTrue(rewAdp.isStaked(pf.getPosition(id).ranges[0].tokenId));
+    }
+
+    function test_choice_skippedRecut_doesNotRestake() public {
+        uint256 id = _depositChoosingFees(alice);
+        Position memory p = pf.getPosition(id);
+        uint256 tid = p.ranges[0].tokenId;
+        _pushPriceBelow(p.ranges[0].lower);
+        vm.warp(block.timestamp + 600);                    // TWAP out of range
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 1);
+        // bob buys back into the band: spot in range, TWAP still out -> the library skips the re-cut
+        vm.startPrank(bob);
+        IERC20Like(USDG).approve(ROUTER, type(uint256).max);
+        for (uint256 i; i < 30; ++i) {
+            (, int24 tick,,,,) = ICLPoolLike(POOL).slot0();
+            if (tick >= p.ranges[0].lower) break;
+            uint256 bal = IERC20Like(USDG).balanceOf(bob);
+            ISwapRouterLike(ROUTER).exactInputSingle(ISwapRouterLike.ExactInputSingleParams(USDG, WETH, int24(10), bob, block.timestamp + 1800, bal / 4, 0, 0));
+        }
+        vm.stopPrank();
+        (, int24 t2,,,,) = ICLPoolLike(POOL).slot0();
+        require(t2 >= p.ranges[0].lower && t2 < p.ranges[0].upper, "fixture: could not bring spot back");
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 2);
+        Position memory q = pf.getPosition(id);
+        assertEq(q.ranges[0].tokenId, tid, "skip must keep the NFT");
+        assertEq(q.totalRebalances, 0);
+        assertFalse(rewAdp.isStaked(tid), "a skipped re-cut must NOT re-stake an opted-out position");
+        assertEq(ICLGaugeLike(GAUGE).stakedValues(address(rewAdp)).length, 0);
+    }
+
+    function test_choice_setStakingFalse_paysAccruedUp_thenHarvests_andClaimReverts() public {
+        uint256 id = _deposit(alice, 0, true, address(0));
+        vm.warp(block.timestamp + 6 hours);                // UP accrues in the gauge
+        uint256 up0 = IERC20Like(UP_TOKEN).balanceOf(alice);
+        vm.prank(alice);
+        rf.setStaking(id, false);
+        assertTrue(IERC20Like(UP_TOKEN).balanceOf(alice) > up0, "the UP earned before the switch must reach the owner");
+        assertTrue(pf.getPosition(id).cumulativeRewards > 0);
+        _tradeThrough();
+        uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
+        vm.prank(alice);
+        rf.harvest(id);
+        assertTrue(IERC20Like(USDG).balanceOf(alice) > u0 || IERC20Like(WETH).balanceOf(alice) > w0, "fees now go to the owner");
+        vm.prank(alice);
+        vm.expectRevert(RewardsFacet.NotStaked.selector);
+        rf.claimStakingRewards(id);
+    }
+
+    function test_choice_setStakingFalse_refusingGauge_reverts() public {
+        uint256 id = _deposit(alice, 0, true, address(0));
+        vm.mockCallRevert(address(rewAdp), abi.encodeWithSelector(rewAdp.unstake.selector), "gauge refused");
+        vm.prank(alice);
+        vm.expectRevert(RewardsFacet.UnstakeFailed.selector);
+        rf.setStaking(id, false);
+        vm.clearMockedCalls();
+        assertTrue(rf.stakingEnabled(id), "the choice is not recorded while a range is still in the gauge");
+        assertTrue(rewAdp.isStaked(pf.getPosition(id).ranges[0].tokenId));
+    }
+
+
 }
 
 

@@ -183,7 +183,7 @@ contract StrategyFacet is PositionBase {
             _addRange(positionId, mgr, tid, r.lower, r.upper, r.weightBps);
             tokenIds[i] = tid;
             // a failed stake never fails the deposit (the manager's try/catch, as in V1)
-            _stake(pc, mgr, tid);
+            _stakeFor(positionId, pc, mgr, tid);
             if (i == 0) emit PositionCreated(positionId, msg.sender, p.poolId, p.strategy, tid, r.lower, r.upper, liq,
                 p.strategy == Strategy.Limit ? false : p.autoSnuggle);
         }

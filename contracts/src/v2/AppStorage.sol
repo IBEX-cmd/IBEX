@@ -47,6 +47,9 @@ struct Position {
     uint128 cumulativeRewards;
     bool sellSide;          // limit orders: true = a sell (above the price, token0 in), false = a buy
     RangeSlot[] ranges;
+    bool noStake;           // 2026-09-16: the owner chose swap fees over emissions — no range of this
+                            // position is put in a gauge (default false = staked, as every position
+                            // minted before the flag existed; appended, positions live in a mapping)
 }
 
 struct AppStorage {

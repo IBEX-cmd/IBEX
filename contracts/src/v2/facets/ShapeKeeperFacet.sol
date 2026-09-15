@@ -323,7 +323,7 @@ contract ShapeKeeperFacet is PositionBase {
         if (liq == 0) revert ZeroLiquidityMinted();
         address mgr = pc.positionAdapter.positionManager();
         _addRange(positionId, mgr, tid, lower, upper, weightBps);
-        _stake(pc, mgr, tid);
+        _stakeFor(positionId, pc, mgr, tid);
     }
 
     /// The earnings pass's inputs (fees and rewards net of the performance fee go to the

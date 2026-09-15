@@ -53,10 +53,11 @@ library V2Deploy {
     }
 
     function positionSigs() internal pure returns (string[] memory a) {
-        a = new string[](11);
+        a = new string[](12);
         a[8] = "onERC721Received(address,address,uint256,bytes)";
         a[9] = "positions(uint256)";
         a[10] = "positionOwner(uint256)";
+        a[11] = "deposit(bytes32,uint256,uint256,uint24,uint256,bool,bool,uint256,address,bool)";   // the emissions choice (2026-09-16)
         a[0] = "deposit(bytes32,uint256,uint256,uint24,uint256,bool,bool,uint256,address)";
         a[1] = "depositSingleSided(bytes32,address,uint256,uint24,uint256,bool,bool,uint256,address)";
         a[2] = "withdraw(uint256,bool)"; a[3] = "getPosition(uint256)"; a[4] = "userPositions(address)";
@@ -72,8 +73,9 @@ library V2Deploy {
     }
 
     function rewardsSigs() internal pure returns (string[] memory a) {
-        a = new string[](3);
+        a = new string[](5);
         a[0] = "stakePosition(uint256)"; a[1] = "claimStakingRewards(uint256)"; a[2] = "harvest(uint256)";
+        a[3] = "setStaking(uint256,bool)"; a[4] = "stakingEnabled(uint256)";   // the emissions choice (2026-09-16)
     }
     function keeperSigs() internal pure returns (string[] memory a) {
         a = new string[](3);

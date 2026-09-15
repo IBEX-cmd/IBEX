@@ -16,8 +16,11 @@ contract RewardsFacet is PositionBase {
     error RestakeFailed();
     error UseClaimStakingRewards();
     error NoFeesToHarvest();
+    error UnstakeFailed();
 
     event PositionStakedManually(uint256 indexed positionId, address indexed by);
+    /// The owner chose emissions (stake = true) or swap fees (false) for every range, now and on every re-cut.
+    event StakingChanged(uint256 indexed positionId, bool stake);
     /// The library already emits StakingRewardsClaimed / FeesHarvested / PerformanceFeeCollected
     /// with the amounts; this is the facet-level receipt, distinct by name and signature.
     event EmissionsClaimed(uint256 indexed positionId, address indexed owner, uint256 earned);
@@ -32,6 +35,9 @@ contract RewardsFacet is PositionBase {
         PoolConfig memory pc = s.approvedPools[pos.poolId];
         if (!pc.active) revert PoolNotApproved();
         if (address(pc.rewardAdapter) == address(0)) revert NoGauge();
+        // the operator's repair never overrides an owner who chose fees (review 2026-09-16)
+        if (msg.sender != pos.owner && pos.noStake) revert NotPositionOwner();
+        pos.noStake = false;   // an explicit stake is the emissions choice, for every re-cut to come
         StakingManager sm = StakingManager(s.stakingManager);
         bool any;
         for (uint256 i = 0; i < pos.ranges.length; i++) {
@@ -45,6 +51,53 @@ contract RewardsFacet is PositionBase {
         }
         if (!any) revert AlreadyInGauge();
         emit PositionStakedManually(positionId, msg.sender);
+    }
+
+    /// @notice The emissions-or-fees choice for a live position. `stake` false takes every
+    ///         range out of its gauge now (emissions earned so far are split and paid as on a
+    ///         claim) and keeps them out on every re-cut; `stake` true is stakePosition plus the
+    ///         choice remembered. Owner only. On a pool without a gauge only `false` is meaningful.
+    function setStaking(uint256 positionId, bool stake) external nonReentrant {
+        Position storage pos = s.positions[positionId];
+        if (pos.owner != msg.sender) revert NotPositionOwner();
+        PoolConfig memory pc = s.approvedPools[pos.poolId];
+        if (stake) {
+            if (s.paused) revert Paused();          // staking is an entry; the exit below never pauses
+            if (!pc.active) revert PoolNotApproved();
+            if (address(pc.rewardAdapter) == address(0)) revert NoGauge();
+            pos.noStake = false;
+            StakingManager sm = StakingManager(s.stakingManager);
+            for (uint256 i = 0; i < pos.ranges.length; i++) {
+                uint256 tid = pos.ranges[i].tokenId;
+                address mgr = pos.ranges[i].manager;
+                if (_isStaked(pc, mgr, tid)) continue;
+                sm.tryStake(tid, pc.rewardAdapter, pc.positionAdapter, pc.pool);
+                if (!pc.rewardAdapter.isStaked(tid)) revert RestakeFailed();
+                _noteStake(pc, mgr, tid);
+            }
+        } else {
+            pos.noStake = true;
+            uint256 earned; uint256 fees0; uint256 fees1;
+            for (uint256 i = 0; i < pos.ranges.length; i++) {
+                uint256 tid = pos.ranges[i].tokenId;
+                (uint256 e, uint256 f0, uint256 f1) = _unstake(pc, pos.ranges[i].manager, tid);
+                earned += e; fees0 += f0; fees1 += f1;
+                // the manager swallows a refusing gauge: the choice is only recorded once every
+                // range is really out, or a later re-cut would claim rewards it cannot route (review)
+                if (_isStaked(pc, pos.ranges[i].manager, tid)) revert UnstakeFailed();
+            }
+            // rewards came out of a gauge the pool no longer names: nowhere to split them
+            if (earned > 0 && address(pc.rewardAdapter) == address(0)) revert NoGauge();
+            if (earned > 0 || fees0 > 0 || fees1 > 0) {
+                (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards,,) = _split(pos, positionId, pc, earned, fees0, fees1);
+            }
+        }
+        emit StakingChanged(positionId, stake);
+    }
+
+    /// @notice False when the owner chose swap fees over emissions for this position.
+    function stakingEnabled(uint256 positionId) external view returns (bool) {
+        return !s.positions[positionId].noStake;
     }
 
     /// @notice Claim gauge emissions on every staked range; the split (performance

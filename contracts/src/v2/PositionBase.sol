@@ -75,6 +75,13 @@ abstract contract PositionBase is Base {
         else delete s.stakedVia[k];
     }
 
+    /// The position's own choice: a range of a position that opted out of emissions is
+    /// never staked, on deposit, re-cut or re-mint (the fee-lane path the vault already has).
+    function _stakeFor(uint256 positionId, PoolConfig memory pc, address manager, uint256 tokenId) internal {
+        if (s.positions[positionId].noStake) return;
+        _stake(pc, manager, tokenId);
+    }
+
     /// The manager's try-stake (a failed stake never fails the caller, as in V1), noted.
     function _stake(PoolConfig memory pc, address manager, uint256 tokenId) internal {
         if (s.stakingManager == address(0)) return;
