@@ -8,7 +8,13 @@ const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
 const ZAP = '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f'
 const ADMIN = '0x0D82A65fB3436Cb9692D777452e102788ffA8c68'   // IbexAdminSatellite v6 (2026-09-07)
+// IBEX V2 (2026-09-09): the diamond takes every new deposit, meters through its own
+// gas bank and is owned by satellite v7 (gate 2 2026-09-17: the list named V1 only)
+const VAULT2 = '0xb5f57050a16fa7054fdf59b241f34ac99b713369'
+const GAS_BANK2 = '0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341'
+const ADMIN2 = '0x3ef6d78158bbd6f7a2c60c5a16fbbd671430e376'   // IbexAdminSatellite v7
 const scan = (a: string) => `https://robinhoodchain.blockscout.com/address/${a}`
+const scan2 = (a: string) => `https://robin.etherscan.io/address/${a}`
 
 const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
   + 'liquidity-providers/concentrated-liquidity'
@@ -1366,6 +1372,14 @@ export default function Docs({ onHome, scrollTo = null }: {
             <code>{ZAP}</code></li>
           <li><a href={scan(ADMIN)} target="_blank" rel="noreferrer">Admin timelock</a>
             <code>{ADMIN}</code></li>
+          <li><a href={scan2(VAULT2)} target="_blank" rel="noreferrer">IBEX V2</a>
+            <code>{VAULT2}</code>
+            <span className="dsmall">holds every V2 position; new deposits go here</span></li>
+          <li><a href={scan2(GAS_BANK2)} target="_blank" rel="noreferrer">Gas meter V2</a>
+            <code>{GAS_BANK2}</code></li>
+          <li><a href={scan2(ADMIN2)} target="_blank" rel="noreferrer">Admin timelock V2</a>
+            <code>{ADMIN2}</code>
+            <span className="dsmall">owns and administers IBEX V2; approval-granting calls queue for an hour before they can run</span></li>
         </ul>
         <p className="dsmall">
           Chain 4663. Read the source on the explorer before you deposit.
@@ -1435,6 +1449,25 @@ export default function Docs({ onHome, scrollTo = null }: {
             final_audit_2026-09-07_gate2.md
           </a>. Three contract lows from it wait on a decision and are recorded
           there with their mitigations.
+        </p>
+        <p>
+          The third review ran on 17 September 2026, over IBEX V2 as deployed:
+          the diamond, shapes, the emissions-or-fees choice and its two cuts,
+          the dashboard&apos;s own history index and the relay&apos;s rate limit.
+          Same shape: five independent passes, then a sixth over the fixes,
+          which caught three fixes that fell short before they shipped. No
+          critical finding. One medium in the contracts: emissions earned
+          before an admin repoints a pool&apos;s reward adapter to none would be
+          swept into the vault and never paid, which needs a facet change and
+          is queued for the next cut; until then the runbook forbids that
+          repoint. Everything else of weight is fixed and deployed with this
+          page, including a dashboard bug that read the emissions-or-fees flag
+          from the wrong contract description and would have shown a fees-mode
+          position as broken, with a repair button that reversed the choice.
+          The write-up is{' '}
+          <a href="/final_audit_2026-09-17.md" target="_blank" rel="noreferrer">
+            final_audit_2026-09-17.md
+          </a>.
         </p>
 
         <h2 id="disclaimer">Disclaimer</h2>

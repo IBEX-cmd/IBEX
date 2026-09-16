@@ -2,16 +2,16 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { formatUnits, parseUnits, toEventSelector } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
-  ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchRealPnlInputs, fetchTank, fetchUpPrice,
+  ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK, GAS_BANK_WRITE_ABI, incomeApr,
   DEPOSIT_KIND, DEPOSIT_VAULT, GAS_BANK2, V2_ON, VAULT2, VAULT2_ABI, VAULT2_WRITE_ABI, vaultFor,
-  netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, tickToPrice, VAULT, VAULT_POOLS, VAULT_WRITE_ABI,
+  netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, tickToPrice, VAULT, VAULT_ABI, VAULT_POOLS, VAULT_WRITE_ABI,
   STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
   ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
-  type VaultPool, type VaultPosition,
+  type VaultKind, type VaultPool, type VaultPosition,
 } from './vaultdata'
-import { centredWidth, planZap, snapWidth } from './zap'
+import { centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { connect, disconnect, errText, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
@@ -214,8 +214,9 @@ function fmtDur(s: number): string {
 /** localStorage that cannot throw: a browser blocking site data throws on the
  *  accessor itself, which inside a useState initialiser blanked the page
  *  (audit 2026-09-07). Absent storage reads as absent, writes are dropped. */
-const lsGet = (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }
-const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* fine */ } }
+// exported for #/ops (App.tsx), whose bare setItem could still throw in render (gate 2 2026-09-17)
+export const lsGet = (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }
+export const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* fine */ } }
 
 /** `step` renames the busy label mid-flow: a deposit is several signatures, and a label
  *  stuck on the first one ("zapping…") hid which prompt the wallet was holding (user, 2026-09-10). */
@@ -226,6 +227,9 @@ const DEPOSIT_ABI = DEPOSIT_KIND === 'v2' ? VAULT2_WRITE_ABI : VAULT_WRITE_ABI
 /** Per-card state key: V1 NFT ids and V2 position ids are different number
  *  spaces and can collide, so a card is keyed by vault and id together. */
 const pk = (p: VaultPosition) => `${p.kind}:${p.id}`
+/** Whether a position's emissions-or-fees choice is known: always on V1 (there is no
+ *  choice there), on V2 only when the stakingEnabled read succeeded (gate 2 2026-09-17). */
+const choiceKnown = (p: VaultPosition) => p.kind === 'v1' || p.stakingEnabled !== undefined
 
 /** One gas tank. Each vault meters through its own bank, so with V2 live a
  *  wallet can have two; the label says which. */
@@ -425,6 +429,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // unstaked = the pool's swap fees. Emissions by default; the line under it says which
   // side the recorder measured higher for this band
   const [stake, setStake] = useState(true)
+  // the referrer, read ONCE per form mount: what the form shows is what every submit
+  // path signs, even if another tab stored a different ?ref= meanwhile (gate 2 2026-09-17)
+  const ref = useMemo(() => referrerFor(account), [account])
   const [profile, setProfile] = useState<string | null>(null)
   const [zapOn, setZapOn] = useState(true)
   const [pool, setPool] = useState<{ tick: number; feePips: number; liquidity: number } | null>(null)
@@ -633,15 +640,17 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
 
   // What the band actually needs versus what was typed. Null when the amounts
   // already fit closely enough that swapping would only burn fees.
-  const plan = useMemo(() => {
-    if (!ZAP || !pool || bad || shape !== STRATEGY_SPOT) return null
+  // `declined` is the planner's own reason for offering no swap (too much price impact —
+  // gate 2 2026-09-17); shown where the swap line would be, so the missing button is explained
+  const [plan, declined] = useMemo((): [ReturnType<typeof planZap>, string | null] => {
+    if (!ZAP || !pool || bad || shape !== STRATEGY_SPOT) return [null, null]
     try {
-      return planZap({
+      return [planZap({
         bal0: a0, bal1: a1, tick: pool.tick, spacing: vp.tickSpacing,
         widthBps: effWidth, feePips: pool.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
         liquidity: pool.liquidity,
-      })
-    } catch { return null }
+      }), null]
+    } catch (e) { return [null, e instanceof ZapDeclined ? e.message : null] }
   }, [pool, a0, a1, effWidth, vp, bad, shape])
 
   const zapping = zapOn && plan !== null
@@ -694,11 +703,31 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     return p.sellToken0 ? [a0 - p.amountIn, a1 + got] : [a0 + got, a1 - p.amountIn]
   }
 
+  /** A paused vault or a delisted pool used to surface only AFTER the wrap, the
+   *  swap and the approvals were signed (gate 2 2026-09-17): both are one read,
+   *  so refuse before the first signature. A read that fails (an RPC blip) refuses
+   *  nothing — the vault's own revert still catches it, as before. */
+  const refuseEarly = async (vault: `0x${string}`) => {
+    const [paused, pc] = await client.multicall({
+      contracts: [
+        { address: vault, abi: VAULT_ABI, functionName: 'paused' },
+        { address: vault, abi: VAULT_ABI, functionName: 'approvedPools', args: [vp.poolId] },
+      ],
+      allowFailure: true,
+    })
+    if (paused.status === 'success' && paused.result) throw new Error(
+      'The vault is paused, so deposits are switched off for the moment. Existing positions and withdrawals are unaffected.')
+    if (pc.status === 'success' && !(pc.result as unknown as readonly unknown[])[5]) throw new Error(
+      'This pool is not open for new positions on the vault. If it was listed, it has '
+      + 'been delisted; existing positions and withdrawals are unaffected.')
+  }
+
   /** 'zap' sells the slice the band doesn't need and deposits both sides;
    *  'single' places the one token as a range order (auto-rebalance forced
    *  off, or the keeper would re-centre the fill); 'both' deposits as typed. */
   const submit = (mode: 'zap' | 'single' | 'both') => run(mode === 'zap' ? 'zapping' : 'depositing', async (step) => {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
+    await refuseEarly(DEPOSIT_VAULT)
     await wrapIfNeeded()   // the WETH must exist before the zap can sell a slice of it
     let [d0, d1] = [a0, a1]
     if (mode === 'zap' && zapped.current?.key === planKey) {
@@ -753,8 +782,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         // the referrer travels only on the first deposit; the vault ignores it after that.
         // Choosing fees on a gauged pool takes the overload with the trailing flag (V2 only)
         args: (DEPOSIT_KIND === 'v2' && vp.gauged && !stake
-          ? [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, referrerFor(account), false]
-          : [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, referrerFor(account)]) as never,
+          ? [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, ref, false]
+          : [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, ref]) as never,
       }, sent).catch(plain)
     } else {
       const tok = d0 > 0n ? vp.token0 : vp.token1
@@ -762,8 +791,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         address: DEPOSIT_VAULT, abi: DEPOSIT_ABI, functionName: 'depositSingleSided',
         // choosing fees on a gauged pool takes the overload with the trailing flag (V2 only)
         args: (DEPOSIT_KIND === 'v2' && vp.gauged && !stake
-          ? [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, plainWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, referrerFor(account), false]
-          : [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, plainWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, referrerFor(account)]) as never,
+          ? [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, plainWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, ref, false]
+          : [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, plainWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, ref]) as never,
       }, sent).catch(plain)
     }
     zapped.current = null
@@ -775,6 +804,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
    *  comes straight back in the same transaction. */
   const submitShape = () => run('depositing', async (step) => {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
+    await refuseEarly(VAULT2!)
     await wrapIfNeeded()
     for (const [amt, tok] of [[a0, vp.token0], [a1, vp.token1]] as const) {
       if (amt <= 0n) continue
@@ -794,7 +824,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       poolId: vp.poolId, strategy: shape, amount0Desired: a0, amount1Desired: a1,
       widthSpacings, shells: shape === STRATEGY_CURVE ? shells : 0, side: contractSell ? 1 : 0,
       rebalanceDelay: BigInt(delay), autoSnuggle: auto, autoCompound: comp,
-      closeOnFill: shape === STRATEGY_LIMIT ? closeOnFill : false, expiry, deadline, ref: referrerFor(account),
+      closeOnFill: shape === STRATEGY_LIMIT ? closeOnFill : false, expiry, deadline, ref,
     }
     await sendTx({
       address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'depositShape',
@@ -825,7 +855,6 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     )
   }
 
-  const ref = referrerFor(account)
   return (
     <div className="depform">
       <div className="formhead">
@@ -945,6 +974,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               : <>your amounts don't match this band — the vault will refund what it can't use.</>}
           </span>
         </div>
+      )}
+      {!plan && declined && a0 > 0n && a1 > 0n && (
+        <div className="zapnote"><span className="dim">{declined} The vault refunds what the band can&apos;t use.</span></div>
       )}
       {!expert && recs && (
         <>
@@ -1137,7 +1169,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               {plan
                 ? <>swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol} → {zapGet.symbol} first
                     and deposits both sides in a centred band — a normal, keeper-managed position.</>
-                : null}
+                : declined}
             </span>
           </div>
           <div className="depchoice">
@@ -1445,7 +1477,17 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
 /** Lifetime PnL vs simply holding the deposited tokens, at today's prices.
  *  The baseline comes from the deposit transaction's own transfers, traced
  *  back through the rebalance lineage — no server, pure event reads. */
-const NET = 0.96 // 4% performance fee: the cumulative counters accrue gross
+// the cumulative counters accrue gross; the net share is read from each vault's own
+// performanceFeeBps (gate 2 2026-09-17: a hardcoded 0.96 would have gone silently wrong
+// after a queued fee change on either vault). 0.96 stands in only while a read fails.
+const NET_FALLBACK = 0.96
+async function fetchNetOf(): Promise<Record<VaultKind, number>> {
+  const net = async (vault: `0x${string}`) => {
+    try { return 1 - Number(await client.readContract({ address: vault, abi: VAULT_ABI, functionName: 'performanceFeeBps' })) / 10_000 }
+    catch { return NET_FALLBACK }
+  }
+  return { v1: await net(VAULT), v2: V2_ON ? await net(VAULT2!) : NET_FALLBACK }
+}
 
 /** The deposit trace (lineage → original amounts) and the deposit valued at
  *  its own block, fetched once per position and shared by the card's real-PnL
@@ -1579,8 +1621,10 @@ function RealPnlChip({ p, vp, now, usd1, rewardsUsdg, ethUsd }: {
   )
 }
 
-function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd }: {
+function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net }: {
   p: VaultPosition; vp: VaultPool; tick: number; upPrice: number | null
+  /** 1 − this vault's performance fee */
+  net: number
   /** dollars per token1 (see quoteUsd), null when unpriced — the panel then stays in token1 */
   usd1: number | null
   /** dollars per ETH, prices the keeper gas in the real-PnL line */
@@ -1588,6 +1632,17 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd }: {
 }) {
   const trace = useDepositTrace(p, vp)
   const pending = p.pendingUp   // read with the position on every refresh cycle
+  // how far the served history runs: the relay keeps its last good index for a
+  // day, so a behind index must be said, not summed as if complete (sixth pass 2026-09-17)
+  const [histAge, setHistAge] = useState<number | null>(null)
+  useEffect(() => {
+    let on = true
+    fetchIndexStatus().then((st) => {
+      const g = st?.[p.kind]?.generated
+      if (on) setHistAge(typeof g === 'number' ? Math.max(0, Math.floor(Date.now() / 1000 - g)) : null)
+    })
+    return () => { on = false }
+  }, [p.kind])
 
   if (trace === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
   const base = trace.base, real = trace.real
@@ -1607,7 +1662,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd }: {
   // claimed (cumulativeRewards) plus what's still accruing unclaimed in the
   // gauge — without the pending part a staked position reads 0 UP until the
   // final withdraw claims everything at once
-  const rewardsUsdg = upPrice ? Number(formatUnits(p.cumulativeRewards + pending, 18)) * upPrice * NET : 0
+  const rewardsUsdg = upPrice ? Number(formatUnits(p.cumulativeRewards + pending, 18)) * upPrice * net : 0
   // fees are NOT added to the total: compounded fees already live inside the
   // position's liquidity, and the compounded-vs-paid-out split is unknowable
   // once auto-compound has been toggled — shown as an info line instead
@@ -1646,7 +1701,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd }: {
       {(() => {
         // real PnL in dollars: today's position + UP earned − keeper gas, against
         // what the deposit was worth on the day it was made (not at today's prices)
-        if (real === null || usd1 == null) return <div className="dim">real PnL unavailable: the price on the deposit day could not be read.</div>
+        if (real === null || usd1 == null) return <div className="dim">real PnL unavailable: the price on the deposit day could not be read{histAge !== null && histAge > 1800 ? `, or the history is ${Math.round(histAge / 60)} min behind` : ''}.</div>
         const gasUsd = ethUsd != null ? Number(formatUnits(real.gasWei, 18)) * ethUsd : null
         const value = now * usd1 + rewardsUsdg
         const pnl = value - real.depositUsd - (gasUsd ?? 0)
@@ -1655,6 +1710,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd }: {
         return (
           <div className={`realpnl ${pnl >= 0 ? 'ok' : 'warn'}`}>
             <span className="dim">real PnL</span> {signed(pnl)} ({pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(2)}%)
+            {histAge !== null && histAge > 1800 && <span className="warn"> · history {Math.round(histAge / 60)} min behind — the gas line can be low</span>}
             <span className="dim"> · deposit worth {fmtUsd(real.depositUsd)} on {when} → position {fmtUsd(now * usd1)}
               {rewardsUsdg > 0 && <> + UP {fmtUsd(rewardsUsdg)}</>}
               {gasUsd != null
@@ -1722,6 +1778,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [poolState, setPoolState] = useState<Record<string, PoolState>>({})
   const [recs, setRecs] = useState<BandRecs | null>(null)
   const [upPrice, setUpPrice] = useState<number | null>(null)
+  const [netOf, setNetOf] = useState<Record<VaultKind, number>>({ v1: NET_FALLBACK, v2: NET_FALLBACK })
   const [ethUsd, setEthUsd] = useState<number | null>(null)
   const [baseFee, setBaseFee] = useState<bigint | null>(null)
   const [status, setStatus] = useState('')
@@ -1844,6 +1901,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       } catch (e) { firstErr ??= e }
     }
     fetchUpPrice().then((v) => { if (fresh()) setUpPrice(v) }).catch(() => {})
+    fetchNetOf().then((v) => { if (fresh()) setNetOf(v) }).catch(() => {})
     fetchEthPrice().then((v) => { if (fresh()) setEthUsd(v) }).catch(() => {})
     if (V2_ON) client.getBlock({ blockTag: 'latest' }).then((b) => { if (fresh() && b.baseFeePerGas != null) setBaseFee(b.baseFeePerGas) }).catch(() => {})
 
@@ -2124,12 +2182,17 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             match the checkbox labels that set them. */}
                         {isLimit ? null : p.autoSnuggle ? <span className="chip on">auto-rebalance</span> : <span className="chip">manual</span>}
                         {p.autoCompound && <span className="chip on">auto-compound</span>}
+                        {/* the choice can be UNKNOWN (the read failed): then no chip claims a side and
+                            the stake / switch / claim-fees buttons stay hidden, so nothing here can
+                            reverse a choice the app cannot see (gate 2 2026-09-17) */}
                         {vp.gauged && p.kind === 'v2' && (
                           p.stakingEnabled === false
                             ? <span className="chip" title="the owner chose the pool's swap fees over UP emissions for this position (switchable below)">earning swap fees</span>
-                            : <span className="chip on" title="staked in the pool's gauge: earns UP emissions; its swap fees go to the gauge's voters (switchable below)">earning UP</span>
+                            : p.stakingEnabled === true
+                              ? <span className="chip on" title="staked in the pool's gauge: earns UP emissions; its swap fees go to the gauge's voters (switchable below)">earning UP</span>
+                              : <span className="chip" title="the emissions-or-fees choice could not be read just now — the stake and switch buttons wait until it can">staking: unknown</span>
                         )}
-                        {vp.gauged && !p.staked && p.stakingEnabled !== false && (
+                        {vp.gauged && !p.staked && choiceKnown(p) && p.stakingEnabled !== false && (
                           <span className="chip warn" title="the gauge does not hold this position, so it earns no emissions — press Stake in gauge below">not staked</span>
                         )}
                       </span>
@@ -2190,7 +2253,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           // of age and a priced position to mean anything
                           const ageDays = (Date.now() / 1000 - p.depositedAt) / 86400
                           if (!upPrice || !usd || ageDays < 1 / 24) return null
-                          const upUsd = Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * NET
+                          const upUsd = Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * netOf[p.kind]
                           if (upUsd <= 0) return null
                           const apr = (upUsd / usd) / ageDays * 365 * 100   // fmtApr takes a percentage
                           return (
@@ -2204,7 +2267,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             unpriceable pool */}
                         {amt && usd1 != null && (
                           <RealPnlChip p={p} vp={vp} now={v0 + v1} usd1={usd1} ethUsd={ethUsd}
-                            rewardsUsdg={upPrice ? Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * NET : 0} />
+                            rewardsUsdg={upPrice ? Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * netOf[p.kind] : 0} />
                         )}
                         {' '}
                         <button className="linkbtn" onClick={() => setPnlOpen(pnlOpen === pk(p) ? null : pk(p))}>
@@ -2241,7 +2304,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               <span className="dim">{plo.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(plo) })} – {phi.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(phi) })}</span>
                               <span className={holds ? 'ok' : 'dim'}>{holds ? 'holds the price' : (st.tick < r.lower) !== quoteInToken0(vp) ? 'above the price' : 'below the price'}</span>
                               <span className="dim">{share != null ? `${share.toFixed(0)}% of value` : '…'}{!tail && p.strategy === STRATEGY_CURVE && ` · target ${r.weightBps / 100}%`}</span>
-                              {vp.gauged && (r.staked ? <span className="chip on">staked</span> : <span className="chip warn" title="the gauge does not hold this range, so it earns no emissions — Stake in gauge below stakes every range">not staked</span>)}
+                              {vp.gauged && (r.staked ? <span className="chip on">staked</span>
+                                : choiceKnown(p) && p.stakingEnabled !== false ? <span className="chip warn" title="the gauge does not hold this range, so it earns no emissions — Stake in gauge below stakes every range">not staked</span>
+                                : null)}
                               {tail && <span className="dim" title="surplus the shape could not take at the last re-cut, parked against the price on its own side; folded back in at the next rebalance">surplus parked by a rebalance</span>}
                             </div>
                           )
@@ -2249,11 +2314,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       </div>
                     )}
                     {pnlOpen === pk(p) && st && (
-                      <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} />
+                      <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} net={netOf[p.kind]} />
                     )}
                     {isOwner && (
                       <div className="posact">
-                        {vp.gauged && !p.staked && p.stakingEnabled !== false && (
+                        {vp.gauged && !p.staked && choiceKnown(p) && p.stakingEnabled !== false && (
                           <button className="act primaryact" disabled={!!busy}
                             title="the deposit-time stake did not take; this stakes the position in the pool's gauge so it earns emissions"
                             onClick={() => run(`staking #${p.id}`, () => sendTx({
@@ -2266,7 +2331,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               ...vaultFor(p), functionName: 'claimStakingRewards', args: [p.id],
                             }))}>Claim rewards</button>
                         )}
-                        {vp.gauged && p.kind === 'v2' && (
+                        {vp.gauged && p.kind === 'v2' && choiceKnown(p) && (
                           <button className="act ghosted" disabled={!!busy}
                             title={p.stakingEnabled === false
                               ? 'stakes the position in the gauge: from now it earns UP emissions and its swap fees go to the voters'

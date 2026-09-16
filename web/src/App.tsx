@@ -4,6 +4,7 @@ import {
   client, ERC20_ABI, GAUGE_ABI, MANAGED_POOLS, NFPM_ABI, POOL_ABI, UNI_NFPM,
   UNI_POOL_ABI, UP_NFPM, UP_TOKEN, USDG, WETH, type ManagedPool,
 } from './chain'
+import { lsGet, lsSet } from './Ibex'
 import './App.css'
 
 interface Position { tokenId: bigint; tickLower: number; tickUpper: number; liquidity: bigint; staked: boolean; earned?: bigint }
@@ -103,7 +104,7 @@ export default function App() {
   const SOAK_WALLET = '0x0000000000000000000000000000000000000000'
   // || not ??: an empty string in storage (poisoned by an old build, or a
   // cleared input) must fall through to the default, not shadow it
-  const [wallet, setWallet] = useState<string>(params.get('wallet') || (() => { try { return localStorage.getItem('wallet') } catch { return null } })() || SOAK_WALLET)
+  const [wallet, setWallet] = useState<string>(params.get('wallet') || lsGet('wallet') || SOAK_WALLET)
   const [pools, setPools] = useState<PoolView[]>([])
   const [wv, setWv] = useState<WalletView | null>(null)
   const [updated, setUpdated] = useState<string>('')
@@ -136,8 +137,10 @@ export default function App() {
 
   useEffect(() => {
     // persist only deliberate non-empty edits; a shared ?wallet= link must
-    // not clobber the saved wallet, and '' must not shadow the default
-    if (wallet && !params.get('wallet')) localStorage.setItem('wallet', wallet)
+    // not clobber the saved wallet, and '' must not shadow the default.
+    // guarded: a browser that throws on storage landed this page on the
+    // Boundary (gate 2 2026-09-17)
+    if (wallet && !params.get('wallet')) lsSet('wallet', wallet)
   }, [wallet])
 
   return (

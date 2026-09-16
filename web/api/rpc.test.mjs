@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 // be dropped, never widened (gate review 2026-09-09)
 const DIAMOND = '0xcbbe2a5c3a22be749d5ddf24e9534f98951983e2'
 process.env.V2_CONTRACTS = ` ${DIAMOND.toUpperCase()} , not-an-address, 0x1234`
-const { validLogsRequest, upstreamBody, upstream, filterIndexed } = await import('./rpc.js')
+const { validLogsRequest, upstreamBody, upstream, filterIndexed, pathOf, validIndexLog } = await import('./rpc.js')
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const POOL = '0xEbc250ae14467403029D4943CA4ad4B53B511f34'
@@ -67,3 +67,14 @@ assert.deepEqual(pick({ address: VAULT, topics: [T1, [A, B]], fromBlock: '0x65',
 assert.deepEqual(pick({ address: VAULT, topics: [null, A], fromBlock: '0x0', toBlock: 'latest' }), [100, 300])
 assert.deepEqual(pick({ address: VAULT.toUpperCase().replace('0X', '0x'), topics: [T1.toUpperCase().replace('0X', '0x')], fromBlock: '0x0' }), [100, 200])
 console.log(`rpc.test: ${cases.length + 11} accept/reject cases ok`)
+
+// gate 2 (2026-09-17): the alias guard and the per-entry index check
+for (const [u, want] of [['/api/rpc', '/api/rpc'], ['/api/rpc?x=1', '/api/rpc'], ['/api/rpc/', '/api/rpc/'], ['/api/rpc.js', '/api/rpc.js'], ['/api/RPC', '/api/RPC'], [undefined, '/']]) {
+  assert.equal(pathOf(u), want, `pathOf(${u})`)
+}
+const goodLog = { address: '0x' + 'a'.repeat(40), topics: ['0x' + '1'.repeat(64)], blockNumber: '0x2a' }
+for (const [l, want] of [[goodLog, true], [{ ...goodLog, topics: undefined }, false], [{ ...goodLog, blockNumber: 42 }, false],
+                         [{ ...goodLog, address: 'nope' }, false], [null, false], [{ ...goodLog, topics: [1] }, false]]) {
+  assert.equal(validIndexLog(l), want, 'validIndexLog ' + JSON.stringify(l))
+}
+console.log('pathOf / validIndexLog: ok')

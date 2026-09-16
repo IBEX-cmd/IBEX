@@ -91,6 +91,11 @@ export const VAULT2_ABI = [
       { name: 'token1', type: 'address' }, { name: 'fee', type: 'uint24' },
       { name: 'tickSpacing', type: 'int24' }, { name: 'active', type: 'bool' },
       { name: 'positionAdapter', type: 'address' }, { name: 'rewardAdapter', type: 'address' }] },
+  // the emissions-or-fees choice (RewardsFacet): false when the owner chose swap fees. This
+  // entry was missing (gate 2 2026-09-17): the read failed on every V2 position and the
+  // failure read as "staking", so a fees-mode position showed "not staked" with a repair
+  // button that would have re-staked it. fetchV2Positions checks the name against this abi.
+  { name: 'stakingEnabled', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'bool' }] },
 ] as const
 /** V2 strategies (AppStorage.Strategy). Spot is what simple mode mints; the
  *  three shapes live under expert mode (leg D). */
@@ -627,7 +632,8 @@ export interface VaultPosition {
   /** false when the gauge does not know this position — the deposit-time
    *  stake failed and it is earning no emissions (audit 2026-09-07) */
   staked: boolean
-  /** V2: false when the owner chose swap fees over emissions (setStaking / deposit flag); undefined on V1 */
+  /** V2: false when the owner chose swap fees over emissions (setStaking / deposit flag);
+   *  undefined on V1, and on V2 when the read failed — an UNKNOWN choice, not "staking" (gate 2 2026-09-17) */
   stakingEnabled?: boolean
   /** V2, unstaked ranges: swap fees sitting in the NFT, not yet collected (a static collect) */
   accrued0?: bigint; accrued1?: bigint
@@ -822,16 +828,18 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
   // one liquidity read per range, all positions in one multicall
   const flat = kept.flatMap(({ p }) => p.ranges.map((r) => ({ poolId: p.poolId, tokenId: r.tokenId, manager: r.manager })))
   const liq = await fetchLiquidity(flat)
-  // the emissions-or-fees choice: one view per position; before the cut that added it the
-  // call fails and every position reads as staking, which is what it is
+  // the emissions-or-fees choice: one view per position. A failed read is UNKNOWN, never
+  // "staking" — the card then offers no stake / switch / claim-fees button rather than one
+  // that reverses a choice it cannot see (gate 2 2026-09-17). `satisfies` fails the build
+  // if the name ever leaves VAULT2_ABI again.
   const choice = await client.multicall({
-    contracts: kept.map(({ id }) => ({ address: vault, abi: VAULT2_ABI, functionName: 'stakingEnabled', args: [id] } as const)),
+    contracts: kept.map(({ id }) => ({ address: vault, abi: VAULT2_ABI, functionName: 'stakingEnabled' satisfies (typeof VAULT2_ABI)[number]['name'], args: [id] } as const)),
     allowFailure: true,
   })
-  const enabled = choice.map((c) => c.status === 'success' ? (c.result as boolean) : true)
+  const enabled = choice.map((c) => c.status === 'success' ? (c.result as boolean) : undefined)
   // fees accruing inside an unstaked range: a static collect as the diamond (the NFT owner)
   const accrued = await Promise.all(kept.map(async ({ p }, i) => {
-    if (enabled[i]) return null
+    if (enabled[i] !== false) return null
     let a0 = 0n, a1 = 0n
     for (const r of p.ranges) {
       try {
@@ -861,7 +869,7 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
       depositedAt: Number(p.depositTimestamp),
       cumulativeFees0: p.cumulativeFees0, cumulativeFees1: p.cumulativeFees1, cumulativeRewards: p.cumulativeRewards,
       pendingUp: 0n,
-      staked: enabled[kept.findIndex((x) => x.id === id)],
+      staked: enabled[kept.findIndex((x) => x.id === id)] ?? true,
       stakingEnabled: enabled[kept.findIndex((x) => x.id === id)],
       accrued0: accrued[kept.findIndex((x) => x.id === id)]?.[0], accrued1: accrued[kept.findIndex((x) => x.id === id)]?.[1],
       liquidity: spot ? ranges[0].liquidity : undefined,
@@ -1253,8 +1261,9 @@ function fetchPriceSeries(pool: string): Promise<[number, string][] | null> {
 }
 /** The index's last sample at or before `block`, as token1 per token0 in human
  *  units; null when the block is before the index or the pool is not in it. A
- *  sample more than ~10 minutes (2400 blocks) before the block is returned as
- *  `stale: true` so the caller can try the chain first. */
+ *  sample more than ~10 minutes (6000 blocks at ~10 blocks/s; 2400 was ~4 min
+ *  and sent routine reads to the provider — gate 2 2026-09-17) before the block
+ *  is returned as `stale: true` so the caller can try the chain first. */
 async function priceFromIndex(pool: string, dec0: number, dec1: number, block: bigint): Promise<{ price: number; stale: boolean } | null> {
   const samples = await fetchPriceSeries(pool)
   if (!samples) return null
@@ -1263,7 +1272,7 @@ async function priceFromIndex(pool: string, dec0: number, dec1: number, block: b
   let lo = 0, hi = samples.length - 1
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (samples[mid][0] <= b) lo = mid; else hi = mid - 1 }
   const sp = Number(samples[lo][1]) / 2 ** 96
-  return { price: sp * sp * 10 ** (dec0 - dec1), stale: b - samples[lo][0] > 2400 }
+  return { price: sp * sp * 10 ** (dec0 - dec1), stale: b - samples[lo][0] > 6000 }
 }
 
 /** Pool price (token1 per token0, human units) at `block`: the sqrt price of
@@ -1346,6 +1355,23 @@ export interface RealPnlInputs {
 /** The deposit valued at its own moment, plus the keeper gas it has cost since.
  *  Pure event reads. Null when the pool's or the hub's price at that block
  *  cannot be read — the panel then says so rather than guessing. */
+/** How far the relay's served history runs (see web/api/rpc.js GET ?status):
+ *  { head, generated } per vault kind, or null when unknown / not in production.
+ *  Cached a minute. The relay serves its last good index for up to a day, so a
+ *  panel that sums that history must be able to say it is behind. */
+let indexStatusAt = 0
+let indexStatusP: Promise<Record<VaultKind, { head: number | null; generated: number } | null> | null> | null = null
+export function fetchIndexStatus(): Promise<Record<VaultKind, { head: number | null; generated: number } | null> | null> {
+  if (!import.meta.env.PROD || IS_TESTNET || typeof location === 'undefined') return Promise.resolve(null)
+  if (indexStatusP && Date.now() - indexStatusAt < 60_000) return indexStatusP
+  indexStatusAt = Date.now()
+  indexStatusP = fetch(`${location.origin}/api/rpc?status=1`, { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => (j && typeof j === 'object' ? { v1: j.v1 ?? null, v2: j.v2 ?? null } : null))
+    .catch(() => null)
+  return indexStatusP
+}
+
 export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0x${string}`, kind: VaultKind = 'v1'): Promise<RealPnlInputs | null> {
   const HUBS = new Set(['USDG', 'WETH', 'UP'])
   // each vault meters gas through its own bank; the V2 bank's ActionCharged
@@ -1455,16 +1481,26 @@ async function fetchRecsFrom(url: string): Promise<BandRecs | null> {
     const r = await fetch(url, { cache: 'no-store' })
     if (!r.ok) return null
     const d = await r.json() as BandRecs
-    if (!d || !d.pools || !d.generated) return null
+    if (!d || !d.pools || typeof d.pools !== 'object') return null
     // one malformed profile in a published file used to white-page every
     // visit to that pool (toFixed on a null); drop what does not parse and
     // keep the rest (gate-2 review 2026-09-07)
     const fin = (x: unknown) => typeof x === 'number' && Number.isFinite(x)
-    for (const pool of Object.values(d.pools) as { profiles?: Record<string, Partial<BandProfile> | undefined> }[]) {
+    // every number the render side calls toFixed / toLocaleString on is either finite
+    // or gone (gate 2 2026-09-17): the top-level stamps, each optional profile field,
+    // and the per-pool trend / gas blocks — a string in gas_usd_day threw in render
+    if (!fin(d.generated)) return null   // the newest-wins key between live and bundled
+    for (const k of ['samples', 'window_h', 'size_usd'] as const) if (!fin(d[k])) delete (d as Partial<BandRecs>)[k]
+    const OPTIONAL: (keyof BandProfile)[] = ['est_net_pct_day', 'capacity_usd', 'book_share_pct', 'gas_usd_day',
+                                             'fees_pct_day', 'emis_pct_day', 'fees_if_unstaked_pct_day']
+    for (const pool of Object.values(d.pools) as (Partial<PoolRecs> & { profiles?: Record<string, Partial<BandProfile> | undefined> })[]) {
       if (!pool || typeof pool !== 'object' || !pool.profiles || typeof pool.profiles !== 'object') { if (pool) pool.profiles = {}; continue }
+      if (pool.trend && !(fin(pool.trend.move_pct) && fin(pool.trend.hours) && fin(pool.trend.dvol_pct))) delete pool.trend
+      if (pool.gas && !(fin(pool.gas.rebalance_gas) && fin(pool.gas.track_gas) && fin(pool.gas.gwei) && fin(pool.gas.eth_usd))) delete pool.gas
       for (const k of Object.keys(pool.profiles)) {
         const pr = pool.profiles[k]
-        if (!pr || !fin(pr.width_bps) || !fin(pr.delay_s) || !fin(pr.rebal_per_day) || !fin(pr.in_range_pct)) delete pool.profiles[k]
+        if (!pr || !fin(pr.width_bps) || !fin(pr.delay_s) || !fin(pr.rebal_per_day) || !fin(pr.in_range_pct)) { delete pool.profiles[k]; continue }
+        for (const f of OPTIONAL) if (pr[f] !== undefined && !fin(pr[f])) delete pr[f]
       }
     }
     return d

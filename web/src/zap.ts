@@ -132,6 +132,11 @@ function postSwapTick(
   return Math.round((2 * Math.log(spNew)) / Math.log(1.0001))
 }
 
+/** The most price impact a zap will quote for (3%). Beyond it planZap throws
+ *  ZapDeclined with the reason, which the form shows in place of the swap line. */
+export const ZAP_MAX_IMPACT_BPS = 300
+export class ZapDeclined extends Error {}
+
 /** Plan a zap in wei, with a slippage floor on the swap output.
  *  Returns null when the balances already sit close enough to the band's
  *  ratio that a swap would only cost fees.
@@ -153,6 +158,14 @@ export function planZap(args: {
   if (!band) return null
   let q = zapQuote(Number(args.bal0), Number(args.bal1), workTick,
                    band.tickLower, band.tickUpper, args.feePips)
+  // the swap's own modelled impact, from the real starting tick; past
+  // ZAP_MAX_IMPACT_BPS the plan is declined with the reason (gate 2 2026-09-17)
+  const impactOf = (t: number) => Math.abs(Math.pow(1.0001, t - args.tick) - 1)
+  const declineIfWide = (t: number) => {
+    const impact = impactOf(t)
+    if (impact * 10_000 > ZAP_MAX_IMPACT_BPS) throw new ZapDeclined(
+      `This swap would move the pool price about ${(impact * 100).toFixed(1)}% on its own — more than the ${ZAP_MAX_IMPACT_BPS / 100}% the zap accepts. Deposit one-sided, or balance a smaller amount.`)
+  }
 
   for (let i = 0; i < 3 && args.liquidity; i++) {
     // always measure impact from the REAL starting tick, not the working one
@@ -164,7 +177,10 @@ export function planZap(args: {
     // report a price 36% away. A trade that genuinely moves the price that
     // far cannot be zapped sensibly, so decline rather than quote a number
     // the model cannot support.
-    if (Math.abs(next - args.tick) > snapWidth(args.widthBps, args.spacing)) return null
+    if (Math.abs(next - args.tick) > snapWidth(args.widthBps, args.spacing)) {
+      declineIfWide(next)
+      throw new ZapDeclined(`This swap would move the pool price about ${(impactOf(next) * 100).toFixed(1)}% — past the band itself. Deposit one-sided, or balance a smaller amount.`)
+    }
     workTick = next
     const b = centeredRange(workTick, args.spacing, args.widthBps)
     if (!b) break
@@ -187,7 +203,21 @@ export function planZap(args: {
   // the form was still offering to balance it (2026-09-10).
   if (amountIn <= 0n || held === 0n || (amountIn * 100n) / held < 4n) return null
 
-  const expectedOut = q.sellToken0 ? q.post1 - Number(args.bal1) : q.post0 - Number(args.bal0)
+  // The floor. It used to come off the modelled POST-swap price, which made the real
+  // tolerance "1% plus half the impact" on a thin pool — the half a sandwich takes
+  // (gate 2 2026-09-17). A swap through one tick's liquidity fills at the geometric
+  // mean of the pre- and post-swap prices (dy/dx = √p_pre·√p_post), so that is the
+  // fill to expect; the floor sits the tolerance under it, no lower. And a swap that
+  // models more than ZAP_MAX_IMPACT_BPS of its own impact is declined with a reason
+  // rather than quoted: past that the model is extrapolating and the floor would be
+  // meaningless. Unknown depth (no liquidity) models no impact: the floor is then the
+  // pre-swap price less the tolerance.
+  const sold = Number(amountIn)
+  const post = postSwapTick(args.tick, q.sellToken0, sold, args.feePips, args.liquidity ?? 0)
+  declineIfWide(post)
+  const fill = sqrtRatio(args.tick) * sqrtRatio(post)   // token1 per token0 at the expected fill, raw units
+  const f = 1 - args.feePips / 1e6
+  const expectedOut = q.sellToken0 ? sold * f * fill : (sold * f) / fill
   const minOut = BigInt(Math.floor(Math.max(0, expectedOut) * (1 - args.slippageBps / 10_000)))
   return { sellToken0: q.sellToken0, amountIn, minOut, tickLower, tickUpper }
 }

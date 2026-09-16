@@ -10,7 +10,7 @@
 // show a referrer what came of it.
 import { isAddress, getAddress, parseAbiItem } from 'viem'
 import { client, logClient, UP_TOKEN } from './chain'
-import { V2_ON, VAULT, VAULT2, VAULT2_DEPLOY_BLOCK, VAULT_ABI, VAULT_DEPLOY_BLOCK, VAULT_POOLS } from './vaultdata'
+import { DEPOSIT_VAULT, V2_ON, VAULT, VAULT2, VAULT2_DEPLOY_BLOCK, VAULT_ABI, VAULT_DEPLOY_BLOCK, VAULT_POOLS } from './vaultdata'
 
 const REF_KEY = 'ibex.ref'
 
@@ -85,11 +85,13 @@ export async function fetchReferralStats(addr: `0x${string}`): Promise<ReferralS
   const zero = '0x0000000000000000000000000000000000000000'
   // each vault keeps its own referrer record (set at the wallet's first deposit on
   // THAT vault); with V2 live the card reads both — V1's first, then the diamond's
-  // (the diamond answers V1's referrer / fee views) (gate review 2026-09-09)
+  // (the diamond answers V1's referrer / fee views) (gate review 2026-09-09).
+  // The share and fee quoted are the DEPOSIT vault's — the one a referred wallet's
+  // first deposit lands on — not V1's for good (gate 2 2026-09-17)
   const [referredBy1, shareBps, feeBps, referredBy2] = await Promise.all([
     client.readContract({ address: VAULT, abi: VAULT_ABI, functionName: 'referrer', args: [addr] }) as Promise<`0x${string}`>,
-    client.readContract({ address: VAULT, abi: VAULT_ABI, functionName: 'referralFeeBps' }) as Promise<bigint>,
-    client.readContract({ address: VAULT, abi: VAULT_ABI, functionName: 'performanceFeeBps' }) as Promise<bigint>,
+    client.readContract({ address: DEPOSIT_VAULT, abi: VAULT_ABI, functionName: 'referralFeeBps' }) as Promise<bigint>,
+    client.readContract({ address: DEPOSIT_VAULT, abi: VAULT_ABI, functionName: 'performanceFeeBps' }) as Promise<bigint>,
     V2_ON ? client.readContract({ address: VAULT2!, abi: VAULT_ABI, functionName: 'referrer', args: [addr] }) as Promise<`0x${string}`> : Promise.resolve(zero as `0x${string}`),
   ])
   const setLogs = await logClient.getLogs({ address: VAULT, event: REFERRER_SET, args: { referrer: addr }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' })

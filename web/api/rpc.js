@@ -138,12 +138,27 @@ export function validLogsRequest(body) {
 // and only the price-window events still travel upstream. The file is public
 // chain data. Missing, malformed or stale (> 30 min) -> the upstream as before.
 const INDEX_BASE = process.env.LOGS_INDEX_BASE || 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/'
-const INDEX_TTL_MS = 60_000, INDEX_STALE_S = 1800
+const INDEX_TTL_MS = 60_000
+// An index file is complete up to its `head`, which beats the upstream's empty
+// answer (500-block cap) for as long as the file is plausibly ours: a day. The
+// head travels in x-ibex-index-head so the client can say "history as of block N"
+// (gate 2, 2026-09-17; the old 30-min rule dropped to the upstream, i.e. to nothing).
+const INDEX_HARD_S = 86_400
+/** One indexed log entry as the relay needs it; anything else is dropped at load
+ *  so a malformed entry cannot 500 every index-served query (gate 2 L2). */
+export function validIndexLog(l) {
+  return !!l && typeof l === 'object' && typeof l.address === 'string' && /^0x[0-9a-fA-F]{40}$/.test(l.address)
+    && Array.isArray(l.topics) && l.topics.every((t) => typeof t === 'string')
+    && typeof l.blockNumber === 'string' && /^0x[0-9a-fA-F]+$/.test(l.blockNumber)
+}
 const indexCache = new Map()   // kind -> { at, etag, file, p: Promise<file | null> }
 /** The published index for one contract set: { generated, head, contracts, logs }
  *  or null. Re-fetched at most once a minute per instance, conditionally (an
  *  unchanged file costs a 304, not the multi-MB body); a failed fetch is not
  *  cached, so the next request retries (review 2026-09-11). */
+function usable(file) {
+  return file && Date.now() / 1000 - file.generated <= INDEX_HARD_S ? file : null
+}
 async function indexFile(kind) {
   const hit = indexCache.get(kind)
   if (hit && Date.now() - hit.at < INDEX_TTL_MS) return hit.p
@@ -151,18 +166,34 @@ async function indexFile(kind) {
   const p = (async () => {
     try {
       const r = await fetch(`${INDEX_BASE}logs_${kind}.json?t=${Math.floor(Date.now() / INDEX_TTL_MS)}`,
-        { signal: AbortSignal.timeout(8_000), headers: etag ? { 'if-none-match': etag } : {} })
+        { signal: AbortSignal.timeout(4_000), headers: etag ? { 'if-none-match': etag } : {} })
       let file = prev
       if (r.status !== 304) {
         if (!r.ok) throw new Error(String(r.status))
         const j = await r.json()
         if (!j || !Array.isArray(j.logs) || typeof j.generated !== 'number' || !Array.isArray(j.contracts)) throw new Error('shape')
-        file = j
-        indexCache.set(kind, { at: Date.now(), etag: r.headers.get('etag'), file, p: Promise.resolve(file) })
+        let fresh = j, freshEtag = r.headers.get('etag')
+        // the Blob CDN ignores the query string and, after an idle spell, answers the
+        // first request with a copy well past its max-age while it revalidates; a second
+        // request gets the new file (measured 2026-09-16: 36 min stale on the first). So an
+        // old-looking file is fetched once more before it is trusted (sixth pass 2026-09-17).
+        if (Date.now() / 1000 - j.generated > 1800) {
+          try {
+            const r2 = await fetch(`${INDEX_BASE}logs_${kind}.json`, { signal: AbortSignal.timeout(4_000), cache: 'no-store' })
+            if (r2.ok) {
+              const j2 = await r2.json()
+              if (j2 && Array.isArray(j2.logs) && typeof j2.generated === 'number' && Array.isArray(j2.contracts) && j2.generated > j.generated) { fresh = j2; freshEtag = r2.headers.get('etag') }
+            }
+          } catch { /* keep the first copy */ }
+        }
+        file = { ...fresh, logs: fresh.logs.filter(validIndexLog), contracts: fresh.contracts.filter((c) => typeof c === 'string').map((c) => c.toLowerCase()) }
+        indexCache.set(kind, { at: Date.now(), etag: freshEtag, file, p: Promise.resolve(file) })
       }
-      if (!file || Date.now() / 1000 - file.generated > INDEX_STALE_S) return null
-      return file
+      return usable(file)
     } catch {
+      // a transient Blob failure keeps the copy in memory (gate 2 L1); the next
+      // request retries the fetch
+      if (usable(prev)) { indexCache.set(kind, { at: Date.now(), etag, file: prev, p: Promise.resolve(prev) }); return prev }
       indexCache.delete(kind)
       return null
     }
@@ -202,6 +233,11 @@ export function upstreamBody(body) {
 
 /** Where the validated query goes: LOGS_RPC_URL when set (must be https),
  *  else Dwellir with its key header; null when neither is configured. */
+/** The request path without query, for the alias guard. */
+export function pathOf(url) {
+  try { return new URL(String(url || ''), 'http://x').pathname } catch { return '' }
+}
+
 export function upstream(env) {
   const u = String(env.LOGS_RPC_URL || '').trim()
   if (u) return u.startsWith('https://') ? { url: u, headers: {} } : null
@@ -210,6 +246,22 @@ export function upstream(env) {
 }
 
 export default async function handler(req, res) {
+  // Vercel also routes the function at /api/rpc/ and /api/rpc.js; the edge rate
+  // limit matches the path exactly, so the aliases refuse here and the limit
+  // cannot be walked around by spelling (gate 2 H1, 2026-09-17)
+  if (pathOf(req.url) !== '/api/rpc') return res.status(404).json({ error: 'not found' })
+  // GET ?status: how far the served history runs, so the client can say "as of
+  // block N" when the index is behind instead of showing a short history as
+  // complete (sixth pass 2026-09-17, M3). Public chain metadata, cheap: the
+  // cached files only.
+  if (req.method === 'GET' && new URL(String(req.url || ''), 'http://x').searchParams.has('status')) {
+    const [v1, v2] = await Promise.all([indexFile('v1'), indexFile('v2')])
+    res.setHeader('cache-control', 'no-store')
+    return res.status(200).json({
+      v1: v1 ? { head: v1.head ?? null, generated: v1.generated } : null,
+      v2: v2 ? { head: v2.head ?? null, generated: v2.generated } : null,
+    })
+  }
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
     return res.status(405).json({ error: 'POST only' })
@@ -231,6 +283,7 @@ export default async function handler(req, res) {
     if (idx && idx.contracts.includes(f.address.toLowerCase())) {
       res.setHeader('cache-control', 'no-store')
       res.setHeader('x-ibex-source', 'index')
+      res.setHeader('x-ibex-index-head', String(idx.head ?? ''))
       return res.status(200).json({ jsonrpc: '2.0', id: body.id ?? 1, result: filterIndexed(idx.logs, f) })
     }
   }
