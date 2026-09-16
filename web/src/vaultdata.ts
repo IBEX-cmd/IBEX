@@ -993,6 +993,11 @@ export const VAULT_WRITE_ABI = [
 export const VAULT2_WRITE_ABI = [
   ...VAULT_WRITE_ABI,
   { name: 'remint', type: 'function', stateMutability: 'nonpayable', inputs: [{ type: 'uint256' }], outputs: [] },
+  // the one-token deposit with the emissions choice (cut 2026-09-16, second)
+  { name: 'depositSingleSided', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ type: 'bytes32' }, { type: 'address' }, { type: 'uint256' }, { type: 'uint24' },
+             { type: 'uint256' }, { type: 'bool' }, { type: 'bool' }, { type: 'uint256' }, { type: 'address' }, { type: 'bool' }],
+    outputs: [{ type: 'uint256' }] },
   // StrategyFacet.depositShape(ShapeParams): a curve, a bid-ask or a limit order
   { name: 'depositShape', type: 'function', stateMutability: 'nonpayable', outputs: [{ type: 'uint256' }],
     inputs: [{ name: 'p', type: 'tuple', components: [
@@ -1002,6 +1007,15 @@ export const VAULT2_WRITE_ABI = [
       { name: 'rebalanceDelay', type: 'uint256' }, { name: 'autoSnuggle', type: 'bool' }, { name: 'autoCompound', type: 'bool' },
       { name: 'closeOnFill', type: 'bool' }, { name: 'expiry', type: 'uint64' }, { name: 'deadline', type: 'uint256' },
       { name: 'ref', type: 'address' }] }] },
+  // the same with the emissions choice (cut 2026-09-16, second)
+  { name: 'depositShape', type: 'function', stateMutability: 'nonpayable', outputs: [{ type: 'uint256' }],
+    inputs: [{ name: 'p', type: 'tuple', components: [
+      { name: 'poolId', type: 'bytes32' }, { name: 'strategy', type: 'uint8' },
+      { name: 'amount0Desired', type: 'uint256' }, { name: 'amount1Desired', type: 'uint256' },
+      { name: 'widthSpacings', type: 'int24' }, { name: 'shells', type: 'uint8' }, { name: 'side', type: 'uint8' },
+      { name: 'rebalanceDelay', type: 'uint256' }, { name: 'autoSnuggle', type: 'bool' }, { name: 'autoCompound', type: 'bool' },
+      { name: 'closeOnFill', type: 'bool' }, { name: 'expiry', type: 'uint64' }, { name: 'deadline', type: 'uint256' },
+      { name: 'ref', type: 'address' }] }, { name: 'stake', type: 'bool' }] },
   ...(['NotSpot', 'PositionDoesNotExist', 'NotAuthorized', 'NotPositionOwner', 'Paused', 'Reentrancy',
        'ManagerMismatch', 'TokenIdCollision', 'PoolAlreadyAdded', 'InvalidActionType', 'InvalidAddress',
        'MaxTotalPositionsReached', 'MaxPositionsPerUserReached', 'StakingManagerNotSet', 'ZeroDeposit',

@@ -760,16 +760,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       const tok = d0 > 0n ? vp.token0 : vp.token1
       await sendTx({
         address: DEPOSIT_VAULT, abi: DEPOSIT_ABI, functionName: 'depositSingleSided',
-        args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, plainWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, referrerFor(account)],
+        // choosing fees on a gauged pool takes the overload with the trailing flag (V2 only)
+        args: (DEPOSIT_KIND === 'v2' && vp.gauged && !stake
+          ? [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, plainWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, referrerFor(account), false]
+          : [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, plainWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, referrerFor(account)]) as never,
       }, sent).catch(plain)
-      if (DEPOSIT_KIND === 'v2' && vp.gauged && !stake) {
-        // the one-token deposit has no flag on chain: the choice is a second signature on
-        // the position it just made (the newest of the wallet's positions)
-        step('switch to fees · confirm in your wallet')
-        const ids = await client.readContract({ address: VAULT2!, abi: VAULT2_ABI, functionName: 'userPositions', args: [account as `0x${string}`] }) as readonly bigint[]
-        const newest = ids.reduce((m, x) => x > m ? x : m, 0n)
-        if (newest > 0n) await sendTx({ address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'setStaking', args: [newest, false] })
-      }
     }
     zapped.current = null
     setV0(''); setV1(''); onDone()
@@ -795,14 +790,16 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     step('deposit · confirm in your wallet')
     const expiry = shape === STRATEGY_LIMIT && expiryH !== ''
       ? BigInt(Math.floor(Date.now() / 1000) + Math.round(Number(expiryH) * 3600)) : 0n
+    const params = {
+      poolId: vp.poolId, strategy: shape, amount0Desired: a0, amount1Desired: a1,
+      widthSpacings, shells: shape === STRATEGY_CURVE ? shells : 0, side: contractSell ? 1 : 0,
+      rebalanceDelay: BigInt(delay), autoSnuggle: auto, autoCompound: comp,
+      closeOnFill: shape === STRATEGY_LIMIT ? closeOnFill : false, expiry, deadline, ref: referrerFor(account),
+    }
     await sendTx({
       address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'depositShape',
-      args: [{
-        poolId: vp.poolId, strategy: shape, amount0Desired: a0, amount1Desired: a1,
-        widthSpacings, shells: shape === STRATEGY_CURVE ? shells : 0, side: contractSell ? 1 : 0,
-        rebalanceDelay: BigInt(delay), autoSnuggle: auto, autoCompound: comp,
-        closeOnFill: shape === STRATEGY_LIMIT ? closeOnFill : false, expiry, deadline, ref: referrerFor(account),
-      }],
+      // choosing fees on a gauged pool takes the overload with the trailing flag
+      args: (vp.gauged && !stake ? [params, false] : [params]) as never,
     }, { onSent: () => step('deposit sent · waiting for it to confirm') }).catch((e) => { const said = shapeRefusal(e) ?? depositRefusal(e, 'Try again in a moment.'); throw said ? new Error(said) : e })
     setV0(''); setV1(''); onDone()
   })
@@ -1091,7 +1088,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         )}
         <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
       </div>
-      {DEPOSIT_KIND === 'v2' && vp.gauged && shape === STRATEGY_SPOT && (() => {
+      {DEPOSIT_KIND === 'v2' && vp.gauged && (() => {   // every shape: the flag rides on depositShape too
         // the numbers behind the choice: this band's measured emissions against the swap
         // fees it would earn out of the gauge, from the same recorder window as the profiles
         const pr = recs ? (!expert && profile ? recs.profiles[profile] : recs.profiles.balanced) : null
