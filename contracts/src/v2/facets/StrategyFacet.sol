@@ -59,6 +59,16 @@ contract StrategyFacet is PositionBase {
         uint256 used0, uint256 used1);
 
     function depositShape(ShapeParams calldata p) external nonReentrant whenNotPaused returns (uint256 positionId) {
+        return _depositShape(p, true);
+    }
+
+    /// @notice The same with the emissions choice: `stake` false keeps every range out of the
+    ///         gauge, so the shape earns swap fees instead of UP (PositionFacet.deposit's flag).
+    function depositShape(ShapeParams calldata p, bool stake) external nonReentrant whenNotPaused returns (uint256 positionId) {
+        return _depositShape(p, stake);
+    }
+
+    function _depositShape(ShapeParams calldata p, bool stake) internal returns (uint256 positionId) {
         if (block.timestamp > p.deadline) revert DeadlineExpired();
         if (s.stakingManager == address(0)) revert StakingManagerNotSet();
         PoolConfig memory pc = s.approvedPools[p.poolId];
@@ -88,6 +98,7 @@ contract StrategyFacet is PositionBase {
         pos.closeOnFill = p.closeOnFill;
         pos.expiry = p.expiry;
         pos.sellSide = p.strategy == Strategy.Limit && p.side == LibShapes.Side.Sell;
+        if (!stake) pos.noStake = true;    // before the mints: _stakeFor reads it per range
 
         (uint256 used0, uint256 used1, uint256[] memory tokenIds) = _mintAll(positionId, p, pc, ranges, actual0, actual1);
 

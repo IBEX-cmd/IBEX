@@ -9,6 +9,7 @@ import { KeeperFacet } from "../../src/v2/facets/KeeperFacet.sol";
 import { ShapeKeeperFacet, IShapeKeeper } from "../../src/v2/facets/ShapeKeeperFacet.sol";
 import { StrategyFacet } from "../../src/v2/facets/StrategyFacet.sol";
 import { FundsFacet } from "../../src/v2/facets/FundsFacet.sol";
+import { RewardsFacet } from "../../src/v2/facets/RewardsFacet.sol";
 import { LibShapes } from "../../src/v2/libraries/LibShapes.sol";
 import { Base } from "../../src/v2/Base.sol";
 import { Position, Strategy } from "../../src/v2/AppStorage.sol";
@@ -740,5 +741,66 @@ contract GroupTest is Test {
         vm.prank(alice);
         vm.expectRevert(Base.NotAuthorized.selector);
         IShapeKeeper(d).closeLimit(id);
+    }
+
+    // ---------- the emissions-or-fees choice on a shape (2026-09-16) ----------
+
+    function test_choice_shapeChoosingFees_staysOutOfGauge_thenSetStakingTrue_stakesEveryShell() public {
+        RewardsFacet rf = RewardsFacet(d);
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 3, LibShapes.Side.Buy), false);
+        Position memory p1 = pf.getPosition(id);
+        assertEq(p1.ranges.length, 3);
+        assertFalse(rf.stakingEnabled(id), "chose fees");
+        for (uint256 i = 0; i < 3; i++) assertFalse(rewAdp.isStaked(p1.ranges[i].tokenId), "a shell landed in the gauge");
+        // the plain overload still stakes by default
+        vm.prank(alice);
+        uint256 id2 = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
+        Position memory p2 = pf.getPosition(id2);
+        for (uint256 i = 0; i < 2; i++) assertTrue(rewAdp.isStaked(p2.ranges[i].tokenId), "default deposit stakes");
+        assertTrue(rf.stakingEnabled(id2));
+        // the switch works on a shape: every shell goes into the gauge
+        vm.prank(alice);
+        rf.setStaking(id, true);
+        assertTrue(rf.stakingEnabled(id));
+        p1 = pf.getPosition(id);
+        for (uint256 i = 0; i < 3; i++) assertTrue(rewAdp.isStaked(p1.ranges[i].tokenId), "setStaking(true) missed a shell");
+    }
+
+    function test_choice_shapeChoosingFees_recutStaysUnstaked() public {
+        RewardsFacet rf = RewardsFacet(d);
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy), false);
+        Position memory p0 = pf.getPosition(id);
+        _pushBelow(p0.ranges[1].lower);
+        vm.warp(block.timestamp + 600);
+        vm.startPrank(keeper);
+        kf.executeKeeperAction(id, 1);
+        kf.executeKeeperAction(id, 2);
+        vm.stopPrank();
+        Position memory p1 = pf.getPosition(id);
+        assertEq(p1.totalRebalances, 1);
+        assertFalse(rf.stakingEnabled(id), "the re-cut keeps the choice");
+        for (uint256 i = 0; i < 2; i++) {
+            assertTrue(p1.ranges[i].tokenId != p0.ranges[i].tokenId, "new NFT");
+            assertFalse(rewAdp.isStaked(p1.ranges[i].tokenId), "a re-minted shell landed in the gauge");
+        }
+    }
+
+    function test_choice_limitChoosingFees_neverStaked_closesOnFill() public {
+        StrategyFacet.ShapeParams memory sell = _params(Strategy.Limit, 0.3 ether, 0, 5, 0, LibShapes.Side.Sell);
+        sell.closeOnFill = true;
+        vm.prank(alice);
+        uint256 lid = sf.depositShape(sell, false);
+        Position memory lp = pf.getPosition(lid);
+        assertFalse(rewAdp.isStaked(lp.ranges[0].tokenId));
+        uint256 u0 = IERC20Like(USDG).balanceOf(alice);
+        _pushAbove(lp.ranges[0].upper);
+        vm.warp(block.timestamp + 600);
+        vm.prank(keeper);
+        kf.executeKeeperAction(lid, 4);
+        assertEq(pf.positionOwner(lid), address(0), "closed");
+        assertTrue(IERC20Like(USDG).balanceOf(alice) > u0, "the owner received the USDG the sell produced");
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
     }
 }

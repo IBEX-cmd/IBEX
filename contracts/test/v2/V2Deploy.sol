@@ -53,7 +53,8 @@ library V2Deploy {
     }
 
     function positionSigs() internal pure returns (string[] memory a) {
-        a = new string[](12);
+        a = new string[](13);
+        a[12] = "depositSingleSided(bytes32,address,uint256,uint24,uint256,bool,bool,uint256,address,bool)";   // the choice on one-token deposits (2026-09-16)
         a[8] = "onERC721Received(address,address,uint256,bytes)";
         a[9] = "positions(uint256)";
         a[10] = "positionOwner(uint256)";
@@ -97,9 +98,10 @@ library V2Deploy {
     }
 
     function strategySigs() internal pure returns (string[] memory a) {
-        a = new string[](1);
+        a = new string[](2);
         // ShapeParams: (poolId, strategy, amount0, amount1, widthSpacings, shells, side, delay, autoSnuggle, autoCompound, closeOnFill, expiry, deadline, ref)
         a[0] = "depositShape((bytes32,uint8,uint256,uint256,int24,uint8,uint8,uint256,bool,bool,bool,uint64,uint256,address))";
+        a[1] = "depositShape((bytes32,uint8,uint256,uint256,int24,uint8,uint8,uint256,bool,bool,bool,uint64,uint256,address),bool)";   // the emissions choice (2026-09-16)
     }
 
     function shapeKeeperSigs() internal pure returns (string[] memory a) {

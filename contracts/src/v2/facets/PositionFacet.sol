@@ -55,6 +55,18 @@ contract PositionFacet is PositionBase {
             autoSnuggleEnabled, autoCompoundEnabled, deadline, ref, true, true);
     }
 
+    /// @notice The one-token deposit with the emissions choice (see deposit's `stake`).
+    function depositSingleSided(bytes32 poolId, address token, uint256 amount, uint24 rangeWidthBps,
+        uint256 rebalanceDelay, bool autoSnuggleEnabled, bool autoCompoundEnabled, uint256 deadline, address ref, bool stake)
+        external nonReentrant whenNotPaused returns (uint256 positionId)
+    {
+        PoolConfig storage pc = s.approvedPools[poolId];
+        if (token != pc.token0 && token != pc.token1) revert TokenNotInPool();
+        bool isToken0 = token == pc.token0;
+        return _deposit(poolId, isToken0 ? amount : 0, isToken0 ? 0 : amount, rangeWidthBps, rebalanceDelay,
+            autoSnuggleEnabled, autoCompoundEnabled, deadline, ref, true, stake);
+    }
+
     function _deposit(bytes32 poolId, uint256 amount0Desired, uint256 amount1Desired, uint24 rangeWidthBps,
         uint256 rebalanceDelay, bool autoSnuggleEnabled, bool autoCompoundEnabled, uint256 deadline, address ref,
         bool singleSided, bool stake) internal returns (uint256 positionId)

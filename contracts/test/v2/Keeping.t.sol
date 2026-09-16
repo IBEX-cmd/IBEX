@@ -643,6 +643,23 @@ contract V2KeepingTest is Test {
         assertEq(pf.userPositionCount(alice), 0);
     }
 
+    function test_choice_singleSidedChoosingFees_staysOutOfGauge() public {
+        _fund(alice, 0, 300e6);
+        vm.startPrank(alice);
+        IERC20Like(USDG).approve(d, type(uint256).max);
+        uint256 id = pf.depositSingleSided(POOL_ID, USDG, 300e6, 200, 900, false, true, block.timestamp + 600, address(0), false);
+        vm.stopPrank();
+        uint256 tid = pf.getPosition(id).ranges[0].tokenId;
+        assertFalse(rewAdp.isStaked(tid), "chose fees: must not be in the gauge");
+        assertFalse(rf.stakingEnabled(id));
+        // and the plain one-token call still stakes
+        _fund(alice, 0, 300e6);
+        vm.prank(alice);
+        uint256 id2 = pf.depositSingleSided(POOL_ID, USDG, 300e6, 200, 900, false, true, block.timestamp + 600, address(0));
+        assertTrue(rewAdp.isStaked(pf.getPosition(id2).ranges[0].tokenId), "default stakes");
+        assertTrue(rf.stakingEnabled(id2));
+    }
+
     function test_choice_setStakingFalse_leavesGauge_thenTrue_returns() public {
         uint256 id = _deposit(alice, 0, true, address(0));
         uint256 tid = pf.getPosition(id).ranges[0].tokenId;
