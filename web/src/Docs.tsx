@@ -742,7 +742,10 @@ export default function Docs({ onHome, scrollTo = null }: {
           <strong>Both tokens.</strong> The ordinary case. You supply both sides
           and the position is placed centred on the current price. Whatever the
           band's ratio does not consume is returned to you in the same
-          transaction.
+          transaction. Bands are built from the pool's price steps, and only a
+          band an odd number of steps wide can hold the price in its middle
+          step, so where a step is a twentieth of the band or more the form
+          rounds your width to an odd count and says so.
         </p>
         <p>
           <strong>One token — single-sided.</strong> You can deposit just one

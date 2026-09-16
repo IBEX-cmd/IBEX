@@ -37,6 +37,25 @@ export function snapWidth(widthBps: number, spacing: number): number {
   return w
 }
 
+/** The width a CENTRED band should ask for: snapWidth, then an odd number of
+ *  spacings. calculateCenteredRange puts (k−1)/2 spacings below the price's
+ *  own spacing and the rest above, so with an even k the band's midpoint sits
+ *  at the TOP of the price's spacing — up to a whole spacing above the price,
+ *  always on the same side. Position 8 (USDG/GME, ts2000, 120% = 6 spacings)
+ *  minted 65/35 that way (2026-09-12). An odd k centres the band on the
+ *  price's spacing: at most half a spacing off, either side. The extra spacing
+ *  is added when the cap allows it, otherwise taken away. Only while a spacing
+ *  is at least a twentieth of the band: past that the miss is under 5% of the
+ *  width and the rounding would just rename every fine-pool deposit by a tick.
+ *  Spot and curve cores only — a flank or a limit is one-sided and its parity
+ *  means nothing. */
+export function centredWidth(widthBps: number, spacing: number, capBps: number): number {
+  const w = snapWidth(widthBps, spacing)
+  const k = Math.round(w / spacing)
+  if (k % 2 === 1 || k > 20) return w
+  return w + spacing <= capBps ? w + spacing : w - spacing
+}
+
 export function centeredRange(currentTick: number, spacing: number, widthBps: number):
     { tickLower: number; tickUpper: number } | null {
   const roundedWidth = snapWidth(widthBps, spacing)

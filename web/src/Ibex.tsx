@@ -11,7 +11,7 @@ import {
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
 } from './vaultdata'
-import { planZap, snapWidth } from './zap'
+import { centredWidth, planZap, snapWidth } from './zap'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { connect, disconnect, errText, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
@@ -504,8 +504,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // What the vault will actually mint: snapped to the pool's spacing, floored
   // at one spacing. On coarse pools (ts2000) a typed 2% otherwise mints ~22%
   // while every display keeps saying 2% (audit 2026-09-01) — so the SNAPPED
-  // width is what gets submitted, planned against, and shown.
-  const effWidth = snapWidth(widthBps, vp.tickSpacing)
+  // width is what gets submitted, planned against, and shown. A centred band
+  // (spot, curve core) also takes an odd number of spacings, see centredWidth;
+  // a one-sided spot deposit is laid on one side of the price and keeps the
+  // plain snap (plainWidth), as do flanks and limits.
+  const plainWidth = snapWidth(widthBps, vp.tickSpacing)
+  const effWidth = shape === STRATEGY_SPOT || shape === STRATEGY_CURVE
+    ? centredWidth(widthBps, vp.tickSpacing, WIDTH_MAX_BPS) : plainWidth
   const widthTooWide = widthBps > WIDTH_MAX_BPS
   // simple mode keeps a 0.1% floor as a typo guard; expert mode goes down to the
   // vault's own floor (one tick spacing — snapWidth lifts anything smaller to it)
@@ -755,7 +760,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       const tok = d0 > 0n ? vp.token0 : vp.token1
       await sendTx({
         address: DEPOSIT_VAULT, abi: DEPOSIT_ABI, functionName: 'depositSingleSided',
-        args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, effWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, referrerFor(account)],
+        args: [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, plainWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, referrerFor(account)],
       }, sent).catch(plain)
       if (DEPOSIT_KIND === 'v2' && vp.gauged && !stake) {
         // the one-token deposit has no flag on chain: the choice is a second signature on
@@ -919,10 +924,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           maximum. pick a narrower band.
         </div>
       )}
-      {!widthTooWide && !widthTooNarrow && effWidth !== widthBps && (
+      {!widthTooWide && !widthTooNarrow && (effWidth !== widthBps || plainWidth !== widthBps) && (
         <span className="dim recnote">
-          this pool's spacing mints bands in {(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 1)}% steps —
-          this deposit will use {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%.
+          this pool's spacing mints bands in {(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 1)}% steps
+          {effWidth !== plainWidth && <>, and a band sits centred on the price only with an odd number of them</>} —
+          this deposit will use {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%
+          {shape === STRATEGY_SPOT && effWidth !== plainWidth && <> (one-sided: {(plainWidth / 100).toFixed(plainWidth >= 100 ? 0 : 2)}%)</>}.
         </span>
       )}
       {delayBad(delay) && (
@@ -1179,16 +1186,24 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
   const [auto, setAuto] = useState(p.autoSnuggle)
   const [comp, setComp] = useState(p.autoCompound)
   const widthBps = Math.round(Number(widthPct) * 100)
-  const effWidth = snapWidth(widthBps, vp.tickSpacing) // what the keeper will mint
+  // what the keeper will mint: snapped to the spacing, and an odd number of
+  // spacings for a centred band (spot, curve) so the re-cut is not lop-sided
+  const plainWidth = snapWidth(widthBps, vp.tickSpacing)
+  const effWidth = p.strategy === STRATEGY_SPOT || p.strategy === STRATEGY_CURVE
+    ? centredWidth(widthBps, vp.tickSpacing, WIDTH_MAX_BPS) : plainWidth
+  // a curve's outermost shell must stay under the cap too (FundsFacet InvalidShapeWidth)
+  const shells = p.strategy === STRATEGY_CURVE ? Math.max(1, (p.ranges ?? []).filter((r) => r.weightBps > 0).length) : 1
+  const curveTooWide = effWidth * 2 ** (shells - 1) > WIDTH_MAX_BPS
   // editing a live position is expert territory: the vault's own limits, nothing narrower
-  const bad = !(widthBps >= 1 && widthBps <= WIDTH_MAX_BPS) || delayBad(delay)
+  const bad = !(widthBps >= 1 && widthBps <= WIDTH_MAX_BPS) || delayBad(delay) || curveTooWide
   return (
     <div className="deprow opts editor">
       <label><span>width %</span>
         <input value={widthPct} onChange={(e) => setWidthPct(num(e.target.value))} inputMode="decimal" /></label>
       {!bad && effWidth !== widthBps && (
-        <span className="dim">snaps to {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%</span>
+        <span className="dim">snaps to {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%{effWidth !== plainWidth && <> — an odd number of spacings keeps the band centred</>}</span>
       )}
+      {curveTooWide && <span className="warn">the outermost shell ({(effWidth * 2 ** (shells - 1) / 100).toFixed(0)}%) is over the {WIDTH_MAX_BPS / 100}% cap</span>}
       {delayBad(delay) && <span className="warn">delay: 0 to 7 days</span>}
       <label><span>delay</span>
         <DelayField s={delay} onChange={setDelay} /></label>
