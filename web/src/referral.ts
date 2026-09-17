@@ -103,7 +103,7 @@ export async function fetchReferralStats(addr: `0x${string}`): Promise<ReferralS
     : []
   const referred = [...new Set([...setLogs, ...setLogs2].map((l) => getAddress(l.args.user!)))]
   // payouts from both vaults: V1's positions by NFT lineage, V2's by position id
-  // (the V2 legs were not totalled until 2026-09-18)
+  // (the V2 legs were not totalled until 2026-09-17)
   const referredV1 = [...new Set(setLogs.map((l) => getAddress(l.args.user!)))]
   const referredV2 = [...new Set(setLogs2.map((l) => getAddress(l.args.user!)))]
   const paid1 = referredV1.length ? await paidTo(addr, referredV1) : []
