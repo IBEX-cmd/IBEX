@@ -60,13 +60,14 @@ contract FundsFacet is PositionBase {
         // staked through an adapter the pool no longer names, and nowhere to restake: wait
         // for the repoint rather than leave the range unstaked (confirmation pass)
         if (wasStaked && address(pc.rewardAdapter) == address(0)) revert NoRewardAdapterForRestake();
+        IRewardAdapter via = _stakedVia(pc, nfpm, tid);   // before the unstake clears the note (gate 2 M-1)
         uint256 earned; uint256 f0; uint256 f1;
         if (wasStaked) (earned, f0, f1) = _unstake(pc, nfpm, tid);
         (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards,,) =
             SnuggleRebalanceLib.processAllEarnings(SnuggleRebalanceLib.EarningsContext({
                 tokenId: positionId, posOwner: msg.sender, token0: pc.token0, token1: pc.token1,
                 rewardsEarned: earned, fees0: f0, fees1: f1,
-                rewardAdapter: pc.rewardAdapter, stakingManager: sm,
+                rewardAdapter: via, stakingManager: sm,
                 performanceFeeBps: s.performanceFeeBps, referralFeeBps: s.referralFeeBps,
                 referrerAddr: s.referrer[msg.sender], treasury: s.treasury, isExempt: s.feeExempt[msg.sender],
                 cumulativeFees0: pos.cumulativeFees0, cumulativeFees1: pos.cumulativeFees1, cumulativeRewards: pos.cumulativeRewards

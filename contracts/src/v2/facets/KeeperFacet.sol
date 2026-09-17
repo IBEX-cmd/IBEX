@@ -151,7 +151,22 @@ contract KeeperFacet is PositionBase {
         RangeSlot storage r = pos.ranges[0];
         uint256 oldTid = r.tokenId;
         StakingManager sm = StakingManager(s.stakingManager);
+        IRewardAdapter via = _stakedVia(pc, r.manager, oldTid);   // before the unstake clears the note
         (uint256 rewards, uint256 uf0, uint256 uf1) = _unstake(pc, r.manager, oldTid);
+        // rewards that came out of an adapter the pool no longer names are split here,
+        // through that adapter, before the library runs with the pool's own (gate 2 M-1:
+        // the library splits through ctx.rewardAdapter and skips the branch on none)
+        if (rewards > 0 && address(via) != address(pc.rewardAdapter)) {
+            (,, pos.cumulativeRewards,,) = SnuggleRebalanceLib.processAllEarnings(SnuggleRebalanceLib.EarningsContext({
+                tokenId: positionId, posOwner: pos.owner, token0: pc.token0, token1: pc.token1,
+                rewardsEarned: rewards, fees0: 0, fees1: 0,
+                rewardAdapter: via, stakingManager: sm,
+                performanceFeeBps: s.performanceFeeBps, referralFeeBps: s.referralFeeBps,
+                referrerAddr: s.referrer[pos.owner], treasury: s.treasury, isExempt: s.feeExempt[pos.owner],
+                cumulativeFees0: pos.cumulativeFees0, cumulativeFees1: pos.cumulativeFees1, cumulativeRewards: pos.cumulativeRewards
+            }));
+            rewards = 0;
+        }
         // the library's compounding read asks the StakingManager, which asks this diamond
         // for positions(oldTid) by bare id: name the position so the answer is this one
         s.activePosition = positionId;

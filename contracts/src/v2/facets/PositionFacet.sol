@@ -107,10 +107,10 @@ contract PositionFacet is PositionBase {
         if (pos.owner != msg.sender) revert NotPositionOwner();
         if (block.timestamp < pos.depositTimestamp + MIN_POSITION_HOLD_TIME) revert MinimumHoldTimeNotMet();
         PoolConfig memory pc = s.approvedPools[pos.poolId];
-        StakingManager sm = StakingManager(s.stakingManager);
         uint256 rewards; uint256 fees0; uint256 fees1;
         uint256 total0; uint256 total1;
         uint256 n = pos.ranges.length;
+        IRewardAdapter via = _rewardsVia(pc, pos);   // before the unstakes clear the notes (gate 2 M-1)
         // legs 1-2 per range: unstake (rewards + any fees the adapter returns) and collect fees to the vault
         for (uint256 i = 0; i < n; i++) {
             uint256 tid = pos.ranges[i].tokenId;
@@ -120,20 +120,7 @@ contract PositionFacet is PositionBase {
             fees0 += c0; fees1 += c1;
         }
         // leg 3: one earnings split for the whole position (performance fee, referral, remainder to owner)
-        {
-            uint256 rem0; uint256 rem1;
-            (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards, rem0, rem1) =
-                SnuggleRebalanceLib.processAllEarnings(SnuggleRebalanceLib.EarningsContext({
-                    tokenId: positionId, posOwner: msg.sender, token0: pc.token0, token1: pc.token1,
-                    rewardsEarned: rewards, fees0: fees0, fees1: fees1,
-                    rewardAdapter: pc.rewardAdapter, stakingManager: sm,
-                    performanceFeeBps: s.performanceFeeBps, referralFeeBps: s.referralFeeBps,
-                    referrerAddr: s.referrer[msg.sender], treasury: s.treasury, isExempt: s.feeExempt[msg.sender],
-                    cumulativeFees0: pos.cumulativeFees0, cumulativeFees1: pos.cumulativeFees1,
-                    cumulativeRewards: pos.cumulativeRewards
-                }));
-            total0 = rem0; total1 = rem1;
-        }
+        (total0, total1) = _splitEarnings(positionId, pos, pc, via, rewards, fees0, fees1);
         // leg 4 per range: principal straight to the owner, tolerant of a frozen leg
         uint256[] memory tokenIds = new uint256[](n);
         address[] memory managers = new address[](n);

@@ -195,6 +195,7 @@ contract ShapeKeeperFacet is PositionBase {
     {
         uint256 rewards; uint256 fees0; uint256 fees1;
         uint256 n = oldIds.length;
+        IRewardAdapter via = _rewardsVia(pc, pos);   // before the unstakes clear the notes (gate 2 M-1)
         for (uint256 i = 0; i < n; i++) {
             uint256 tid = pos.ranges[i].tokenId;
             oldIds[i] = tid;
@@ -204,7 +205,7 @@ contract ShapeKeeperFacet is PositionBase {
             fees0 += c0; fees1 += c1;
         }
         (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards,,) =
-            SnuggleRebalanceLib.processAllEarnings(_earnings(positionId, pos, pc, rewards, fees0, fees1));
+            SnuggleRebalanceLib.processAllEarnings(_earnings(positionId, pos, pc, via, rewards, fees0, fees1));
         for (uint256 i = 0; i < n; i++) {
             uint256 tid = oldIds[i];
             (,,,,, uint128 liq) = pc.positionAdapter.getPosition(tid);
@@ -328,13 +329,13 @@ contract ShapeKeeperFacet is PositionBase {
 
     /// The earnings pass's inputs (fees and rewards net of the performance fee go to the
     /// owner, the fee to the treasury / referrer), keyed by the position id.
-    function _earnings(uint256 positionId, Position storage pos, PoolConfig memory pc, uint256 rewards, uint256 fees0, uint256 fees1)
+    function _earnings(uint256 positionId, Position storage pos, PoolConfig memory pc, IRewardAdapter via, uint256 rewards, uint256 fees0, uint256 fees1)
         internal view returns (SnuggleRebalanceLib.EarningsContext memory e)
     {
         address owner = pos.owner;
         e.tokenId = positionId; e.posOwner = owner; e.token0 = pc.token0; e.token1 = pc.token1;
         e.rewardsEarned = rewards; e.fees0 = fees0; e.fees1 = fees1;
-        e.rewardAdapter = pc.rewardAdapter; e.stakingManager = StakingManager(s.stakingManager);
+        e.rewardAdapter = via; e.stakingManager = StakingManager(s.stakingManager);
         e.performanceFeeBps = s.performanceFeeBps; e.referralFeeBps = s.referralFeeBps;
         e.referrerAddr = s.referrer[owner]; e.treasury = s.treasury; e.isExempt = s.feeExempt[owner];
         e.cumulativeFees0 = pos.cumulativeFees0; e.cumulativeFees1 = pos.cumulativeFees1;
@@ -359,11 +360,12 @@ contract ShapeKeeperFacet is PositionBase {
         }
         address owner = pos.owner;
         uint256 tid = rs.tokenId;
+        IRewardAdapter via = _stakedVia(pc, rs.manager, tid);   // before the unstake clears the note (gate 2 M-1)
         (uint256 rewards, uint256 fees0, uint256 fees1) = _unstake(pc, rs.manager, tid);
         (uint256 c0, uint256 c1) = pc.positionAdapter.collect(tid, address(this));
         fees0 += c0; fees1 += c1;
         uint256 total0; uint256 total1;
-        (,,, total0, total1) = SnuggleRebalanceLib.processAllEarnings(_earnings(positionId, pos, pc, rewards, fees0, fees1));
+        (,,, total0, total1) = SnuggleRebalanceLib.processAllEarnings(_earnings(positionId, pos, pc, via, rewards, fees0, fees1));
         (,,,,, uint128 liq) = pc.positionAdapter.getPosition(tid);
         if (liq > 0) {
             pc.positionAdapter.decreaseLiquidity(tid, liq, 0, 0, block.timestamp + 1 hours);

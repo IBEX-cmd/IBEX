@@ -743,6 +743,28 @@ contract GroupTest is Test {
         IShapeKeeper(d).closeLimit(id);
     }
 
+    // ---------- gate 2 M-1 (2026-09-17): a group re-cut after a repoint to none pays the UP ----------
+
+    function test_repointToNone_groupRecutPaysOwner() public {
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
+        Position memory p0 = pf.getPosition(id);
+        vm.warp(block.timestamp + 6 hours);
+        admin.updatePoolRewardAdapter(POOL_ID, address(0));
+        uint256 a0 = IERC20Like(UP_TOKEN).balanceOf(alice);
+        _pushBelow(p0.ranges[1].lower);
+        vm.warp(block.timestamp + 600);
+        vm.startPrank(keeper);
+        kf.executeKeeperAction(id, 1);
+        kf.executeKeeperAction(id, 2);
+        vm.stopPrank();
+        Position memory p1 = pf.getPosition(id);
+        assertEq(p1.totalRebalances, 1);
+        assertGt(IERC20Like(UP_TOKEN).balanceOf(alice) - a0, 0, "the re-cut paid the UP through the old adapter");
+        assertEq(IERC20Like(UP_TOKEN).balanceOf(d), 0, "nothing stranded");
+        for (uint256 i = 0; i < 2; i++) assertFalse(rewAdp.isStaked(p1.ranges[i].tokenId), "no gauge to stake into now");
+    }
+
     // ---------- the emissions-or-fees choice on a shape (2026-09-16) ----------
 
     function test_choice_shapeChoosingFees_staysOutOfGauge_thenSetStakingTrue_stakesEveryShell() public {

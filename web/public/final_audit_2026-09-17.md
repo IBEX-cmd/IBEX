@@ -174,7 +174,6 @@ reason the fixes are reviewed and not just written.
 ## Explorer verification
 
 Robinhood Chain is covered by Etherscan since 14 September. Every live V2 contract was
-submitted there today with the standard JSON of the repository build; 17 of 19 are
-source-verified as of this page (the diamond itself and the loupe facet wait on Etherscan's
-indexer and are resubmitted).
+submitted there with the standard JSON of the repository build; all 19 are source-verified
+as of the morning of 18 September (Etherscan's indexer lagged on two for a night).
 Blockscout keeps the earlier verifications. The V1 set follows.

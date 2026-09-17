@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
+import "../libraries/SnuggleRebalanceLib.sol";
+
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "./Base.sol";
@@ -66,6 +68,36 @@ abstract contract PositionBase is Base {
     function _stakedVia(PoolConfig memory pc, address manager, uint256 tokenId) internal view returns (IRewardAdapter) {
         address via = s.stakedVia[LibAppStorage.nftKey(manager, tokenId)];
         return via != address(0) ? IRewardAdapter(via) : pc.rewardAdapter;
+    }
+
+    /// The adapter a position's emissions are split through: the one noted as holding
+    /// any of its ranges, else the pool's. Read BEFORE the unstake that clears the note.
+    /// Gate 2 M-1 (2026-09-17): splitting through the pool's CURRENT adapter after a
+    /// repoint to none (or to another reward token) left the UP an old adapter had just
+    /// swept into the diamond unpaid, with no rescue.
+    function _rewardsVia(PoolConfig memory pc, Position storage pos) internal view returns (IRewardAdapter) {
+        for (uint256 i = 0; i < pos.ranges.length; i++) {
+            address via = s.stakedVia[LibAppStorage.nftKey(pos.ranges[i].manager, pos.ranges[i].tokenId)];
+            if (via != address(0)) return IRewardAdapter(via);
+        }
+        return pc.rewardAdapter;
+    }
+
+    /// One earnings split for a position (performance fee, referral, remainder to the
+    /// owner) through `via`; writes the cumulative counters, returns the owner's fee legs.
+    function _splitEarnings(uint256 positionId, Position storage pos, PoolConfig memory pc, IRewardAdapter via,
+                            uint256 rewards, uint256 fees0, uint256 fees1) internal returns (uint256 rem0, uint256 rem1)
+    {
+        address owner = pos.owner;
+        (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards, rem0, rem1) =
+            SnuggleRebalanceLib.processAllEarnings(SnuggleRebalanceLib.EarningsContext({
+                tokenId: positionId, posOwner: owner, token0: pc.token0, token1: pc.token1,
+                rewardsEarned: rewards, fees0: fees0, fees1: fees1,
+                rewardAdapter: via, stakingManager: StakingManager(s.stakingManager),
+                performanceFeeBps: s.performanceFeeBps, referralFeeBps: s.referralFeeBps,
+                referrerAddr: s.referrer[owner], treasury: s.treasury, isExempt: s.feeExempt[owner],
+                cumulativeFees0: pos.cumulativeFees0, cumulativeFees1: pos.cumulativeFees1, cumulativeRewards: pos.cumulativeRewards
+            }));
     }
 
     /// Record which adapter holds the range after a stake attempt (none if it failed).

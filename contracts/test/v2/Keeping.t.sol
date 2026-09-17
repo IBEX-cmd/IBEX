@@ -393,21 +393,86 @@ contract V2KeepingTest is Test {
         admin.updatePoolRewardAdapter(POOL_ID, address(fresh));
         assertFalse(fresh.isStaked(tid));
         uint256 t0 = block.timestamp;
-        vm.warp(t0 + 61);
+        vm.warp(t0 + 6 hours);
+        uint256 up0 = IERC20Like(UP_TOKEN).balanceOf(alice);
         vm.prank(alice);
-        rf.claimStakingRewards(id);                       // still finds the gauge through the old adapter
+        uint256 earned = rf.claimStakingRewards(id);      // still finds the gauge through the old adapter
+        // gate 2 M-1: the UP is paid (a same-token repoint is a control; the repoint to none below is the regression check)
+        assertGt(earned, 0, "emissions accrued");
+        assertApproxEqRel(IERC20Like(UP_TOKEN).balanceOf(alice) - up0, earned * 9600 / 10000, 0.001e18, "owner keeps 96% after a repoint");
+        assertEq(IERC20Like(UP_TOKEN).balanceOf(d), 0, "no UP left in the diamond");
         uint256 w0 = IERC20Like(WETH).balanceOf(alice);
         vm.prank(alice);
         pf.withdraw(id, false);
         assertTrue(IERC20Like(WETH).balanceOf(alice) > w0, "principal back");
         assertEq(pf.userPositionCount(alice), 0);
-        // and with the adapter cleared altogether
+        // and with the adapter cleared altogether: exit works AND the UP is paid
         uint256 id2 = _deposit(bob, 0, true, address(0));
+        vm.warp(t0 + 12 hours);
         admin.updatePoolRewardAdapter(POOL_ID, address(0));
-        vm.warp(t0 + 200);   // from the saved base (a fork read can hand back a pre-warp timestamp)
+        uint256 upb = IERC20Like(UP_TOKEN).balanceOf(bob);
         vm.prank(bob);
         pf.withdraw(id2, false);
         assertEq(pf.userPositionCount(bob), 0);
+        assertGt(IERC20Like(UP_TOKEN).balanceOf(bob) - upb, 0, "withdraw after a repoint to none pays the UP");
+        assertEq(IERC20Like(UP_TOKEN).balanceOf(d), 0, "no UP stranded in the diamond");
+    }
+
+    // ---------- gate 2 M-1 (2026-09-17): emissions split through the adapter that paid them ----------
+
+    function _repointedToNone(address who) internal returns (uint256 id, uint256 pending) {
+        id = _deposit(who, 0, true, address(0));
+        uint256 tid = pf.getPosition(id).ranges[0].tokenId;
+        vm.warp(block.timestamp + 6 hours);
+        pending = ICLGaugeLike(GAUGE).earned(address(rewAdp), tid);
+        assertGt(pending, 0, "fixture: no emissions accrued");
+        admin.updatePoolRewardAdapter(POOL_ID, address(0));   // the dead-gauge runbook step
+    }
+
+    function test_repointToNone_claimPaysOwner() public {
+        (uint256 id,) = _repointedToNone(alice);
+        uint256 a0 = IERC20Like(UP_TOKEN).balanceOf(alice); uint256 t0 = IERC20Like(UP_TOKEN).balanceOf(treasury);
+        vm.prank(alice);
+        uint256 earned = rf.claimStakingRewards(id);
+        assertGt(earned, 0);
+        assertApproxEqRel(IERC20Like(UP_TOKEN).balanceOf(alice) - a0, earned * 9600 / 10000, 0.001e18, "owner keeps 96%");
+        assertGt(IERC20Like(UP_TOKEN).balanceOf(treasury) - t0, 0, "treasury took its fee");
+        assertEq(IERC20Like(UP_TOKEN).balanceOf(d), 0, "nothing stranded");
+        assertEq(pf.getPosition(id).cumulativeRewards, earned, "cumulativeRewards counted");
+    }
+
+    function test_repointToNone_setStakingFalsePaysOwner_andOptsOut() public {
+        (uint256 id,) = _repointedToNone(alice);
+        uint256 tid = pf.getPosition(id).ranges[0].tokenId;
+        uint256 a0 = IERC20Like(UP_TOKEN).balanceOf(alice);
+        vm.prank(alice);
+        rf.setStaking(id, false);                          // used to revert NoGauge here
+        assertFalse(rf.stakingEnabled(id));
+        assertFalse(rewAdp.isStaked(tid), "out of the old gauge");
+        assertGt(IERC20Like(UP_TOKEN).balanceOf(alice) - a0, 0, "the UP earned so far is paid");
+        assertEq(IERC20Like(UP_TOKEN).balanceOf(d), 0, "nothing stranded");
+    }
+
+    function test_repointToNone_keeperRecutPaysOwner() public {
+        (uint256 id,) = _repointedToNone(alice);
+        Position memory p = pf.getPosition(id);
+        uint256 a0 = IERC20Like(UP_TOKEN).balanceOf(alice);
+        _pushPriceBelow(p.ranges[0].lower);
+        vm.warp(block.timestamp + 600);
+        vm.startPrank(keeper);
+        kf.executeKeeperAction(id, 1);
+        kf.executeKeeperAction(id, 2);
+        vm.stopPrank();
+        Position memory q = pf.getPosition(id);
+        assertTrue(q.ranges[0].tokenId != p.ranges[0].tokenId, "re-cut minted a new NFT");
+        assertFalse(rewAdp.isStaked(q.ranges[0].tokenId), "no gauge to stake into now");
+        assertGt(IERC20Like(UP_TOKEN).balanceOf(alice) - a0, 0, "the re-cut paid the UP through the old adapter");
+        assertEq(IERC20Like(UP_TOKEN).balanceOf(d), 0, "nothing stranded");
+        assertGt(q.cumulativeRewards, 0);
+        // and the position still exits
+        vm.prank(alice);
+        pf.withdraw(id, false);
+        assertEq(pf.userPositionCount(alice), 0);
     }
 
     function test_replaceCut_keepsPositions() public {

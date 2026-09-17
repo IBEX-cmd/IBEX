@@ -77,6 +77,7 @@ contract RewardsFacet is PositionBase {
             }
         } else {
             pos.noStake = true;
+            IRewardAdapter via = _rewardsVia(pc, pos);   // before the unstakes clear the notes (gate 2 M-1)
             uint256 earned; uint256 fees0; uint256 fees1;
             for (uint256 i = 0; i < pos.ranges.length; i++) {
                 uint256 tid = pos.ranges[i].tokenId;
@@ -86,10 +87,11 @@ contract RewardsFacet is PositionBase {
                 // range is really out, or a later re-cut would claim rewards it cannot route (review)
                 if (_isStaked(pc, pos.ranges[i].manager, tid)) revert UnstakeFailed();
             }
-            // rewards came out of a gauge the pool no longer names: nowhere to split them
-            if (earned > 0 && address(pc.rewardAdapter) == address(0)) revert NoGauge();
+            // rewards came out of the gauge that held the ranges: split through that adapter,
+            // whatever the pool names today (gate 2 M-1: this used to revert NoGauge after a
+            // repoint to none, locking the owner into the emissions side)
             if (earned > 0 || fees0 > 0 || fees1 > 0) {
-                (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards,,) = _split(pos, positionId, pc, earned, fees0, fees1);
+                (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards,,) = _split(pos, positionId, pc, via, earned, fees0, fees1);
             }
         }
         emit StakingChanged(positionId, stake);
@@ -108,10 +110,12 @@ contract RewardsFacet is PositionBase {
         PoolConfig memory pc = s.approvedPools[pos.poolId];
         // a range staked through a since-repointed adapter still claims through it
         uint256 fees0; uint256 fees1; bool anyStaked;
+        IRewardAdapter splitVia = pc.rewardAdapter;
         for (uint256 i = 0; i < pos.ranges.length; i++) {
             uint256 tid = pos.ranges[i].tokenId;
             IRewardAdapter via = _stakedVia(pc, pos.ranges[i].manager, tid);
             if (address(via) == address(0) || !via.isStaked(tid)) continue;
+            if (!anyStaked) splitVia = via;   // the split names the adapter that paid (gate 2 M-1)
             anyStaked = true;
             (uint256 e, uint256 f0, uint256 f1) = via.claimRewards(tid, address(this));
             earned += e; fees0 += f0; fees1 += f1;
@@ -120,7 +124,7 @@ contract RewardsFacet is PositionBase {
             if (address(pc.rewardAdapter) == address(0)) revert NoRewardAdapter();
             revert NotStaked();
         }
-        (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards,,) = _split(pos, positionId, pc, earned, fees0, fees1);
+        (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards,,) = _split(pos, positionId, pc, splitVia, earned, fees0, fees1);
         emit EmissionsClaimed(positionId, msg.sender, earned);
     }
 
@@ -138,16 +142,16 @@ contract RewardsFacet is PositionBase {
             fees0 += f0; fees1 += f1;
         }
         if (fees0 == 0 && fees1 == 0) revert NoFeesToHarvest();
-        (pos.cumulativeFees0, pos.cumulativeFees1,,,) = _split(pos, positionId, pc, 0, fees0, fees1);   // the library emits FeesHarvested
+        (pos.cumulativeFees0, pos.cumulativeFees1,,,) = _split(pos, positionId, pc, pc.rewardAdapter, 0, fees0, fees1);   // the library emits FeesHarvested
     }
 
-    function _split(Position storage pos, uint256 positionId, PoolConfig memory pc, uint256 rewards, uint256 fees0, uint256 fees1)
+    function _split(Position storage pos, uint256 positionId, PoolConfig memory pc, IRewardAdapter via, uint256 rewards, uint256 fees0, uint256 fees1)
         internal returns (uint128, uint128, uint128, uint256, uint256)
     {
         return SnuggleRebalanceLib.processAllEarnings(SnuggleRebalanceLib.EarningsContext({
             tokenId: positionId, posOwner: pos.owner, token0: pc.token0, token1: pc.token1,
             rewardsEarned: rewards, fees0: fees0, fees1: fees1,
-            rewardAdapter: pc.rewardAdapter, stakingManager: StakingManager(s.stakingManager),
+            rewardAdapter: via, stakingManager: StakingManager(s.stakingManager),
             performanceFeeBps: s.performanceFeeBps, referralFeeBps: s.referralFeeBps,
             referrerAddr: s.referrer[pos.owner], treasury: s.treasury, isExempt: s.feeExempt[pos.owner],
             cumulativeFees0: pos.cumulativeFees0, cumulativeFees1: pos.cumulativeFees1, cumulativeRewards: pos.cumulativeRewards
