@@ -144,11 +144,16 @@ rewritten, and the wallet's send path has a unit test for the first time.
 
 ## Not fixed, recorded
 
-- Tracking-only keeper charges at zero rebalances are not in the recommender's gas figure. Low.
-- The strike mute is flat at an hour and not persisted, so a permanently reverting position
-  costs the keeper's gas until noticed. Low.
-- Twelve retired engine and node units remain under `deploy/`; none is installed. Housekeeping.
-- Docs still describe the shadow manager's cadence as 30 minutes; it is 2 hours. Doc nit.
+- ~~Tracking-only keeper charges at zero rebalances are not in the recommender's gas figure.~~
+  Closed 18 September: the model counts exits and the recommender prices an exit that comes
+  back on its own as two tracking calls.
+- ~~The strike mute is flat at an hour and not persisted.~~ Closed 18 September: the mute
+  doubles per episode up to a day, the episode count is persisted, and the third episode sends
+  one Telegram line a day; a clean step resets it.
+- ~~Twelve retired engine and node units remain under `deploy/`.~~ Removed 18 September, with the
+  bootstrap note that still pointed at a deleted deploy script.
+- ~~Docs still describe the shadow manager's cadence as 30 minutes.~~ Corrected.
+- Each deploy now appends its git revision and time to `deploy_rev.txt` on the box (keeper L11).
 - The relay's price-window queries still travel to a provider capped at 500 blocks; the
   400-block window fits, wider ones do not. Known since 11 September.
 
