@@ -35,8 +35,8 @@ No critical finding in any area. By severity, before fixes:
 | Data pipeline | 0 | 3 | 8 | all but one low |
 
 Every high and every medium outside the contracts is fixed in the same batch as this page.
-The contract medium needs a facet cut through the timelock; it is recorded with its
-mitigation, which is a runbook rule already in force, and queued for the next cut.
+The contract medium needed a facet cut through the timelock; it was cut the next morning
+(see the finding for the dates), so nothing of medium weight remains open.
 
 ## Contract findings (open, with mitigations)
 
@@ -51,9 +51,9 @@ a six-hour stake earned 6.987 UP, the repoint to none ran, the claim returned th
 delivered zero. A repoint to an adapter with a different reward token does the same.
 Mitigation in force: the runbook now forbids a repoint to none, or across reward tokens, on a
 pool with staked V2 ranges; a dead gauge is handled by a faithful relist under the same id,
-which the satellite allows. Fix, queued for the next cut: resolve the holding adapter before
-the unstake and split through it, and let the fees-mode switch split the same way instead of
-refusing. Five facets change.
+which the satellite allows. Fix, built and cut on 18 September (diamondCut #3, executed 10:50 UTC): the holding adapter is
+resolved before the unstake and the split goes through it, and the fees-mode switch splits the
+same way instead of refusing. Five facets replaced; five new fork tests; reviewed independently.
 
 **Low.** The shared staking manager's public stake function can put a range into the gauge
 behind the diamond's back, ignoring the owner's fees choice and leaving no note of which
@@ -176,4 +176,7 @@ reason the fixes are reviewed and not just written.
 Robinhood Chain is covered by Etherscan since 14 September. Every live V2 contract was
 submitted there with the standard JSON of the repository build; all 19 are source-verified
 as of the morning of 18 September (Etherscan's indexer lagged on two for a night).
-Blockscout keeps the earlier verifications. The V1 set follows.
+Blockscout keeps the earlier verifications. The V1 set followed on 18 September: 12 of 13
+submitted are verified (the V1 gas bank's source moved after its deploy; the earlier build is
+being matched), plus the V1 vault implementation, library and timelock from the build of
+7 September.
