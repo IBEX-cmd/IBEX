@@ -176,7 +176,7 @@ reason the fixes are reviewed and not just written.
 Robinhood Chain is covered by Etherscan since 14 September. Every live V2 contract was
 submitted there with the standard JSON of the repository build; all 19 are source-verified
 as of the morning of 18 September (Etherscan's indexer lagged on two for a night).
-Blockscout keeps the earlier verifications. The V1 set followed on 18 September: 12 of 13
-submitted are verified (the V1 gas bank's source moved after its deploy; the earlier build is
-being matched), plus the V1 vault implementation, library and timelock from the build of
-7 September.
+Blockscout keeps the earlier verifications. The V1 set followed on 18 September: all 13 submitted are verified,
+three of them (the vault implementation, its library and timelock v6) and the gas bank from the
+build of 7 September, whose sources moved afterwards. Not submitted: the retired v1 reward
+adapter and the two OpenZeppelin proxy contracts, which Sourcify already holds.
