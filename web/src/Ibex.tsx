@@ -97,7 +97,9 @@ const fmtN = (v: number, decimals: number) => v.toFixed(showDecs(decimals))
  *  draws every range (a curve's shells darkest at the core, a bid-ask's two
  *  flanks, a limit's one side; tails faint) and names its state in the
  *  shape's own words. */
-function Range({ tick, p, vp, now }: { tick: number; p: VaultPosition; vp: VaultPool; now: number }) {
+function Range({ tick, p, vp, now, paused = false }: { tick: number; p: VaultPosition; vp: VaultPool; now: number
+  /** the owner's gas tank is below its floor: the keeper leaves this position alone */
+  paused?: boolean }) {
   const shape = p.ranges?.filter((r) => r.weightBps !== 0)
   const all = p.ranges ?? [{ lower: p.tickLower, upper: p.tickUpper, weightBps: 10_000 }]
   const oLo = Math.min(...all.map((r) => r.lower)), oHi = Math.max(...all.map((r) => r.upper))
@@ -137,7 +139,16 @@ function Range({ tick, p, vp, now }: { tick: number; p: VaultPosition; vp: Vault
   }
   const top = shape ? Math.max(...shape.map((r) => r.weightBps / Math.max(1, r.upper - r.lower))) : 1
   const state = ((): { text: string; ok: boolean } => {
-    if (!shape) return { text: inRange ? 'in range' : `out of range (${side})`, ok: inRange }
+    if (!shape) {
+      if (inRange) return { text: 'in range', ok: true }
+      // the first outside user (2026-09-17) read "repositioning" for seventeen hours while
+      // the keeper held for two true reasons the card never named: an empty tank, and a
+      // price one step past the edge, where a park re-cut yields the same band
+      if (paused) return { text: `out of range (${side}) · keeper paused: gas tank below its floor`, ok: false }
+      const adjacent = tick < p.tickLower ? tick >= p.tickLower - vp.tickSpacing : tick < p.tickUpper + vp.tickSpacing
+      if (adjacent) return { text: `out of range (${side}) · the band already touches the price — apply now re-centres it`, ok: false }
+      return { text: `out of range (${side}) · repositioning`, ok: false }
+    }
     if (p.strategy === STRATEGY_CURVE) {
       if (inRange) return { text: 'in range · core', ok: true }
       const k = shape.findIndex((r) => r.lower <= tick && tick < r.upper)
@@ -429,6 +440,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // unstaked = the pool's swap fees. Emissions by default; the line under it says which
   // side the recorder measured higher for this band
   const [stake, setStake] = useState(true)
+  // an empty V2 tank: the first deposit click flashes the tank block with a top-up instead
+  // of sending (the first outside user deposited into an empty tank and the keeper held
+  // for seventeen hours, 2026-09-17); the second click deposits anyway
+  const [tankNudged, setTankNudged] = useState(false)
+  const [tankAmt, setTankAmt] = useState('0.01')
+  const needTank = DEPOSIT_KIND === 'v2' && !!tank2 && !tank2.active
+  const nudge = () => { if (needTank && !tankNudged) { setTankNudged(true); return true } return false }
   // the referrer, read ONCE per form mount: what the form shows is what every submit
   // path signs, even if another tab stored a different ?ref= meanwhile (gate 2 2026-09-17)
   const ref = useMemo(() => referrerFor(account), [account])
@@ -725,7 +743,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   /** 'zap' sells the slice the band doesn't need and deposits both sides;
    *  'single' places the one token as a range order (auto-rebalance forced
    *  off, or the keeper would re-centre the fill); 'both' deposits as typed. */
-  const submit = (mode: 'zap' | 'single' | 'both') => run(mode === 'zap' ? 'zapping' : 'depositing', async (step) => {
+  const submit = (mode: 'zap' | 'single' | 'both') => { if (nudge()) return; return run(mode === 'zap' ? 'zapping' : 'depositing', async (step) => {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
     await refuseEarly(DEPOSIT_VAULT)
     await wrapIfNeeded()   // the WETH must exist before the zap can sell a slice of it
@@ -797,12 +815,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     }
     zapped.current = null
     setV0(''); setV1(''); onDone()
-  })
+  }) }
 
   /** A curve, a bid-ask or a limit order: approvals, then one depositShape. The
    *  mint at today's price decides the real split; what the shape cannot hold
    *  comes straight back in the same transaction. */
-  const submitShape = () => run('depositing', async (step) => {
+  const submitShape = () => { if (nudge()) return; return run('depositing', async (step) => {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
     await refuseEarly(VAULT2!)
     await wrapIfNeeded()
@@ -832,7 +850,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       args: (vp.gauged && !stake ? [params, false] : [params]) as never,
     }, { onSent: () => step('deposit sent · waiting for it to confirm') }).catch((e) => { const said = shapeRefusal(e) ?? depositRefusal(e, 'Try again in a moment.'); throw said ? new Error(said) : e })
     setV0(''); setV1(''); onDone()
-  })
+  }) }
 
   const balRow = (tok: { symbol: string; decimals: number }, bal: bigint | undefined, set: (s: string) => void, off = false, side: 0 | 1 = 0) => {
     const other = side === 0 ? vp.token1 : vp.token0
@@ -868,13 +886,30 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {DEPOSIT_KIND === 'v2' && (
         // a V1 user with a funded V1 tank would otherwise open a V2 position kept from an
         // empty V2 tank and never know why the keeper is silent (gate review 2026-09-09)
-        <span className={`depnote ${tank2 && !tank2.active ? 'warn' : 'dim'}`}>
+        <span className={`depnote ${needTank ? 'warn' : 'dim'}`}>
           opens on IBEX V2 · kept from the V2 gas tank
           {tank2 ? (tank2.active
             ? <> ({fmt(tank2.balance, 18, 4)} ETH, keeping active)</>
-            : <> — {fmt(tank2.balance, 18, 4)} ETH, below its {fmt(tank2.floor, 18, 3)} ETH floor: top it up above or the keeper will not touch this position</>)
+            : <> — {fmt(tank2.balance, 18, 4)} ETH, below its {fmt(tank2.floor, 18, 3)} ETH floor</>)
             : null}
         </span>
+      )}
+      {needTank && (
+        <div className={`tanknudge${tankNudged ? ' flash' : ''}`}>
+          <strong>The keeper cannot look after this position yet.</strong> Its gas tank holds {fmt(tank2!.balance, 18, 4)} ETH,
+          below the {fmt(tank2!.floor, 18, 3)} ETH floor. Every move the keeper makes for you is paid from this tank; empty, it
+          leaves the position where it is, in or out of range.
+          <div className="tankact">
+            <input value={tankAmt} onChange={(e) => setTankAmt(num(e.target.value))} inputMode="decimal" aria-label="ETH to add to the gas tank" />
+            <button className="act primaryact" disabled={!!busy || !(Number(tankAmt) > 0)}
+              onClick={() => run(`topping up ${tankAmt} ETH`, () => sendTx({
+                address: GAS_BANK2!, abi: GAS_BANK_WRITE_ABI, functionName: 'depositGas',
+                args: [account], value: parseUnits(tankAmt, 18),
+              })).then((ok) => { if (ok) onDone() })}>Top up the tank</button>
+            <span className="dim">about {Math.max(1, Math.floor(Number(tankAmt) / 0.0005))} keeper moves at today&apos;s gas
+              {tankNudged && <> · or press deposit again to open the position anyway</>}</span>
+          </div>
+        </div>
       )}
       {/* a link brought this browser here: say what the first deposit will record */}
       {ref !== '0x0000000000000000000000000000000000000000' && (
@@ -2198,7 +2233,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       </span>
                       <span className="dim">{p.rebalances} rebalance{p.rebalances === 1 ? '' : 's'} · opened {ago(p.depositedAt)}</span>
                     </div>
-                    {st && <Range tick={st.tick} p={p} vp={vp} now={nowS} />}
+                    {st && <Range tick={st.tick} p={p} vp={vp} now={nowS} paused={(p.kind === 'v2' ? tank2 : tank)?.active === false} />}
                     {p.ranges && baseFee != null && (() => {
                       // the price of keeping this shape at today's gas (gate review 2026-09-09)
                       const wei = recutCostWei(recutGas(p.strategy, p.ranges.length), baseFee)
