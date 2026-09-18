@@ -183,5 +183,6 @@ submitted there with the standard JSON of the repository build; all 19 are sourc
 as of the morning of 17 September (Etherscan's indexer lagged on two for a night).
 Blockscout keeps the earlier verifications. The V1 set followed on 17 September: all 13 submitted are verified,
 three of them (the vault implementation, its library and timelock v6) and the gas bank from the
-build of 7 September, whose sources moved afterwards. Not submitted: the retired v1 reward
-adapter and the two OpenZeppelin proxy contracts, which Sourcify already holds.
+build of 7 September, whose sources moved afterwards. The retired v1 reward adapter (from the deploy-day
+build) and the two OpenZeppelin proxy contracts followed on 18 September, so every contract
+IBEX has ever put on this chain is source-verified there.
