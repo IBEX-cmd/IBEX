@@ -146,7 +146,7 @@ function Range({ tick, p, vp, now, paused = false }: { tick: number; p: VaultPos
       // price one step past the edge, where a park re-cut yields the same band
       if (paused) return { text: `out of range (${side}) · keeper paused: gas tank below its floor`, ok: false }
       const adjacent = tick < p.tickLower ? tick >= p.tickLower - vp.tickSpacing : tick < p.tickUpper + vp.tickSpacing
-      if (adjacent) return { text: `out of range (${side}) · the band already touches the price — apply now re-centres it`, ok: false }
+      if (adjacent) return { text: `out of range (${side}) · the band already touches the price, so the keeper holds — Edit band → Save and apply now re-centres it`, ok: false }
       return { text: `out of range (${side}) · repositioning`, ok: false }
     }
     if (p.strategy === STRATEGY_CURVE) {
