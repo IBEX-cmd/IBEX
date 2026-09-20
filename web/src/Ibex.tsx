@@ -1298,7 +1298,7 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
         {p.ranges
           ? `Save alone applies the ${p.strategy === STRATEGY_CURVE ? 'core' : 'flank'} width at the next rebalance (whole tick spacings${p.strategy === STRATEGY_CURVE ? ', the outermost shell under the vault\'s cap' : ''}). Save and apply now re-cuts the whole group around the current price straight away (it counts as a rebalance); what the shape cannot hold is parked in a tail range, only dust comes back to your wallet.`
           : p.kind === 'v2'
-          ? 'Save alone applies the width at the next rebalance. Save and apply now re-mints the band around the current price straight away (it counts as a rebalance); the share of your tokens the new band cannot hold comes back to your wallet.'
+          ? 'Save alone applies the width at the next rebalance. Save and apply now re-mints the band straight away with the tokens the position holds — the vault never swaps, so a position holding both tokens gets a band centred on the price, and one holding a single token (out of range) gets the whole width on that token\'s side, hugging the price, out of range until it moves back through. It counts as a rebalance; the share of your tokens the new band cannot hold comes back to your wallet.'
           : 'a new width applies when the position next rebalances; the band you hold keeps its edges until then. To reshape it now, withdraw and deposit again.'}
       </span>
     </div>
