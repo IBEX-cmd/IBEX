@@ -330,6 +330,13 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'JUGGERNAUT', decimals: 18, addr: JUGGERNAUT },
     tickSpacing: 200, gauged: true,
   },
+  {
+    poolId: pid('up:WETH/DELTA:ts200'),
+    label: 'WETH / DELTA', venue: 'up',
+    pool: '0x98EE4aA349D837961abEde0Ed2aA121F161668b6',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'DELTA', decimals: 18, addr: DELTA },
+    tickSpacing: 200, gauged: true,
+  },
   // Listed 2026-09-10 on V2 only (satellite v7 queue → execute, reward adapter V2);
   // ~1.9 WETH deep, gauge live at ~94 UP/day: a small pool, and the card says so.
   {
