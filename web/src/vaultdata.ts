@@ -170,6 +170,7 @@ const IBM = '0x980dcf6766FA79f5Cf0c4AAdb3ab477ff15a9619' as const
 const GLD = '0xC9a981FEE1F9DEc688bb123ccDeCc63D0deBFC4e' as const
 const HIMS = '0xCceE82fE024c36fA15E1005edE3E9e4787e23D09' as const
 const DELTA = '0xe8ffd7e24187F72afB08d75B1bb13088A989a791' as const
+const VIRTUAL = '0xc6911796042b15d7Fa4F6CDe69e245DdCd3d9c31' as const
 const COIN = '0x6330D8C3178a418788dF01a47479c0ce7CCF450b' as const
 const INTC = '0xc72b96e0E48ecd4DC75E1e45396e26300BC39681' as const    // Trump Media wrapper (scout candidate, listed 2026-09-04)
 const RBLX = '0xF0C4BF4C582cb3836e98394b1d4e7B7281101bE8' as const   // Roblox wrapper (scout candidate, listed 2026-09-04)
@@ -516,6 +517,13 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     pool: '0xD64FbdA67E1015dF43Fa5e49F02cA844729E5F94',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'DELTA', decimals: 18, addr: DELTA },
     tickSpacing: 200, gauged: false,
+  },
+  {
+    poolId: pid('uni:WETH/VIRTUAL:f3000'),
+    label: 'WETH / VIRTUAL · 0.3%', venue: 'uni',
+    pool: '0x7a11Bc7F32aEa2F81e83Da399C70315D9662869C',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'VIRTUAL', decimals: 18, addr: VIRTUAL },
+    tickSpacing: 60, gauged: false,
   },
   {
     poolId: pid('uni:USDG/NVDA:f500'),
