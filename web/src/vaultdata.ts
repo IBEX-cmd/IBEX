@@ -338,6 +338,13 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'DELTA', decimals: 18, addr: DELTA },
     tickSpacing: 200, gauged: true,
   },
+  {
+    poolId: pid('up:AI/USDG:ts10'),
+    label: 'AI / USDG', venue: 'up',
+    pool: '0x8C6A1726427e088575D39d6f0e2Ff6bD892b3FEa',
+    token0: { symbol: 'AI', decimals: 18, addr: AI }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 10, gauged: true,
+  },
   // Listed 2026-09-10 on V2 only (satellite v7 queue → execute, reward adapter V2);
   // ~1.9 WETH deep, gauge live at ~94 UP/day: a small pool, and the card says so.
   {
