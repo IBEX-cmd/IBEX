@@ -176,6 +176,7 @@ const INTC = '0xc72b96e0E48ecd4DC75E1e45396e26300BC39681' as const    // Trump M
 const RBLX = '0xF0C4BF4C582cb3836e98394b1d4e7B7281101bE8' as const   // Roblox wrapper (scout candidate, listed 2026-09-04)
 const CHUMP = '0x0E0d2C89a5a019FE1cF762e5e33187631DACC21B' as const  // Chump Coin (vetted + listed 2026-09-09, claude-mem #14685)
 const MICRODUCK = '0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-07)
+const ORBIO = '0xAa07A0e9209e16aC99708C3EC70159c6eF3128A3' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-27)
 
 /** Pools the vault has approved. poolId = keccak256 of the label used at
  *  addPoolDirect; the phantom fee-helper entry is deliberately excluded.
@@ -344,6 +345,15 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     pool: '0x8C6A1726427e088575D39d6f0e2Ff6bD892b3FEa',
     token0: { symbol: 'AI', decimals: 18, addr: AI }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: true,
+  },
+  // Listed 2026-09-27 on V2 only: a $4k gauged book under $77k/day of volume (373 UP/day);
+  // our deposit is most of it — a lane to watch, not to size up.
+  {
+    poolId: pid('up:USDG/ORBIO:ts100'),
+    label: 'USDG / ORBIO', venue: 'up',
+    pool: '0xcF357BA92Ad61D4F3A9E865D859C8492344B6266',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'ORBIO', decimals: 18, addr: ORBIO },
+    tickSpacing: 100, gauged: true,
   },
   // Listed 2026-09-10 on V2 only (satellite v7 queue → execute, reward adapter V2);
   // ~1.9 WETH deep, gauge live at ~94 UP/day: a small pool, and the card says so.
@@ -531,6 +541,14 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     pool: '0x7a11Bc7F32aEa2F81e83Da399C70315D9662869C',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'VIRTUAL', decimals: 18, addr: VIRTUAL },
     tickSpacing: 60, gauged: false,
+  },
+  // Listed 2026-09-27 on V2 only: ORBIO's Uni V3 lane, $104k book, ~$95k/day of volume on the 1% tier.
+  {
+    poolId: pid('uni:USDG/ORBIO:f10000'),
+    label: 'USDG / ORBIO · 1%', venue: 'uni',
+    pool: '0x75Ee717303F5212CC1bE3C52ea21f7128954902e',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'ORBIO', decimals: 18, addr: ORBIO },
+    tickSpacing: 200, gauged: false,
   },
   {
     poolId: pid('uni:USDG/NVDA:f500'),
