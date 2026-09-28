@@ -2269,17 +2269,23 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         </span>
                       )}
                       <span className="dim">
-                        earned {fmt(p.cumulativeFees0, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} ·{' '}
-                        {fmt(p.cumulativeFees1, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}
+                        <span title="swap fees already paid out to your wallet, at claims, re-cuts and closes">
+                          paid out {fmt(p.cumulativeFees0, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} ·{' '}
+                          {fmt(p.cumulativeFees1, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}
+                        </span>
                         {((p.accrued0 ?? 0n) > 0n || (p.accrued1 ?? 0n) > 0n) && (
                           <span title="swap fees sitting in the position's NFT, not yet collected: they reach you (minus the performance fee) at a claim, a re-cut or a close">
                             {' '}· accruing {fmt(p.accrued0 ?? 0n, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} · {fmt(p.accrued1 ?? 0n, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}
                           </span>
                         )}
-                        {(p.cumulativeRewards + p.pendingUp) > 0n && (
-                          <span title={`${fmt(p.cumulativeRewards, 18, 4)} UP claimed + ${fmt(p.pendingUp, 18, 4)} UP accruing in the gauge`}>
-                            {' '}· {fmt(p.cumulativeRewards + p.pendingUp, 18, 4)} UP
-                            {p.pendingUp > 0n && <span className="dim"> (accruing)</span>}
+                        {p.cumulativeRewards > 0n && (
+                          <span title="UP emissions already paid out to your wallet, at claims, re-cuts and closes — not a balance waiting here">
+                            {' '}· paid out {fmt(p.cumulativeRewards, 18, 4)} UP
+                          </span>
+                        )}
+                        {p.pendingUp > 0n && (
+                          <span title="UP accruing in the gauge right now: it reaches you at the next claim, re-cut or close">
+                            {' '}· pending {fmt(p.pendingUp, 18, 4)} UP
                           </span>
                         )}
                         {(() => {
