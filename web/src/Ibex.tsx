@@ -433,6 +433,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const [v0, setV0] = useState('')
   const [v1, setV1] = useState('')
   const [widthPct, setWidthPct] = useState('2')
+  const [own, setOwn] = useState(false)   // simple mode: a typed width instead of a profile card (user, 2026-09-29)
   const [delay, setDelay] = useState(900)
   const [auto, setAuto] = useState(true)
   const [comp, setComp] = useState(true)
@@ -515,13 +516,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     const bal = recs?.profiles.balanced
     if (!bal) return
     const w = (bal.width_bps / 100).toString()
-    if (!expert && profile === null) {
+    if (!expert && profile === null && !own) {
       setProfile('balanced'); setWidthPct(w); setDelay(bal.delay_s)
     } else if (expert && !seeded.current && widthPct === '2' && delay === 900) {
       setWidthPct(w); setDelay(bal.delay_s)
     }
     seeded.current = true
-  }, [expert, recs, profile, widthPct, delay])
+  }, [expert, recs, profile, widthPct, delay, own])
 
   const a0 = useMemo(() => { try { return parseUnits(v0 || '0', vp.token0.decimals) } catch { return -1n } }, [v0, vp])
   const a1 = useMemo(() => { try { return parseUnits(v1 || '0', vp.token1.decimals) } catch { return -1n } }, [v1, vp])
@@ -1015,9 +1016,22 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       )}
       {!expert && recs && (
         <>
-          <ProfileCards recs={recs} sel={profile}
-            onSel={(k, pr) => { setProfile(k); setWidthPct((pr.width_bps / 100).toString()); setDelay(pr.delay_s) }} />
+          <ProfileCards recs={recs} sel={own ? null : profile}
+            onSel={(k, pr) => { setOwn(false); setProfile(k); setWidthPct((pr.width_bps / 100).toString()); setDelay(pr.delay_s) }} />
           <span className="dim recnote">band shapes from recorded pool behaviour · updated {recAge}</span>
+          {/* the width is settable at the first deposit, not only on the card afterwards
+              (user, 2026-09-29: a second transaction just to widen a fresh band) */}
+          <div className="deprow opts">
+            <label><span>or your own width %</span>
+              <input value={own ? widthPct : ''} placeholder={widthPct}
+                onChange={(e) => { const v = num(e.target.value); if (v === '') { setOwn(false); setProfile(null); return } setWidthPct(v); setOwn(true); setProfile(null) }}
+                inputMode="decimal" /></label>
+            {own && (
+              <label><span>rebalance delay</span>
+                <DelayField s={delay} onChange={(s) => setDelay(s)} /></label>
+            )}
+            {own && <span className="dim recnote">a plain band {widthPct}% wide around the price; pick a card to go back to a recorded shape</span>}
+          </div>
           {/* the profiles are measured for a $1,000 position; keeper gas is a fixed cost per
               move, so at a small size a churny band eats itself (user, 2026-09-11: the
               "balanced" 2% band at $5/day gas on a $65 deposit). Say it here, in the
