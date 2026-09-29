@@ -1592,7 +1592,7 @@ function depositRefusal(e: unknown, reprice: string): string | null {
 function rebalanceRefusal(e: unknown): string {
   const name = revertName(e)
   if (name === 'PositionInRange') return 'In range — nothing to rebalance. The band only moves once the price has left it (and, for a shape, once the live price agrees with its 5-minute average).'
-  if (name === 'RebalanceWouldNotChangeRange' || name === 'RangeUnchanged') return 'The new band would be the same as the current one: the price has not yet moved a full tick-spacing step past the edge. The keeper will rebalance as soon as it has.'
+  if (name === 'RebalanceWouldNotChangeRange' || name === 'RangeUnchanged') return 'Nothing was sent: a rebalance would place the same band again. The position holds one token only and its band already sits against the price, so it can only follow the price one spacing step at a time, and the keeper does that on its own. To re-centre around the current price now, use Edit band, then Save and apply now.'
   if (name === 'NotRebalanceable') return 'A limit order is never re-centred: it fills, expires, or you cancel it.'
   if (name === 'TWAPSpotDivergence') return 'The price is moving too fast against its five-minute average for a safe re-cut right now. Try again in a minute or two; nothing was changed.'
   return errText(e)
@@ -1831,6 +1831,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [ethUsd, setEthUsd] = useState<number | null>(null)
   const [baseFee, setBaseFee] = useState<bigint | null>(null)
   const [status, setStatus] = useState('')
+  const [statusAt, setStatusAt] = useState('')   // the action the status belongs to, so a card can show it in place
   const [busy, setBusy] = useState('')
   const [loading, setLoading] = useState(false)
   // a "move to V2" seed survives the route change to the pool page (the
@@ -1998,7 +1999,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   /** All writes funnel through here: one action at a time, errors surfaced,
    *  state refreshed after a confirmed transaction. */
   const run: Runner = async (label, fn) => {
-    setBusy(label); setStatus('')
+    setBusy(label); setStatus(''); setStatusAt(label)
     try { await fn((l) => setBusy(l)); await refresh(); return true }
     catch (e) { setStatus(errText(e)); return false }
     finally { setBusy('') }
@@ -2479,6 +2480,12 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           : <button className="act ghosted" disabled={!!busy}
                               onClick={() => setConfirmW(pk(p))}>{isLimit ? 'Cancel order' : 'Close position'}</button>}
                       </div>
+                    )}
+                    {/* the outcome of a card's own action, on the card: the page-level line sits at
+                        the top, out of sight when the card is what is on screen (user, 2026-09-29:
+                        "I clicked rebalance now, nothing happened" — the refusal was shown up there) */}
+                    {isOwner && (status || busy) && statusAt.endsWith(`#${p.id}`) && (
+                      <div className={status ? 'err' : 'busy'}>{status || `${busy}…`}</div>
                     )}
                     {!isOwner && (
                       // the actions live on the card but only for the owner; a watcher
