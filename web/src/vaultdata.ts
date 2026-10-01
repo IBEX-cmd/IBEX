@@ -548,7 +548,7 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
   {
     poolId: pid('uni:WETH/VIRTUAL:f3000'),
     label: 'WETH / VIRTUAL · 0.3%', venue: 'uni',
-    pool: '0x7a11Bc7F32aEa2F81e83Da399C70315D9662869C',
+    pool: '0x7a11bC7f32AEA2f81E83DA399C70315d9662869C',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'VIRTUAL', decimals: 18, addr: VIRTUAL },
     tickSpacing: 60, gauged: false,
   },
@@ -1583,6 +1583,14 @@ async function fetchRecsFrom(url: string): Promise<BandRecs | null> {
         if (!pr || !fin(pr.width_bps) || !fin(pr.delay_s) || !fin(pr.rebal_per_day) || !fin(pr.in_range_pct)) { delete pool.profiles[k]; continue }
         for (const f of OPTIONAL) if (pr[f] !== undefined && !fin(pr[f])) delete pr[f]
       }
+    }
+    // the app looks a pool up by its address as spelled in VAULT_POOLS; the file is keyed by
+    // the checksum. One hand-typed listing with the wrong letter case had no cards for nine
+    // days (uni WETH/VIRTUAL, found 2026-10-01): alias every listed pool by a case-blind match.
+    const byLower = new Map(Object.keys(d.pools).map((k) => [k.toLowerCase(), k] as const))
+    for (const vp of VAULT_POOLS) {
+      const k = byLower.get(vp.pool.toLowerCase())
+      if (k && k !== vp.pool && !d.pools[vp.pool]) d.pools[vp.pool] = d.pools[k]
     }
     return d
   } catch { return null }
