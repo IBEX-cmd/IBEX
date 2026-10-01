@@ -177,6 +177,7 @@ const RBLX = '0xF0C4BF4C582cb3836e98394b1d4e7B7281101bE8' as const   // Roblox w
 const CHUMP = '0x0E0d2C89a5a019FE1cF762e5e33187631DACC21B' as const  // Chump Coin (vetted + listed 2026-09-09, claude-mem #14685)
 const MICRODUCK = '0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-07)
 const ORBIO = '0xAa07A0e9209e16aC99708C3EC70159c6eF3128A3' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-27)
+const WALLET = '0x0339f5459FC690aC85F1782e15782A151b4A9E1b' as const   // launcher token (LaunchToken), fixed supply, no owner, launch caps long expired (user-added 2026-10-01)
 
 /** Pools the vault has approved. poolId = keccak256 of the label used at
  *  addPoolDirect; the phantom fee-helper entry is deliberately excluded.
@@ -354,6 +355,15 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     pool: '0xcF357BA92Ad61D4F3A9E865D859C8492344B6266',
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'ORBIO', decimals: 18, addr: ORBIO },
     tickSpacing: 100, gauged: true,
+  },
+  // Listed 2026-10-01 on V2 only: a $650 gauged book under $15k/day of volume (231 UP/day);
+  // any deposit is most of the pool — a lane to watch, not to size up.
+  {
+    poolId: pid('up:WALLET/WETH:ts200'),
+    label: 'WALLET / WETH', venue: 'up',
+    pool: '0x4371Bdecf8Fb7d6679E49dfA0BaaA1F27437D8c3',
+    token0: { symbol: 'WALLET', decimals: 18, addr: WALLET }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
+    tickSpacing: 200, gauged: true,
   },
   // Listed 2026-09-10 on V2 only (satellite v7 queue → execute, reward adapter V2);
   // ~1.9 WETH deep, gauge live at ~94 UP/day: a small pool, and the card says so.
@@ -548,6 +558,14 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'USDG / ORBIO · 1%', venue: 'uni',
     pool: '0x75Ee717303F5212CC1bE3C52ea21f7128954902e',
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'ORBIO', decimals: 18, addr: ORBIO },
+    tickSpacing: 200, gauged: false,
+  },
+  // Listed 2026-10-01 on V2 only: WALLET's main pool, $2.2M book, ~$1.8M/day of volume on the 1% tier.
+  {
+    poolId: pid('uni:WALLET/WETH:f10000'),
+    label: 'WALLET / WETH · 1%', venue: 'uni',
+    pool: '0x9501A20Bedb8beA0798FE5D4c411f5e270965D49',
+    token0: { symbol: 'WALLET', decimals: 18, addr: WALLET }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
     tickSpacing: 200, gauged: false,
   },
   {
