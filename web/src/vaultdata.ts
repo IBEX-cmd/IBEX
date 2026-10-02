@@ -178,6 +178,7 @@ const CHUMP = '0x0E0d2C89a5a019FE1cF762e5e33187631DACC21B' as const  // Chump Co
 const MICRODUCK = '0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-07)
 const ORBIO = '0xAa07A0e9209e16aC99708C3EC70159c6eF3128A3' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-27)
 const WALLET = '0x0339f5459FC690aC85F1782e15782A151b4A9E1b' as const   // launcher token (LaunchToken), fixed supply, no owner, launch caps long expired (user-added 2026-10-01)
+const BUN = '0x07EBB29a38Fbcb41563817e5E19f2ceC619C90D2' as const   // Bundle Cat: Pons V2 launcher token, fixed supply, no owner, no tax (user-added 2026-10-02)
 
 /** Pools the vault has approved. poolId = keccak256 of the label used at
  *  addPoolDirect; the phantom fee-helper entry is deliberately excluded.
@@ -363,6 +364,15 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'WALLET / WETH', venue: 'up',
     pool: '0x4371Bdecf8Fb7d6679E49dfA0BaaA1F27437D8c3',
     token0: { symbol: 'WALLET', decimals: 18, addr: WALLET }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
+    tickSpacing: 200, gauged: true,
+  },
+  // Listed 2026-10-02 on V2 only: a $3.3k gauged book under ~$40k/day of volume (317 UP/day);
+  // any deposit is most of the pool — a lane to watch, not to size up.
+  {
+    poolId: pid('up:BUN/USDG:ts200'),
+    label: 'BUN / USDG', venue: 'up',
+    pool: '0x38951689db00942D82f85d04F70988bfbB5f67D8',
+    token0: { symbol: 'BUN', decimals: 18, addr: BUN }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 200, gauged: true,
   },
   // Listed 2026-09-10 on V2 only (satellite v7 queue → execute, reward adapter V2);
@@ -566,6 +576,14 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'WALLET / WETH · 1%', venue: 'uni',
     pool: '0x9501A20Bedb8beA0798FE5D4c411f5e270965D49',
     token0: { symbol: 'WALLET', decimals: 18, addr: WALLET }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
+    tickSpacing: 200, gauged: false,
+  },
+  // Listed 2026-10-02 on V2 only: BUN's main pool, $290k book, ~$535k/day of volume on the 1% tier.
+  {
+    poolId: pid('uni:BUN/WETH:f10000'),
+    label: 'BUN / WETH · 1%', venue: 'uni',
+    pool: '0x4F22b1A543711903604d5E84333A9FdD4A63166d',
+    token0: { symbol: 'BUN', decimals: 18, addr: BUN }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
     tickSpacing: 200, gauged: false,
   },
   {
