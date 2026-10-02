@@ -18,7 +18,7 @@ import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } fro
 import './ibex.css'
 // the chart library is its own chunk, fetched the first time a chart opens
 const BandChart = lazy(() => import('./BandChart'))
-import { ago, Brand } from './ui'
+import { ago, Brand, since } from './ui'
 
 /** Slippage floor on the zap's swap leg. 1% is loose enough to survive a
  *  block of drift on these books and tight enough to stop a sandwich. */
@@ -2246,7 +2246,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           <span className="chip warn" title="the gauge does not hold this position, so it earns no emissions — press Stake in gauge below">not staked</span>
                         )}
                       </span>
-                      <span className="dim">{p.rebalances} rebalance{p.rebalances === 1 ? '' : 's'} · opened {ago(p.depositedAt)}</span>
+                      <span className="dim">{p.rebalances} rebalance{p.rebalances === 1 ? '' : 's'}</span>
                     </div>
                     {st && <Range tick={st.tick} p={p} vp={vp} now={nowS} paused={(p.kind === 'v2' ? tank2 : tank)?.active === false} />}
                     {p.ranges && baseFee != null && (() => {
@@ -2339,6 +2339,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         )}
                       </span>
                     </div>
+                    {p.depositedAt > 0 && <div className="dim opened">Position opened {since(p.depositedAt)} ago</div>}
                     {p.ranges && rangesOpen === pk(p) && st && (
                       // the group's ranges one by one: band, share of the group's value, stake
                       <div className="rangelist">

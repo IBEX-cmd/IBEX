@@ -145,6 +145,7 @@
   display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   font-size: 13px; margin-top: 4px;
 }
+.opened { font-size: 13px; margin-top: 4px; text-align: right; }
 
 .afoot {
   margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--ib-line, #1e2b25);

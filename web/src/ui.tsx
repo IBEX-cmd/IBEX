@@ -25,3 +25,13 @@ export const ago = (sec: number) => {
   if (d < 86400) return `${Math.floor(d / 3600)}h ago`
   return `${Math.floor(d / 86400)}d ago`
 }
+
+/** "moments" / "12 minutes" / "10 hours" / "2 days 3 hours" since a unix-seconds stamp, spelled out. */
+export const since = (sec: number) => {
+  const d = Math.max(0, Math.floor(Date.now() / 1000) - sec)
+  const n = (v: number, unit: string) => `${v} ${unit}${v === 1 ? '' : 's'}`
+  if (d < 60) return 'moments'
+  if (d < 3600) return n(Math.floor(d / 60), 'minute')
+  if (d < 86400) return n(Math.floor(d / 3600), 'hour')
+  return `${n(Math.floor(d / 86400), 'day')} ${n(Math.floor((d % 86400) / 3600), 'hour')}`
+}
