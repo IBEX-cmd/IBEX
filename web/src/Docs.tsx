@@ -566,7 +566,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>The net figure is the one the order is built on.</strong> Each
           card also shows what the balanced band netted per day over the
-          recorded window: emissions on gauged pools, trading fees on fee-lane
+          recorded window, averaged over about a day of updates so it does not
+          jump from one update to the next: emissions on gauged pools, trading fees on fee-lane
           pools, minus impermanent loss with the
           band&apos;s own rebalances included, measured against simply holding
           the two tokens. There is no swap cost to deduct: the vault never

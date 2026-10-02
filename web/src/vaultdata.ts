@@ -1532,7 +1532,8 @@ export function incomeApr(pr: BandProfile): number | null {
 }
 export const fmtApr = (v: number) => `${Math.round(v).toLocaleString()}%`
 /** Net income per day at a band after impermanent loss (est_net_pct_day:
- *  emissions + fees + (final − hold) over the window, size_usd basis). The
+ *  emissions + fees + (final − hold) over the window, size_usd basis; since
+ *  2026-10-02 the recommender's running mean of that figure across runs). The
  *  band file simulates the vault's park policy — a rebalance re-mints
  *  single-sided, never swaps — so there is no swap-cost term; rebalances reach
  *  the number through the path the position took. Keeper gas is NOT in it (the
