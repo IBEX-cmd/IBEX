@@ -63,4 +63,18 @@ class Boundary extends Component<{ children: ReactNode }, { err: string | null }
   }
 }
 
+/** A tab that was open across a deploy asks for a lazy chunk by its old hashed
+ *  name and gets a 404 (owner's dashboard, 2026-10-02): load the new build
+ *  instead of showing the error. Once a minute at most, so a chunk that is
+ *  really missing ends on the Boundary rather than in a reload loop. */
+addEventListener('vite:preloadError', () => {
+  if (!navigator.onLine) return   // offline: a reload would only swap the app for the browser's offline page
+  try {
+    const last = Number(sessionStorage.getItem('ibex.chunkReload') ?? 0)
+    if (Date.now() - last < 60_000) return
+    sessionStorage.setItem('ibex.chunkReload', String(Date.now()))
+  } catch { return }
+  location.reload()
+})
+
 createRoot(document.getElementById('root')!).render(<StrictMode><Boundary><Router /></Boundary></StrictMode>)
