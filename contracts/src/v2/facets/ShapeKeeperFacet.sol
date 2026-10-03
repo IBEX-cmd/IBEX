@@ -462,7 +462,9 @@ contract ShapeKeeperFacet is PositionBase {
         if (other + got > 0) IERC20(tokenOut).safeTransfer(owner, other + got);
         if (kept > 0) IERC20(tokenIn).safeTransfer(owner, kept);
         pc.positionAdapter.burn(tid);
-        emit LimitStopped(positionId, owner, tokenIn, amountIn - kept, got, kept, other);
+        // `kept` is the zap's whole balance of the held token after the sale: a stray donation to
+        // the zap would make it exceed amountIn, and the sold figure must not underflow on that
+        emit LimitStopped(positionId, owner, tokenIn, kept < amountIn ? amountIn - kept : 0, got, kept, other);
         emit PositionWithdrawn(positionId, owner, sell ? kept : other + got, sell ? other + got : kept, ids);
     }
 
