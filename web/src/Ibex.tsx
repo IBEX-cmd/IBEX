@@ -2601,6 +2601,15 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           // orientation (which is above it in ticks when the quote is token0)
                           const beyond = t !== null && (spot ? (inv ? t > p.tickUpper : t < p.tickLower) : p.sellSide ? t < p.tickLower : t > p.tickUpper)
                           const ok = beyond && bps >= STOP_SLIPPAGE_MIN_BPS && bps <= STOP_SLIPPAGE_MAX_BPS
+                          // why the button is off, said next to it — a tooltip alone left the owner
+                          // guessing (2026-10-03: a panic sell typed inside the band)
+                          const why = ok ? null
+                            : stopEdit.price === '' ? null
+                            : t === null ? 'enter a price'
+                            : !beyond ? (spot
+                                ? `below the band — its lower edge is ${shownAt(inv ? p.tickUpper : p.tickLower)}`
+                                : `beyond the order on its far side from the fill — past ${shownAt(p.sellSide ? p.tickLower : p.tickUpper)}`)
+                            : 'the allowance is 0.1% to 10%'
                           return (
                             <span className="stopedit">
                               <span className="dim">sell {spot ? 'everything' : ''} to {out} if the price falls to</span>
@@ -2608,10 +2617,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               <span className="dim">allowing</span>
                               <input value={stopEdit.slip} inputMode="decimal" onChange={(e) => setStopEdit({ ...stopEdit, slip: e.target.value })} />
                               <span className="dim">% under the fair price</span>
-                              <button className="act" disabled={!!busy || !ok} title={ok ? '' : t === null ? 'enter a price' : !beyond ? 'the stop sits on the far side of the order from the fill' : 'the allowance is 0.1% to 10%'}
+                              <button className="act" disabled={!!busy || !ok} title={why ?? ''}
                                 onClick={() => run(`setting the ${word} on #${p.id}`, () => sendTx({ ...vaultFor(p), functionName: 'setStop', args: [p.id, t!, bps] })
                                   .catch((e) => { const said = shapeRefusal(e); throw said ? new Error(said) : e })).then(() => setStopEdit(null))}>Save {word}</button>
                               <button className="act ghosted" disabled={!!busy} onClick={() => setStopEdit(null)}>back</button>
+                              {why && <span className="dim">{why}</span>}
                             </span>
                           )
                         })()}
