@@ -569,12 +569,26 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // second signature right after the deposit; the allowance is fixed (STOP_DEFAULT_BPS).
   const [panicPrice, setPanicPrice] = useState('')
   const panicTick = panicPrice !== '' ? shownPriceToTick(vp, Number(panicPrice)) : null
+  // The band the panic sell must clear. A deposit of both tokens is centred on the price; a
+  // one-token deposit is laid beside it (token0 above the pool tick, token1 below, the plain
+  // width — SnuggleRebalanceLib/_buildDirectionalRange). With one token entered either button
+  // may be pressed, so the stricter of the two bands applies (owner's SHROOM order 2026-10-03:
+  // the centred bound alone let a price inside the one-sided band through to a refused signature).
+  const panicBand = (() => {
+    if (!pool) return null
+    const centred: [number, number] = [pool.tick - effWidth / 2, pool.tick + effWidth / 2]
+    if ((a0 > 0n) === (a1 > 0n)) return centred
+    const aside: [number, number] = a0 > 0n
+      ? [pool.tick + vp.tickSpacing, pool.tick + vp.tickSpacing + plainWidth]
+      : [pool.tick - vp.tickSpacing - plainWidth, pool.tick - vp.tickSpacing]
+    return [Math.min(centred[0], aside[0]), Math.max(centred[1], aside[1])] as [number, number]
+  })()
   const panicWrong = panicPrice === '' ? null
     : panicTick === null ? 'enter the panic sell as a price'
-    : !pool ? null
+    : !panicBand ? null
     // outside the band on the side the price falls to, with a spacing to spare (the band's
     // edges snap to the spacing); the diamond refuses a stop inside the band or already past
-    : (inv ? panicTick <= pool.tick + effWidth / 2 + vp.tickSpacing : panicTick >= pool.tick - effWidth / 2 - vp.tickSpacing)
+    : (inv ? panicTick <= panicBand[1] + vp.tickSpacing : panicTick >= panicBand[0] - vp.tickSpacing)
       ? 'the panic sell must sit below the band, not inside or above it'
     : null
   const panicOn = DEPOSIT_KIND === 'v2' && shape === STRATEGY_SPOT && panicPrice !== '' && !panicWrong && panicTick !== null
@@ -1315,7 +1329,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               {(() => {
                 const tok = a0 > 0n ? vp.token0 : vp.token1
                 const other = a0 > 0n ? vp.token1 : vp.token0
-                return <>your {tok.symbol} sits just {a0 > 0n ? 'above' : 'below'} the price and converts
+                // token0 is laid above the pool tick; in a pool shown the other way round
+                // (quote = token0) that is below the price the user sees
+                return <>your {tok.symbol} sits just {(a0 > 0n) !== inv ? 'above' : 'below'} the price and converts
                   to {other.symbol} as the price moves into the band — a range order that earns fees while
                   it fills. auto-rebalance stays off for this position so the fill is kept.</>
               })()}
