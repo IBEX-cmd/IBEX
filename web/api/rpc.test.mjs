@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 // be dropped, never widened (gate review 2026-09-09)
 const DIAMOND = '0xcbbe2a5c3a22be749d5ddf24e9534f98951983e2'
 process.env.V2_CONTRACTS = ` ${DIAMOND.toUpperCase()} , not-an-address, 0x1234`
-const { validLogsRequest, upstreamBody, upstream, filterIndexed, pathOf, validIndexLog } = await import('./rpc.js')
+const { default: handler, validLogsRequest, upstreamBody, upstream, filterIndexed, pathOf, validIndexLog } = await import('./rpc.js')
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const POOL = '0xEbc250ae14467403029D4943CA4ad4B53B511f34'
@@ -78,3 +78,35 @@ for (const [l, want] of [[goodLog, true], [{ ...goodLog, topics: undefined }, fa
   assert.equal(validIndexLog(l), want, 'validIndexLog ' + JSON.stringify(l))
 }
 console.log('pathOf / validIndexLog: ok')
+
+// ── handler without an upstream (since 2026-10-03 none is configured): a query the
+// box's index carries is answered from it; only what would have gone upstream 503s
+{
+  delete process.env.LOGS_RPC_URL; delete process.env.DWELLIR_API_KEY
+  const REFERRER_SET = '0x5f7165288eef601591cf549e15ff19ef9060b7f71b9c115be946fa1fe7ebf68a'
+  const indexed = { address: VAULT.toLowerCase(), topics: [REFERRER_SET, '0x' + '1'.repeat(64), '0x' + '2'.repeat(64)],
+                    data: '0x', blockNumber: '0x2a110c4', logIndex: '0x0', transactionHash: '0x' + 'a'.repeat(64) }
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    assert.ok(String(url).includes('logs_v1.json'), 'the handler fetched something other than the index: ' + url)
+    return new Response(JSON.stringify({ generated: Math.floor(Date.now() / 1000), head: 1000, contracts: [VAULT.toLowerCase()], logs: [indexed] }),
+                        { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  const call = async (filter) => {
+    const out = { status: 0, headers: {}, body: null }
+    const res = { setHeader: (k, v) => { out.headers[k] = v }, status: (c) => ({ json: (b) => { out.status = c; out.body = b; return out } }) }
+    const req = { method: 'POST', url: '/api/rpc', headers: { 'content-length': '200', 'x-forwarded-for': '203.0.113.' + Math.floor(Math.random() * 250) },
+                  body: { jsonrpc: '2.0', id: 1, method: 'eth_getLogs', params: [filter] } }
+    await handler(req, res)
+    return out
+  }
+  const fromIndex = await call({ address: VAULT, topics: [REFERRER_SET], fromBlock: '0x2a110c3', toBlock: 'latest' })   // the vault's deploy block
+  assert.equal(fromIndex.status, 200, JSON.stringify(fromIndex))
+  assert.equal(fromIndex.headers['x-ibex-source'], 'index')
+  assert.equal(fromIndex.body.result.length, 1)
+  const SWAP = '0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67'
+  const priceWindow = await call({ address: '0x4371Bdecf8Fb7d6679E49dfA0BaaA1F27437D8c3', topics: [SWAP], fromBlock: '0x2a6b0c3', toBlock: '0x2a6b253' })
+  assert.equal(priceWindow.status, 503, JSON.stringify(priceWindow))
+  globalThis.fetch = realFetch
+  console.log('handler without upstream: index served, price window 503: ok')
+}

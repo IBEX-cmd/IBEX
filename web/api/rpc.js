@@ -262,8 +262,6 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'POST')
     return res.status(405).json({ error: 'POST only' })
   }
-  const up = upstream(process.env)
-  if (!up) return res.status(503).json({ error: 'relay not configured' })
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown'
   if (throttled(ip)) return res.status(429).json({ error: 'slow down' })
   if (+(req.headers['content-length'] || 0) > MAX_BODY) return res.status(413).json({ error: 'too large' })
@@ -283,6 +281,10 @@ export default async function handler(req, res) {
       return res.status(200).json({ jsonrpc: '2.0', id: body.id ?? 1, result: filterIndexed(idx.logs, f) })
     }
   }
+  // the index answers first (above), so "not configured" only refuses what would
+  // have gone upstream: price windows and contracts the index does not carry yet
+  const up = upstream(process.env)
+  if (!up) return res.status(503).json({ error: 'relay not configured' })
   // a thrown fetch (DNS, reset, the redirect:'error' path) or a hung socket
   // becomes the same JSON-RPC error the client already handles, instead of a
   // platform 500 or a function held open for minutes (audit 2026-09-07)
