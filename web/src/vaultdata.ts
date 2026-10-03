@@ -183,6 +183,9 @@ const MICRODUCK = '0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725' as const   // Pon
 const ORBIO = '0xAa07A0e9209e16aC99708C3EC70159c6eF3128A3' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-27)
 const WALLET = '0x0339f5459FC690aC85F1782e15782A151b4A9E1b' as const   // launcher token (LaunchToken), fixed supply, no owner, launch caps long expired (user-added 2026-10-01)
 const BUN = '0x07EBB29a38Fbcb41563817e5E19f2ceC619C90D2' as const   // Bundle Cat: Pons V2 launcher token, fixed supply, no owner, no tax (user-added 2026-10-02)
+const SHROOM = '0xab093dEF657F15dF31b33922A95e047aDd645B29' as const   // Mushroom: Pons V2 launcher token, fixed supply, no owner, no tax (user-added 2026-10-03)
+const MANCER = '0xc72F232a6869e6CF34dC06129AfFD07F8a2a246A' as const   // Clutch collection token: fixed supply, no owner, no fees (user-added 2026-10-03)
+const MOO = '0xD9dB30BB0D2b8d2eae3826A1372117E058791e18' as const      // Memory cow Moo: Doppler launch token, fixed supply, balance limit off (user-added 2026-10-03)
 
 /** Pools the vault has approved. poolId = keccak256 of the label used at
  *  addPoolDirect; the phantom fee-helper entry is deliberately excluded.
@@ -377,6 +380,29 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'BUN / USDG', venue: 'up',
     pool: '0x38951689db00942D82f85d04F70988bfbB5f67D8',
     token0: { symbol: 'BUN', decimals: 18, addr: BUN }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 200, gauged: true,
+  },
+  // Listed 2026-10-03 on V2 only: three small gauged books (SHROOM $1.9k, MANCER $480, MOO $5k);
+  // any deposit is most of the pool — lanes to watch, not to size up.
+  {
+    poolId: pid('up:USDG/SHROOM:ts100'),
+    label: 'USDG / SHROOM', venue: 'up',
+    pool: '0x57dDE9d1677603aC5729D4753B8d64D79c7C8446',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'SHROOM', decimals: 18, addr: SHROOM },
+    tickSpacing: 100, gauged: true,
+  },
+  {
+    poolId: pid('up:WETH/MANCER:ts200'),
+    label: 'WETH / MANCER', venue: 'up',
+    pool: '0xE39a15C1F044Cf44cE8c32a15385A2828F3D90BE',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'MANCER', decimals: 18, addr: MANCER },
+    tickSpacing: 200, gauged: true,
+  },
+  {
+    poolId: pid('up:WETH/MOO:ts200'),
+    label: 'WETH / MOO', venue: 'up',
+    pool: '0x88e97c5b9c8B1183F60D7Ce7fCA5BAb7392fa445',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'MOO', decimals: 18, addr: MOO },
     tickSpacing: 200, gauged: true,
   },
   // Listed 2026-09-10 on V2 only (satellite v7 queue → execute, reward adapter V2);
@@ -588,6 +614,29 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'BUN / WETH · 1%', venue: 'uni',
     pool: '0x4F22b1A543711903604d5E84333A9FdD4A63166d',
     token0: { symbol: 'BUN', decimals: 18, addr: BUN }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
+    tickSpacing: 200, gauged: false,
+  },
+  // Listed 2026-10-03 on V2 only: each token's main pool on the 1% tier (SHROOM $66k book / ~$58k a day,
+  // MANCER $472k / ~$102k, MOO $80k / ~$421k).
+  {
+    poolId: pid('uni:WETH/SHROOM:f10000'),
+    label: 'WETH / SHROOM · 1%', venue: 'uni',
+    pool: '0xC641a0DC848E7aadd7c69d800BAE2FEA9b258610',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'SHROOM', decimals: 18, addr: SHROOM },
+    tickSpacing: 200, gauged: false,
+  },
+  {
+    poolId: pid('uni:WETH/MANCER:f10000'),
+    label: 'WETH / MANCER · 1%', venue: 'uni',
+    pool: '0x543127d6a1932689fAaCc1Afad4A81146d9ccF54',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'MANCER', decimals: 18, addr: MANCER },
+    tickSpacing: 200, gauged: false,
+  },
+  {
+    poolId: pid('uni:WETH/MOO:f10000'),
+    label: 'WETH / MOO · 1%', venue: 'uni',
+    pool: '0x9036A9406DAC1c252C364D037f489E5F0A752F54',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'MOO', decimals: 18, addr: MOO },
     tickSpacing: 200, gauged: false,
   },
   {
