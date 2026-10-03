@@ -98,15 +98,19 @@ library V2Deploy {
     }
 
     function strategySigs() internal pure returns (string[] memory a) {
-        a = new string[](2);
+        a = new string[](7);
         // ShapeParams: (poolId, strategy, amount0, amount1, widthSpacings, shells, side, delay, autoSnuggle, autoCompound, closeOnFill, expiry, deadline, ref)
         a[0] = "depositShape((bytes32,uint8,uint256,uint256,int24,uint8,uint8,uint256,bool,bool,bool,uint64,uint256,address))";
         a[1] = "depositShape((bytes32,uint8,uint256,uint256,int24,uint8,uint8,uint256,bool,bool,bool,uint64,uint256,address),bool)";   // the emissions choice (2026-09-16)
+        // the limit-order stop (2026-10-03)
+        a[2] = "depositShape((bytes32,uint8,uint256,uint256,int24,uint8,uint8,uint256,bool,bool,bool,uint64,uint256,address),bool,int24,uint16)";
+        a[3] = "setStop(uint256,int24,uint16)"; a[4] = "getStop(uint256)"; a[5] = "stopConfig()"; a[6] = "zapRoute(address)";
     }
 
     function shapeKeeperSigs() internal pure returns (string[] memory a) {
-        a = new string[](3);
+        a = new string[](4);
         a[0] = "rebalanceGroup(uint256,bool)"; a[1] = "closeLimit(uint256)"; a[2] = "groupUnchanged(uint256)";
+        a[3] = "stopLimit(uint256)";   // the limit-order stop (2026-10-03)
     }
 
     /// Adds the strategy facet (shapes: curve, bid-ask, limit) and the shape keeper facet

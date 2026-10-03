@@ -12,7 +12,11 @@ import { FundsFacet } from "../../src/v2/facets/FundsFacet.sol";
 import { RewardsFacet } from "../../src/v2/facets/RewardsFacet.sol";
 import { LibShapes } from "../../src/v2/libraries/LibShapes.sol";
 import { Base } from "../../src/v2/Base.sol";
-import { Position, Strategy } from "../../src/v2/AppStorage.sol";
+import { Position, Strategy, Stop, ZapRoute } from "../../src/v2/AppStorage.sol";
+import { IbexZap } from "../../src/IbexZap.sol";
+import { StopInit } from "../../src/v2/StopInit.sol";
+import { IDiamondCut } from "../../src/v2/diamond/interfaces/IDiamondCut.sol";
+import { LibSqrtPrice } from "../../src/v2/libraries/LibSqrtPrice.sol";
 import { StakingManager } from "../../src/StakingManager.sol";
 import { FeeTransferHelper } from "../../src/FeeTransferHelper.sol";
 import { AerodromePositionAdapter } from "../../src/adapters/AerodromePositionAdapter.sol";
@@ -824,5 +828,160 @@ contract GroupTest is Test {
         assertEq(pf.positionOwner(lid), address(0), "closed");
         assertTrue(IERC20Like(USDG).balanceOf(alice) > u0, "the owner received the USDG the sell produced");
         assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+    }
+
+    // ---------- the limit-order stop (2026-10-03) ----------
+
+    /// The cut's init: a fresh IbexZap that may use the Slipstream router, routed for this venue.
+    function _configureStop() internal returns (IbexZap zap) {
+        zap = new IbexZap();
+        zap.setRouter(ROUTER, true);
+        address[] memory adps = new address[](1); adps[0] = address(posAdp);
+        address[] memory routers = new address[](1); routers[0] = ROUTER;
+        uint8[] memory kinds = new uint8[](1); kinds[0] = 1;
+        IDiamondCut(d).diamondCut(new IDiamondCut.FacetCut[](0), address(new StopInit()),
+            abi.encodeCall(StopInit.init, (address(zap), adps, routers, kinds)));
+        assertEq(sf.stopConfig(), address(zap));
+        assertEq(sf.zapRoute(address(posAdp)).router, ROUTER);
+    }
+
+    function test_stop_set_rules() public {
+        StrategyFacet.ShapeParams memory sell = _params(Strategy.Limit, 0.3 ether, 0, 5, 0, LibShapes.Side.Sell);
+        vm.prank(alice);
+        uint256 id = sf.depositShape(sell);
+        Position memory p = pf.getPosition(id);
+        int24 lower = p.ranges[0].lower;
+        // before the cut's init there is no route: a stop that could never fire is refused
+        vm.prank(alice);
+        vm.expectRevert(StrategyFacet.StopNotConfigured.selector);
+        sf.setStop(id, lower - 100, 300);
+        _configureStop();
+        // only the owner, only a limit, only a sane slippage, only beyond the order
+        vm.prank(bob);
+        vm.expectRevert(Base.NotPositionOwner.selector);
+        sf.setStop(id, lower - 100, 300);
+        vm.prank(alice);
+        uint256 curve = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
+        vm.prank(alice);
+        vm.expectRevert(StrategyFacet.StopOnlyForLimit.selector);
+        sf.setStop(curve, lower - 100, 300);
+        vm.startPrank(alice);
+        vm.expectRevert(StrategyFacet.StopSlippageOutOfRange.selector);
+        sf.setStop(id, lower - 100, 9);
+        vm.expectRevert(StrategyFacet.StopSlippageOutOfRange.selector);
+        sf.setStop(id, lower - 100, 3001);
+        vm.expectRevert(StrategyFacet.StopInsideOrder.selector);
+        sf.setStop(id, lower, 300);                 // at the order's edge
+        vm.expectRevert(StrategyFacet.StopInsideOrder.selector);
+        sf.setStop(id, p.ranges[0].upper + 50, 300); // on the fill side
+        sf.setStop(id, lower - 100, 300);
+        Stop memory st = sf.getStop(id);
+        assertEq(st.tick, lower - 100); assertEq(st.slippageBps, 300);
+        sf.setStop(id, lower - 200, 500);            // moved
+        assertEq(sf.getStop(id).tick, lower - 200);
+        sf.setStop(id, 0, 0);                        // cleared
+        assertEq(sf.getStop(id).slippageBps, 0);
+        // set in the deposit's own signature; a buy's stop must sit ABOVE the order
+        StrategyFacet.ShapeParams memory buy = _params(Strategy.Limit, 0, 500e6, 5, 0, LibShapes.Side.Buy);
+        int24 t = _tick();   // read first: expectRevert binds to the next external call, slot0 included
+        vm.expectRevert(StrategyFacet.StopInsideOrder.selector);
+        sf.depositShape(buy, true, t - 500, 300);
+        uint256 bid = sf.depositShape(buy, true, t + 300, 300);
+        assertEq(sf.getStop(bid).tick, t + 300);
+        // the stop dies with the position
+        vm.warp(block.timestamp + 61);
+        pf.withdraw(bid, false);
+        assertEq(sf.getStop(bid).slippageBps, 0);
+        vm.stopPrank();
+    }
+
+    function test_stop_sell_firesBelow_sellsToUSDG() public {
+        IbexZap zap = _configureStop();
+        StrategyFacet.ShapeParams memory sell = _params(Strategy.Limit, 0.3 ether, 0, 5, 0, LibShapes.Side.Sell);
+        int24 stopTick = _tick() - 300;   // ~3 % below the price
+        vm.prank(alice);
+        uint256 id = sf.depositShape(sell, true, stopTick, 300);
+        uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
+        // not reached: the keeper is refused, and so is anyone else
+        vm.prank(keeper);
+        vm.expectRevert(ShapeKeeperFacet.StopNotReached.selector);
+        kf.executeKeeperAction(id, 5);
+        _pushBelow(stopTick);
+        vm.warp(block.timestamp + 600);   // the TWAP catches up
+        vm.prank(bob);
+        vm.expectRevert(Base.NotAuthorized.selector);
+        kf.executeKeeperAction(id, 5);
+        int24 twap = posAdp.getTWAPTick(POOL, admin.twapInterval());
+        require(twap <= stopTick, "fixture: TWAP not past the stop");
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 5);
+        assertEq(pf.userPositionCount(alice), 0, "closed");
+        assertEq(pf.positionOwner(id), address(0));
+        assertEq(sf.getStop(id).slippageBps, 0, "stop cleared");
+        assertEq(IERC20Like(WETH).balanceOf(alice), w0, "the WETH was sold, none came back");
+        uint256 got = IERC20Like(USDG).balanceOf(alice) - u0;
+        // at least the TWAP worth of 0.3 WETH less the 3 % allowance (the order sat untouched above the price)
+        uint256 sqrtP = LibSqrtPrice.sqrtPriceAtTick(twap);
+        uint256 worth = (0.3 ether * sqrtP / 2 ** 96) * sqrtP / 2 ** 96;
+        assertTrue(got >= worth * 9700 / 10_000, "below the slippage bound");
+        assertTrue(got <= worth, "more than the TWAP worth: not a sale");
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+        assertEq(IERC20Like(WETH).balanceOf(address(zap)), 0); assertEq(IERC20Like(USDG).balanceOf(address(zap)), 0);
+    }
+
+    function test_stop_buy_firesAbove_sellsToWETH() public {
+        _configureStop();
+        StrategyFacet.ShapeParams memory buy = _params(Strategy.Limit, 0, 500e6, 5, 0, LibShapes.Side.Buy);
+        int24 stopTick = _tick() + 60;   // as far as the fixture's pushes reach (~0.6 % up)
+        vm.prank(alice);
+        uint256 id = sf.depositShape(buy, true, stopTick, 300);
+        uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
+        _pushAbove(stopTick);
+        vm.warp(block.timestamp + 600);
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 5);
+        assertEq(pf.positionOwner(id), address(0));
+        assertEq(IERC20Like(USDG).balanceOf(alice), u0, "the USDG was sold");
+        assertTrue(IERC20Like(WETH).balanceOf(alice) > w0, "...for WETH");
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+    }
+
+    function test_stop_tightSlippage_revertsAtomically() public {
+        _configureStop();
+        StrategyFacet.ShapeParams memory sell = _params(Strategy.Limit, 0.3 ether, 0, 5, 0, LibShapes.Side.Sell);
+        int24 stopTick = _tick() - 300;
+        vm.prank(alice);
+        uint256 id = sf.depositShape(sell, true, stopTick, 10);   // 0.1 %: under the pool's own fee once impact is added
+        _pushBelow(stopTick);
+        vm.warp(block.timestamp + 600);
+        // the sale cannot meet the bound: the router's own "Too little received" bubbles up
+        // through the zap and the diamond, and nothing changed
+        vm.prank(keeper);
+        vm.expectRevert(bytes("Too little received"));
+        kf.executeKeeperAction(id, 5);
+        assertEq(pf.positionOwner(id), alice, "the order is untouched");
+        assertEq(sf.getStop(id).slippageBps, 10);
+        // the owner widens the allowance; the next cycle sells
+        vm.prank(alice);
+        sf.setStop(id, stopTick, 300);
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 5);
+        assertEq(pf.positionOwner(id), address(0));
+        // an order without a stop is never stopped
+        vm.prank(alice);
+        uint256 plain = sf.depositShape(sell);
+        vm.prank(keeper);
+        vm.expectRevert(ShapeKeeperFacet.NoStop.selector);
+        kf.executeKeeperAction(plain, 5);
+    }
+
+    function test_sqrtPriceAtTick_matchesThePool() public view {
+        (uint160 sqrtP, int24 t,,,,) = ICLPoolLike(POOL).slot0();
+        assertTrue(LibSqrtPrice.sqrtPriceAtTick(t) <= sqrtP && sqrtP < LibSqrtPrice.sqrtPriceAtTick(t + 1), "live pool");
+        assertEq(LibSqrtPrice.sqrtPriceAtTick(0), 2 ** 96);
+        assertEq(LibSqrtPrice.sqrtPriceAtTick(-887272), 4295128739);
+        assertEq(LibSqrtPrice.sqrtPriceAtTick(887272), 1461446703485210103287273052203988822378723970342);
+        assertEq(LibSqrtPrice.sqrtPriceAtTick(1), 79232123823359799118286999568);
+        assertEq(LibSqrtPrice.sqrtPriceAtTick(-1), 79224201403219477170569942574);
     }
 }

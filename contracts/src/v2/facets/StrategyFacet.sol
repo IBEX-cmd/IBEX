@@ -34,6 +34,17 @@ contract StrategyFacet is PositionBase {
     error BadExpiry();
     error CloseOnFillOnlyForLimit();
     error ShapeTooWide();
+    error StopOnlyForLimit();
+    error StopInsideOrder();     // a sell's stop must sit below the order, a buy's above it
+    error StopSlippageOutOfRange();
+    error StopNotConfigured();   // no zap, or no route for this pool's venue: a stop here could never fire
+
+    /// Widest slippage a stop may allow under the TWAP price: 30 %. The floor is 0.1 %
+    /// (a pool fee alone is 0.05-1 %, so a tighter stop would never execute).
+    uint16 public constant MAX_STOP_SLIPPAGE_BPS = 3000;
+    uint16 public constant MIN_STOP_SLIPPAGE_BPS = 10;
+
+    event StopSet(uint256 indexed positionId, int24 tick, uint16 slippageBps);
 
     struct ShapeParams {
         bytes32 poolId;
@@ -66,6 +77,49 @@ contract StrategyFacet is PositionBase {
     ///         gauge, so the shape earns swap fees instead of UP (PositionFacet.deposit's flag).
     function depositShape(ShapeParams calldata p, bool stake) external nonReentrant whenNotPaused returns (uint256 positionId) {
         return _depositShape(p, stake);
+    }
+
+    /// @notice A limit order with its stop in the same signature (2026-10-03). `stopSlippageBps`
+    ///         0 places the order without one.
+    function depositShape(ShapeParams calldata p, bool stake, int24 stopTick, uint16 stopSlippageBps)
+        external nonReentrant whenNotPaused returns (uint256 positionId)
+    {
+        positionId = _depositShape(p, stake);
+        if (stopSlippageBps != 0) _setStop(positionId, stopTick, stopSlippageBps);
+    }
+
+    /// @notice Set, move or clear (slippageBps 0) the stop on your limit order. Past the stop
+    ///         tick — on both the TWAP and spot — the keeper closes the order and sells what it
+    ///         holds to the pair's other token, accepting at most `slippageBps` under the TWAP
+    ///         price; it keeps trying each cycle while the pool cannot absorb the sale within
+    ///         that bound. The order itself is untouched by this call.
+    function setStop(uint256 positionId, int24 stopTick, uint16 slippageBps) external nonReentrant {
+        Position storage pos = s.positions[positionId];
+        if (pos.owner != msg.sender) revert NotPositionOwner();
+        if (slippageBps == 0) {
+            delete s.stops[positionId];
+            emit StopSet(positionId, 0, 0);
+            return;
+        }
+        _setStop(positionId, stopTick, slippageBps);
+    }
+
+    function getStop(uint256 positionId) external view returns (Stop memory) { return s.stops[positionId]; }
+    function stopConfig() external view returns (address zap) { return s.zap; }
+    function zapRoute(address positionAdapter) external view returns (ZapRoute memory) { return s.zapRoutes[positionAdapter]; }
+
+    function _setStop(uint256 positionId, int24 stopTick, uint16 slippageBps) internal {
+        Position storage pos = s.positions[positionId];
+        if (pos.strategy != Strategy.Limit) revert StopOnlyForLimit();
+        if (slippageBps < MIN_STOP_SLIPPAGE_BPS || slippageBps > MAX_STOP_SLIPPAGE_BPS) revert StopSlippageOutOfRange();
+        RangeSlot storage rs = pos.ranges[0];
+        // strictly beyond the order on the far side from the price, so the stop can never be
+        // "reached" by the fill itself, and never inside the band
+        if (pos.sellSide ? stopTick >= rs.lower : stopTick <= rs.upper) revert StopInsideOrder();
+        // refuse a stop that could never fire: the keeper's stopLimit needs both
+        if (s.zap == address(0) || s.zapRoutes[address(s.approvedPools[pos.poolId].positionAdapter)].router == address(0)) revert StopNotConfigured();
+        s.stops[positionId] = Stop(stopTick, slippageBps);
+        emit StopSet(positionId, stopTick, slippageBps);
     }
 
     function _depositShape(ShapeParams calldata p, bool stake) internal returns (uint256 positionId) {

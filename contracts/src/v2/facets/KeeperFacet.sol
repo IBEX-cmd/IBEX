@@ -48,6 +48,7 @@ contract KeeperFacet is PositionBase {
         // removePool is the per-pool kill switch: no keeping on a removed pool (V1 lib gate, kept)
         if (!pc.active) revert PoolInactive();
         if (actionType == 4) { IShapeKeeper(address(this)).closeLimit(positionId); return; }
+        if (actionType == 5) { IShapeKeeper(address(this)).stopLimit(positionId); return; }
         if (!pos.autoSnuggle) revert NotAuthorized();
         if (pos.strategy == Strategy.Limit) revert NotRebalanceable();
         (int24 lo, int24 hi) = _band(pos);

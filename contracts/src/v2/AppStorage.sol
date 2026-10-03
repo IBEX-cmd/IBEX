@@ -52,6 +52,23 @@ struct Position {
                             // minted before the flag existed; appended, positions live in a mapping)
 }
 
+/// A stop on a limit order (2026-10-03): once BOTH the TWAP and spot are past `tick`
+/// (below it for a sell, above it for a buy — the price moving AWAY from the order),
+/// the keeper closes the order and sells what it holds to the pair's other token,
+/// accepting at most `slippageBps` under the TWAP price. Parallel mapping by position
+/// id: the Position struct is left as it is. `slippageBps` 0 = no stop.
+struct Stop {
+    int24 tick;
+    uint16 slippageBps;
+}
+
+/// How the stop's sale is routed for a venue, keyed by the pool's position adapter:
+/// IbexZap's `kind` (1 = Slipstream, 2 = Uniswap SwapRouter02) and the router it may use.
+struct ZapRoute {
+    address router;
+    uint8 kind;
+}
+
 struct AppStorage {
     // ---- access and lifecycle ----
     address adminSatellite;
@@ -98,6 +115,10 @@ struct AppStorage {
     // reward adapter must never lose a staked NFT (V1's standing trap), so every unstake
     // asks the adapter that holds the range, not the pool's current one.
     mapping(bytes32 => address) stakedVia;
+    // ---- limit-order stops (2026-10-03; appended) ----
+    mapping(uint256 => Stop) stops;                     // position id -> its stop, if any
+    address zap;                                         // IbexZap: the stateless swapper the stop sells through
+    mapping(address => ZapRoute) zapRoutes;              // position adapter -> router and kind
 }
 
 library LibAppStorage {

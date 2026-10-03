@@ -6,6 +6,7 @@ import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "../PositionBase.sol";
 import "../libraries/LibShapes.sol";
 import "../libraries/LibMulDiv.sol";
+import "../libraries/LibSqrtPrice.sol";
 import "../../libraries/SnuggleRebalanceLib.sol";
 import "../../StakingManager.sol";
 
@@ -13,7 +14,15 @@ import "../../StakingManager.sol";
 interface IShapeKeeper {
     function rebalanceGroup(uint256 positionId, bool isManual) external;
     function closeLimit(uint256 positionId) external;
+    function stopLimit(uint256 positionId) external;
     function groupUnchanged(uint256 positionId) external view returns (bool);
+}
+
+/// IbexZap (src/IbexZap.sol): sells `swapAmount` of tokenIn through an allowlisted router
+/// and sweeps both tokens back to the caller; reverts Undersold below minOut.
+interface IIbexZapS {
+    function zap(address tokenIn, address tokenOut, uint256 amountIn, uint256 swapAmount, uint8 kind, address router,
+        int24 spacingOrFee, uint256 minOut, uint256 deadline) external returns (uint256 keptIn, uint256 gotOut);
 }
 
 /// @notice The shape half of the keeper plane: the group re-mint for curve and bid-ask
@@ -41,12 +50,20 @@ contract ShapeKeeperFacet is PositionBase {
 
     error NotALimit();
     error NotFilled();          // action 4 on an order that is neither fully crossed (with closeOnFill) nor expired
+    error NoStop();             // action 5 on an order without a stop
+    error StopNotReached();     // action 5 before both the TWAP and spot are past the stop
+    error StopNotConfigured();  // no zap or no route for this venue: the cut's init sets them
     error TWAPSpotDivergence();
     error PriceUnavailable();   // the pool's slot0 did not answer
 
     event ShapeRebalanced(uint256 indexed positionId, address indexed owner, uint256[] oldTokenIds, uint256[] newTokenIds,
         bool wasManual, uint32 totalRebalances);
     event LimitClosed(uint256 indexed positionId, address indexed owner, uint256 amount0, uint256 amount1, bool expired);
+    /// The stop fired: `sold` of the token the order held went through the zap for `got` of the
+    /// other token; `kept` of the held token came back unsold (a fee-on-transfer shortfall only);
+    /// `other` is what the order already held of the other token (a partial fill). All to the owner.
+    event LimitStopped(uint256 indexed positionId, address indexed owner, address tokenSold, uint256 sold, uint256 got,
+        uint256 kept, uint256 other);
 
     /// @dev KeeperFacet has already checked: position exists, pool active, the caller's
     ///      right (keeper with autoSnuggle, or the owner), the band state and the delay.
@@ -61,6 +78,13 @@ contract ShapeKeeperFacet is PositionBase {
         Position storage pos = s.positions[positionId];
         PoolConfig memory pc = s.approvedPools[pos.poolId];
         _closeLimit(positionId, pos, pc);
+    }
+
+    /// @dev Same gates as closeLimit; the stop's own condition is checked inside.
+    function stopLimit(uint256 positionId) external onlySelf {
+        Position storage pos = s.positions[positionId];
+        PoolConfig memory pc = s.approvedPools[pos.poolId];
+        _stopLimit(positionId, pos, pc);
     }
 
     /// @notice Would re-minting this group today reproduce the ranges it already holds?
@@ -381,5 +405,74 @@ contract ShapeKeeperFacet is PositionBase {
         pc.positionAdapter.burn(tid);
         emit LimitClosed(positionId, owner, total0, total1, expired);
         emit PositionWithdrawn(positionId, owner, total0, total1, ids);
+    }
+
+    // ---------- limit orders: the stop — close and sell what the order holds ----------
+
+    /// The one place the vault ever swaps, and only because the owner asked for it on this
+    /// order (docs: "IBEX does not swap" — this is the exception the owner sets). The whole
+    /// action is atomic: if the pool cannot absorb the sale within the owner's slippage
+    /// bound the zap reverts Undersold, nothing changes, and the keeper tries again next cycle.
+    function _stopLimit(uint256 positionId, Position storage pos, PoolConfig memory pc) internal {
+        if (pos.strategy != Strategy.Limit) revert NotALimit();
+        Stop memory st = s.stops[positionId];
+        if (st.slippageBps == 0) revert NoStop();
+        int24 twap = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
+        if (!(_pastStop(pos.sellSide, twap, st.tick) && _pastStop(pos.sellSide, pc.positionAdapter.getCurrentTick(pc.pool), st.tick))) {
+            revert StopNotReached();
+        }
+        ZapRoute memory zr = s.zapRoutes[address(pc.positionAdapter)];
+        if (s.zap == address(0) || zr.router == address(0)) revert StopNotConfigured();
+        address owner = pos.owner;
+        RangeSlot storage rs = pos.ranges[0];
+        uint256 tid = rs.tokenId;
+        // the unwind of _closeLimit, collected HERE instead of to the owner: the sale needs the tokens
+        IRewardAdapter via = _stakedVia(pc, rs.manager, tid);
+        (uint256 rewards, uint256 fees0, uint256 fees1) = _unstake(pc, rs.manager, tid);
+        (uint256 c0, uint256 c1) = pc.positionAdapter.collect(tid, address(this));
+        fees0 += c0; fees1 += c1;
+        uint256 have0; uint256 have1;
+        (,,, have0, have1) = SnuggleRebalanceLib.processAllEarnings(_earnings(positionId, pos, pc, via, rewards, fees0, fees1));
+        (,,,,, uint128 liq) = pc.positionAdapter.getPosition(tid);
+        if (liq > 0) {
+            pc.positionAdapter.decreaseLiquidity(tid, liq, 0, 0, block.timestamp + 1 hours);
+            (uint256 a0, uint256 a1) = pc.positionAdapter.collect(tid, address(this));
+            have0 += a0; have1 += a1;
+        }
+        // a sell holds token0, a buy holds token1: that is what gets sold, into the other
+        bool sell = pos.sellSide;
+        (address tokenIn, address tokenOut) = sell ? (pc.token0, pc.token1) : (pc.token1, pc.token0);
+        (uint256 amountIn, uint256 other) = sell ? (have0, have1) : (have1, have0);
+        uint256 kept; uint256 got;
+        if (amountIn > 0) {
+            uint256 minOut = _worthAt(twap, sell, amountIn) * (10_000 - st.slippageBps) / 10_000;
+            IERC20(tokenIn).forceApprove(s.zap, amountIn);
+            // the zap pulls amountIn, sells it, and sweeps what it holds of BOTH tokens back here
+            (kept, got) = IIbexZapS(s.zap).zap(tokenIn, tokenOut, amountIn, amountIn, zr.kind, zr.router,
+                zr.kind == 1 ? pc.tickSpacing : int24(pc.fee), minOut, block.timestamp);
+        }
+        uint256[] memory ids = new uint256[](1); ids[0] = tid;
+        address[] memory mgrs = new address[](1); mgrs[0] = rs.manager;
+        _remove(positionId, owner, mgrs, ids);   // storage before the transfers and the NFT interaction (CEI)
+        if (other + got > 0) IERC20(tokenOut).safeTransfer(owner, other + got);
+        if (kept > 0) IERC20(tokenIn).safeTransfer(owner, kept);
+        pc.positionAdapter.burn(tid);
+        emit LimitStopped(positionId, owner, tokenIn, amountIn - kept, got, kept, other);
+        emit PositionWithdrawn(positionId, owner, sell ? kept : other + got, sell ? other + got : kept, ids);
+    }
+
+    /// The price has moved away from the order past the stop: below it for a sell (whose
+    /// order sits above the price), above it for a buy.
+    function _pastStop(bool sellSide, int24 tick, int24 stopTick) internal pure returns (bool) {
+        return sellSide ? tick <= stopTick : tick >= stopTick;
+    }
+
+    /// What `amountIn` of the held token is worth in the other token at `tick`
+    /// (token0 -> token1 for a sell, token1 -> token0 for a buy), before any slippage.
+    function _worthAt(int24 tick, bool sell, uint256 amountIn) internal pure returns (uint256) {
+        uint256 sqrtP = LibSqrtPrice.sqrtPriceAtTick(tick);
+        return sell
+            ? LibMulDiv.mulDiv(LibMulDiv.mulDiv(amountIn, sqrtP, Q96), sqrtP, Q96)
+            : LibMulDiv.mulDiv(LibMulDiv.mulDiv(amountIn, Q96, sqrtP), Q96, sqrtP);
     }
 }

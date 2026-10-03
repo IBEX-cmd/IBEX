@@ -150,6 +150,7 @@ abstract contract PositionBase is Base {
             if (s.tokenToPosition[tokenIds[i]] == id) delete s.tokenToPosition[tokenIds[i]];
         }
         delete s.positions[id];
+        delete s.stops[id];
         s.totalPositions--;
     }
 
