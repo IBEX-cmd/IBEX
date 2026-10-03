@@ -1168,6 +1168,17 @@ export default function Docs({ onHome, scrollTo = null }: {
           showing the stop, and you can widen the allowance or cancel. A stop cannot
           be set where the price already is.
         </p>
+        <p>
+          <strong>The panic sell.</strong> A plain band can carry the same stop, in
+          both modes: a price below the band at which the keeper closes the position
+          and sells everything back to the quote token, with a fixed 3% allowance.
+          Below the band a position holds only the other token, so "everything" is
+          exactly what it holds. Set it with the deposit (one more signature) or later
+          from the card; remove it from the card. The same rules apply: it waits for
+          the live price and its five-minute average, it never sells for more than the
+          allowance under the fair price, and on a pool too thin to absorb the sale it
+          waits and tries again.
+        </p>
 
         <h3>Choosing</h3>
         <table className="dtable">

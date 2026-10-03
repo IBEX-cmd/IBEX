@@ -99,7 +99,7 @@ export const VAULT2_ABI = [
   // the limit-order stop (cut 2026-10-03): slippageBps 0 = no stop. Absent on the diamond
   // until that cut executes: the loader reads it with allowFailure and shows no stop.
   { name: 'getStop', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }],
-    outputs: [{ type: 'tuple', components: [{ name: 'tick', type: 'int24' }, { name: 'slippageBps', type: 'uint16' }] }] },
+    outputs: [{ type: 'tuple', components: [{ name: 'tick', type: 'int24' }, { name: 'slippageBps', type: 'uint16' }, { name: 'sellToken0', type: 'bool' }] }] },
 ] as const
 /** V2 strategies (AppStorage.Strategy). Spot is what simple mode mints; the
  *  three shapes live under expert mode (leg D). */
@@ -801,9 +801,11 @@ export interface VaultPosition {
   closeOnFill?: boolean
   expiry?: number
   sellSide?: boolean
-  /** limit orders: the stop (cut 2026-10-03) — past this tick on TWAP and spot the keeper
-   *  closes the order and sells what it held to the pair's other token within slippageBps */
-  stop?: { tick: number; slippageBps: number }
+  /** limit orders (cut #4) and spot bands (the panic sell, cut #5): past this tick on TWAP and
+   *  spot the keeper closes the position and sells what it holds of the guarded token to the
+   *  pair's other token within slippageBps. `sellToken0` says which token the stop guards
+   *  (below the band = token0); unknown under cut #4's layout, where only limit orders carry one */
+  stop?: { tick: number; slippageBps: number; sellToken0?: boolean }
 }
 
 export interface PositionRange {
@@ -992,18 +994,21 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
     allowFailure: true,
   })
   const enabled = choice.map((c) => c.status === 'success' ? (c.result as boolean) : undefined)
-  // the limit orders' stops: one view each; a failed read (the cut not executed yet) is "no stop"
-  const limits = kept.filter(({ p }) => p.strategy === STRATEGY_LIMIT)
-  const stopRows = limits.length ? await client.multicall({
-    contracts: limits.map(({ id }) => ({ address: vault, abi: VAULT2_ABI, functionName: 'getStop' satisfies (typeof VAULT2_ABI)[number]['name'], args: [id] } as const)),
-    allowFailure: true,
-  }) : []
-  const stops = new Map<bigint, { tick: number; slippageBps: number }>()
-  stopRows.forEach((c, i) => {
-    if (c.status !== 'success') return
-    const r = c.result as { tick: number; slippageBps: number }
-    if (r.slippageBps) stops.set(limits[i].id, { tick: Number(r.tick), slippageBps: Number(r.slippageBps) })
-  })
+  // the stops on limit orders (cut #4) and spot bands (the panic sell, cut #5): one raw call
+  // each, decoded by length — two words under cut #4's layout, three (with the guarded side)
+  // under cut #5's — so the page reads both before and after that cut. A failed read is "no stop".
+  const stoppable = kept.filter(({ p }) => p.strategy === STRATEGY_LIMIT || p.strategy === STRATEGY_SPOT)
+  const stops = new Map<bigint, { tick: number; slippageBps: number; sellToken0?: boolean }>()
+  await Promise.all(stoppable.map(async ({ id }) => {
+    try {
+      const { data } = await client.call({ to: vault, data: `${GET_STOP_SEL}${id.toString(16).padStart(64, '0')}` as `0x${string}` })
+      if (!data || data.length < 2 + 128) return
+      const tick = Number(BigInt.asIntN(256, BigInt(`0x${data.slice(2, 66)}`)))
+      const slippageBps = Number(BigInt(`0x${data.slice(66, 130)}`))
+      const sellToken0 = data.length >= 2 + 192 ? BigInt(`0x${data.slice(130, 194)}`) !== 0n : undefined
+      if (slippageBps) stops.set(id, { tick, slippageBps, sellToken0 })
+    } catch { /* no getStop on the diamond yet, or a transport error: no stop shown */ }
+  }))
   // fees accruing inside an unstaked range: a static collect as the diamond (the NFT owner)
   const accrued = await Promise.all(kept.map(async ({ p }, i) => {
     if (enabled[i] !== false) return null
@@ -1099,6 +1104,9 @@ export const shownPriceToTick = (vp: VaultPool, shown: number): number | null =>
 /** The stop's slippage bounds, as the diamond enforces them (StrategyFacet MIN/MAX_STOP_SLIPPAGE_BPS). */
 export const STOP_SLIPPAGE_MIN_BPS = 10
 export const STOP_SLIPPAGE_MAX_BPS = 1000
+/** The panic sell's fixed allowance in simple mode (and the form's default elsewhere). */
+export const STOP_DEFAULT_BPS = 300
+const GET_STOP_SEL = `0x${keccak256(toBytes('getStop(uint256)')).slice(2, 10)}` as `0x${string}`
 
 /** Which way round a pool's price reads naturally (2026-09-07): quote in the
  *  more money-like token — USDG over WETH over anything else. A pool whose
@@ -1224,7 +1232,7 @@ export const VAULT2_WRITE_ABI = [
        'NotAShape', 'WrongSideAmounts', 'CloseOnFillOnlyForLimit', 'BadExpiry', 'ShapeTooWide', 'BadRangeCount',
        'BadWidth', 'RangeAtBoundary', 'NotRebalanceable', 'RangeUnchanged', 'InvalidShapeWidth',
        // the limit-order stop (cut 2026-10-03)
-       'StopOnlyForLimit', 'StopInsideOrder', 'StopSlippageOutOfRange', 'StopNotConfigured', 'StopAlreadyPast'] as const)
+       'StopShapeUnsupported', 'StopInsideOrder', 'StopSlippageOutOfRange', 'StopNotConfigured', 'StopAlreadyPast'] as const)
     .map((name) => ({ name, type: 'error', inputs: [] } as const)),
   // the emissions-or-fees choice (2026-09-16): the deposit with a trailing `stake`, and the switch on a live position
   { name: 'deposit', type: 'function', stateMutability: 'nonpayable',
