@@ -418,34 +418,39 @@ contract ShapeKeeperFacet is PositionBase {
         Stop memory st = s.stops[positionId];
         if (st.slippageBps == 0) revert NoStop();
         int24 twap = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
-        if (!(_pastStop(pos.sellSide, twap, st.tick) && _pastStop(pos.sellSide, pc.positionAdapter.getCurrentTick(pc.pool), st.tick))) {
-            revert StopNotReached();
-        }
+        int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
+        bool sell = pos.sellSide;
+        if (!(_pastStop(sell, twap, st.tick) && _pastStop(sell, spot, st.tick))) revert StopNotReached();
         ZapRoute memory zr = s.zapRoutes[address(pc.positionAdapter)];
         if (s.zap == address(0) || zr.router == address(0)) revert StopNotConfigured();
         address owner = pos.owner;
         RangeSlot storage rs = pos.ranges[0];
         uint256 tid = rs.tokenId;
-        // the unwind of _closeLimit, collected HERE instead of to the owner: the sale needs the tokens
+        // the earnings pass of _closeLimit: fees and rewards reach the owner (net of the
+        // performance fee) INSIDE processAllEarnings — its return values report what it paid
+        // and are not balances held here (audit 2026-10-03: counting them in would have made
+        // the sale pull more than the diamond holds on every partially filled order)
         IRewardAdapter via = _stakedVia(pc, rs.manager, tid);
         (uint256 rewards, uint256 fees0, uint256 fees1) = _unstake(pc, rs.manager, tid);
         (uint256 c0, uint256 c1) = pc.positionAdapter.collect(tid, address(this));
-        fees0 += c0; fees1 += c1;
+        SnuggleRebalanceLib.processAllEarnings(_earnings(positionId, pos, pc, via, rewards, fees0 + c0, fees1 + c1));
+        // the principal, collected HERE instead of to the owner: the sale needs it
         uint256 have0; uint256 have1;
-        (,,, have0, have1) = SnuggleRebalanceLib.processAllEarnings(_earnings(positionId, pos, pc, via, rewards, fees0, fees1));
         (,,,,, uint128 liq) = pc.positionAdapter.getPosition(tid);
         if (liq > 0) {
             pc.positionAdapter.decreaseLiquidity(tid, liq, 0, 0, block.timestamp + 1 hours);
-            (uint256 a0, uint256 a1) = pc.positionAdapter.collect(tid, address(this));
-            have0 += a0; have1 += a1;
+            (have0, have1) = pc.positionAdapter.collect(tid, address(this));
         }
         // a sell holds token0, a buy holds token1: that is what gets sold, into the other
-        bool sell = pos.sellSide;
         (address tokenIn, address tokenOut) = sell ? (pc.token0, pc.token1) : (pc.token1, pc.token0);
         (uint256 amountIn, uint256 other) = sell ? (have0, have1) : (have1, have0);
         uint256 kept; uint256 got;
         if (amountIn > 0) {
-            uint256 minOut = _worthAt(twap, sell, amountIn) * (10_000 - st.slippageBps) / 10_000;
+            // the bound is set at whichever of the TWAP and spot pays the seller MORE (the
+            // higher tick for a sell, the lower for a buy): a spot above a lagging TWAP would
+            // otherwise leave the gap between them to a sandwich on top of the allowance
+            int24 ref = sell == (twap > spot) ? twap : spot;
+            uint256 minOut = _worthAt(ref, sell, amountIn) * (10_000 - st.slippageBps) / 10_000;
             IERC20(tokenIn).forceApprove(s.zap, amountIn);
             // the zap pulls amountIn, sells it, and sweeps what it holds of BOTH tokens back here
             (kept, got) = IIbexZapS(s.zap).zap(tokenIn, tokenOut, amountIn, amountIn, zr.kind, zr.router,

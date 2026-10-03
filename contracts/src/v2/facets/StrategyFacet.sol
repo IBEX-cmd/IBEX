@@ -38,11 +38,14 @@ contract StrategyFacet is PositionBase {
     error StopInsideOrder();     // a sell's stop must sit below the order, a buy's above it
     error StopSlippageOutOfRange();
     error StopNotConfigured();   // no zap, or no route for this pool's venue: a stop here could never fire
+    error StopAlreadyPast();     // the price (TWAP or spot) is already past it: it would sell on the next cycle
 
-    /// Widest slippage a stop may allow under the TWAP price: 30 %. The floor is 0.1 %
-    /// (a pool fee alone is 0.05-1 %, so a tighter stop would never execute).
-    uint16 public constant MAX_STOP_SLIPPAGE_BPS = 3000;
-    uint16 public constant MIN_STOP_SLIPPAGE_BPS = 10;
+    /// Widest slippage a stop may allow under the fair price: 10 % — it is also the most a
+    /// keeper that chose its block badly (or dishonestly) could cost the order, so it stays
+    /// small. The floor is 0.1 % (a pool fee alone is 0.05-1 %, so a tighter stop would never
+    /// execute).
+    uint16 internal constant MAX_STOP_SLIPPAGE_BPS = 1000;   // the web mirrors both bounds
+    uint16 internal constant MIN_STOP_SLIPPAGE_BPS = 10;
 
     event StopSet(uint256 indexed positionId, int24 tick, uint16 slippageBps);
 
@@ -104,7 +107,11 @@ contract StrategyFacet is PositionBase {
         _setStop(positionId, stopTick, slippageBps);
     }
 
-    function getStop(uint256 positionId) external view returns (Stop memory) { return s.stops[positionId]; }
+    /// A withdrawn order's stop entry can outlive it on facets built before the stop
+    /// existed (PositionFacet.withdraw): the view masks it, ids are never reused.
+    function getStop(uint256 positionId) external view returns (Stop memory st) {
+        if (s.positions[positionId].owner != address(0)) st = s.stops[positionId];
+    }
     function stopConfig() external view returns (address zap) { return s.zap; }
     function zapRoute(address positionAdapter) external view returns (ZapRoute memory) { return s.zapRoutes[positionAdapter]; }
 
@@ -117,7 +124,17 @@ contract StrategyFacet is PositionBase {
         // "reached" by the fill itself, and never inside the band
         if (pos.sellSide ? stopTick >= rs.lower : stopTick <= rs.upper) revert StopInsideOrder();
         // refuse a stop that could never fire: the keeper's stopLimit needs both
-        if (s.zap == address(0) || s.zapRoutes[address(s.approvedPools[pos.poolId].positionAdapter)].router == address(0)) revert StopNotConfigured();
+        PoolConfig memory pc = s.approvedPools[pos.poolId];
+        if (s.zap == address(0) || s.zapRoutes[address(pc.positionAdapter)].router == address(0)) revert StopNotConfigured();
+        // and a NEW or MOVED stop the price is already past on either tick: it would sell at
+        // market next cycle. Changing only the allowance on the stop already set stays allowed
+        // — that is the owner's remedy when a fired stop cannot meet its bound
+        Stop memory was = s.stops[positionId];
+        if (was.slippageBps == 0 || was.tick != stopTick) {
+            int24 twap = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
+            int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
+            if (pos.sellSide ? (twap <= stopTick || spot <= stopTick) : (twap >= stopTick || spot >= stopTick)) revert StopAlreadyPast();
+        }
         s.stops[positionId] = Stop(stopTick, slippageBps);
         emit StopSet(positionId, stopTick, slippageBps);
     }

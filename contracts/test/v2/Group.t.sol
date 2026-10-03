@@ -21,6 +21,7 @@ import { StakingManager } from "../../src/StakingManager.sol";
 import { FeeTransferHelper } from "../../src/FeeTransferHelper.sol";
 import { AerodromePositionAdapter } from "../../src/adapters/AerodromePositionAdapter.sol";
 import { AerodromeRewardAdapter } from "../../src/adapters/AerodromeRewardAdapter.sol";
+import { UniswapV3PositionAdapter } from "../../src/adapters/UniswapV3PositionAdapter.sol";
 import { V2Deploy } from "./V2Deploy.sol";
 
 interface IERC20Like { function balanceOf(address) external view returns (uint256); function transfer(address, uint256) external returns (bool); function approve(address, uint256) external returns (bool); }
@@ -30,6 +31,11 @@ interface ISwapRouterLike {
     function exactInputSingle(ExactInputSingleParams calldata) external payable returns (uint256);
 }
 interface ICLPoolLike { function slot0() external view returns (uint160, int24, uint16, uint16, uint16, bool); }
+interface IUniPoolLike { function slot0() external view returns (uint160, int24, uint16, uint16, uint16, uint8, bool); }
+interface ISwapRouter02Like {
+    struct ExactInputSingleParams { address tokenIn; address tokenOut; uint24 fee; address recipient; uint256 amountIn; uint256 amountOutMinimum; uint160 sqrtPriceLimitX96; }
+    function exactInputSingle(ExactInputSingleParams calldata) external payable returns (uint256);
+}
 
 /// @notice Slice 2 on live state: the keeper re-mints a curve and a bid-ask as a group
 ///         once their band is left, closes a limit order on fill or expiry to the owner,
@@ -832,17 +838,68 @@ contract GroupTest is Test {
 
     // ---------- the limit-order stop (2026-10-03) ----------
 
-    /// The cut's init: a fresh IbexZap that may use the Slipstream router, routed for this venue.
+    // the Uniswap V3 venue, as listed live: the REAL fee tier in the fee field, SwapRouter02, kind 2
+    address constant UNI_POOL = 0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca;   // WETH/USDG fee=100, spacing 1
+    address constant UNI_NFPM2 = 0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3;
+    address constant UNI_FACTORY = 0x1f7d7550B1b028f7571E69A784071F0205FD2EfA;
+    address constant ROUTER02 = 0xCaf681a66D020601342297493863E78C959E5cb2;
+    bytes32 constant UNI_POOL_ID = keccak256("uni:WETH/USDG:f100");
+    UniswapV3PositionAdapter uniAdp;
+
+    /// The cut's init as it will run live: a fresh IbexZap allowed on both routers, the
+    /// Slipstream route (kind 1) for the up. adapter and SwapRouter02 (kind 2) for Uniswap's.
     function _configureStop() internal returns (IbexZap zap) {
+        if (address(uniAdp) == address(0)) {
+            uniAdp = new UniswapV3PositionAdapter(UNI_NFPM2, UNI_FACTORY, d);
+            admin.addPoolDirect(UNI_POOL_ID, UNI_POOL, WETH, USDG, uint24(100), int24(1), address(uniAdp), address(0), UNI_NFPM2);
+        }
         zap = new IbexZap();
         zap.setRouter(ROUTER, true);
-        address[] memory adps = new address[](1); adps[0] = address(posAdp);
-        address[] memory routers = new address[](1); routers[0] = ROUTER;
-        uint8[] memory kinds = new uint8[](1); kinds[0] = 1;
+        zap.setRouter(ROUTER02, true);
+        address[] memory adps = new address[](2); adps[0] = address(posAdp); adps[1] = address(uniAdp);
+        address[] memory routers = new address[](2); routers[0] = ROUTER; routers[1] = ROUTER02;
+        uint8[] memory kinds = new uint8[](2); kinds[0] = 1; kinds[1] = 2;
         IDiamondCut(d).diamondCut(new IDiamondCut.FacetCut[](0), address(new StopInit()),
             abi.encodeCall(StopInit.init, (address(zap), adps, routers, kinds)));
         assertEq(sf.stopConfig(), address(zap));
         assertEq(sf.zapRoute(address(posAdp)).router, ROUTER);
+        assertEq(sf.zapRoute(address(uniAdp)).kind, 2);
+    }
+
+    function _uniTick() internal view returns (int24 t) { (, t,,,,,) = IUniPoolLike(UNI_POOL).slot0(); }
+
+    /// WETH into the Uniswap pool until its tick is under `target`.
+    function _pushUniBelow(int24 target) internal {
+        vm.deal(bob, 400 ether);
+        vm.startPrank(bob);
+        IWETHLike(WETH).deposit{value: 399 ether}();
+        IERC20Like(WETH).approve(ROUTER02, type(uint256).max);
+        for (uint256 i; i < 80; ++i) {
+            if (_uniTick() < target - 5) break;
+            ISwapRouter02Like(ROUTER02).exactInputSingle(ISwapRouter02Like.ExactInputSingleParams(WETH, USDG, 100, bob, 4 ether, 0, 0));
+        }
+        vm.stopPrank();
+        require(_uniTick() < target, "uni push below failed");
+    }
+
+    /// The Uniswap venue end to end: kind 2, the fee tier as spacingOrFee, no gauge (fee lane).
+    function test_stop_uniswapVenue_kind2_sellsToUSDG() public {
+        IbexZap zap = _configureStop();
+        StrategyFacet.ShapeParams memory sell = _params(Strategy.Limit, 0.3 ether, 0, 5, 0, LibShapes.Side.Sell);
+        sell.poolId = UNI_POOL_ID;
+        int24 stopTick = _uniTick() - 30;
+        vm.prank(alice);
+        uint256 id = sf.depositShape(sell, true, stopTick, 300);
+        uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
+        _pushUniBelow(stopTick);
+        vm.warp(block.timestamp + 600);
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 5);
+        assertEq(pf.positionOwner(id), address(0), "closed");
+        assertEq(IERC20Like(WETH).balanceOf(alice), w0, "the WETH was sold on Uniswap");
+        assertTrue(IERC20Like(USDG).balanceOf(alice) > u0, "...for USDG");
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+        assertEq(IERC20Like(WETH).balanceOf(address(zap)), 0); assertEq(IERC20Like(USDG).balanceOf(address(zap)), 0);
     }
 
     function test_stop_set_rules() public {
@@ -869,11 +926,14 @@ contract GroupTest is Test {
         vm.expectRevert(StrategyFacet.StopSlippageOutOfRange.selector);
         sf.setStop(id, lower - 100, 9);
         vm.expectRevert(StrategyFacet.StopSlippageOutOfRange.selector);
-        sf.setStop(id, lower - 100, 3001);
+        sf.setStop(id, lower - 100, 1001);
         vm.expectRevert(StrategyFacet.StopInsideOrder.selector);
         sf.setStop(id, lower, 300);                 // at the order's edge
         vm.expectRevert(StrategyFacet.StopInsideOrder.selector);
         sf.setStop(id, p.ranges[0].upper + 50, 300); // on the fill side
+        // a stop the price is already past (one tick under the order, spot sits there): refused
+        vm.expectRevert(StrategyFacet.StopAlreadyPast.selector);
+        sf.setStop(id, lower - 1, 300);
         sf.setStop(id, lower - 100, 300);
         Stop memory st = sf.getStop(id);
         assertEq(st.tick, lower - 100); assertEq(st.slippageBps, 300);
@@ -929,6 +989,34 @@ contract GroupTest is Test {
         assertEq(IERC20Like(WETH).balanceOf(address(zap)), 0); assertEq(IERC20Like(USDG).balanceOf(address(zap)), 0);
     }
 
+    /// The realistic case: the order was touched (fees accrued, part of it filled) before the
+    /// price dumped through the stop. The fee pass pays the owner inside the earnings library;
+    /// the sale must only pull the principal (audit 2026-10-03).
+    function test_stop_sell_partiallyFilled_sellsTheRest() public {
+        _configureStop();
+        StrategyFacet.ShapeParams memory sell = _params(Strategy.Limit, 0.3 ether, 0, 5, 0, LibShapes.Side.Sell);
+        int24 stopTick = _tick() - 300;
+        vm.prank(alice);
+        uint256 id = sf.depositShape(sell, true, stopTick, 300);
+        Position memory p = pf.getPosition(id);
+        _nudgeAbove(p.ranges[0].lower + 20);     // into the order: part of the WETH becomes USDG, fees accrue
+        require(_tick() < p.ranges[0].upper, "fixture: overshot the order");
+        _pushBelow(stopTick);                    // then the dump
+        vm.warp(block.timestamp + 600);
+        vm.prank(alice);
+        uint256 curve = sf.depositShape(_params(Strategy.Curve, 0.1 ether, 300e6, 20, 1, LibShapes.Side.Buy));
+        vm.prank(keeper);
+        vm.expectRevert(ShapeKeeperFacet.NotALimit.selector);   // action 5 is for limits only
+        kf.executeKeeperAction(curve, 5);
+        uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 5);
+        assertEq(pf.positionOwner(id), address(0), "closed");
+        assertEq(IERC20Like(WETH).balanceOf(alice), w0, "the unfilled WETH was sold, none came back");
+        assertTrue(IERC20Like(USDG).balanceOf(alice) > u0, "the filled part, the fees and the sale all arrived as USDG");
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+    }
+
     function test_stop_buy_firesAbove_sellsToWETH() public {
         _configureStop();
         StrategyFacet.ShapeParams memory buy = _params(Strategy.Limit, 0, 500e6, 5, 0, LibShapes.Side.Buy);
@@ -961,7 +1049,11 @@ contract GroupTest is Test {
         kf.executeKeeperAction(id, 5);
         assertEq(pf.positionOwner(id), alice, "the order is untouched");
         assertEq(sf.getStop(id).slippageBps, 10);
-        // the owner widens the allowance; the next cycle sells
+        // the owner widens the allowance (same tick: allowed although the price is past it;
+        // moving the stop would not be); the next cycle sells
+        vm.prank(alice);
+        vm.expectRevert(StrategyFacet.StopAlreadyPast.selector);
+        sf.setStop(id, stopTick + 10, 300);
         vm.prank(alice);
         sf.setStop(id, stopTick, 300);
         vm.prank(keeper);
