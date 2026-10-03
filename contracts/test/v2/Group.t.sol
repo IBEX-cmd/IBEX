@@ -1181,4 +1181,59 @@ contract GroupTest is Test {
         assertEq(IERC20Like(WETH).balanceOf(alice), w0, "sold to USDG after the re-cut");
         assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
     }
+
+    /// Audit of cut #5: an allowance-only edit after the owner re-cut the band across the stop
+    /// keeps the stop's side (the band may sit below the stop by then, and the price past it).
+    function test_stop_spot_allowanceEditAfterRecut_keepsTheSide() public {
+        _configureStop();
+        uint256 id = _spot(0.1 ether, 300e6, 400);
+        Position memory p = pf.getPosition(id);
+        int24 stopTick = p.ranges[0].lower - 100;
+        vm.prank(alice);
+        sf.setStop(id, stopTick, 30);
+        _nudgeBelow(stopTick - 20);
+        vm.warp(block.timestamp + 300);
+        _nudgeBelow(stopTick - 60);
+        vm.warp(block.timestamp + 600);
+        // past the stop, the keeper has not sold yet (say the sale could not meet the bound);
+        // the owner re-cuts the band against the price: the new band now straddles the stop tick
+        vm.prank(alice);
+        kf.manualSnuggle(id);
+        Position memory q = pf.getPosition(id);
+        assertTrue(q.ranges[0].lower < stopTick && stopTick < q.ranges[0].upper, "fixture: the re-cut band straddles the stop");
+        // the remedy: widen the allowance on the same tick — allowed, side kept
+        vm.prank(alice);
+        sf.setStop(id, stopTick, 300);
+        assertTrue(sf.getStop(id).sellToken0, "still guards WETH");
+        // moving the stop is still refused (here: into the re-cut band)
+        vm.prank(alice);
+        vm.expectRevert(StrategyFacet.StopInsideOrder.selector);
+        sf.setStop(id, stopTick + 10, 300);
+        uint256 w0 = IERC20Like(WETH).balanceOf(alice); uint256 u0 = IERC20Like(USDG).balanceOf(alice);
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 5);
+        assertEq(IERC20Like(WETH).balanceOf(alice), w0, "sold the WETH, as instructed");
+        assertTrue(IERC20Like(USDG).balanceOf(alice) > u0);
+    }
+
+    /// Audit of cut #5: a stop entry written under cut #4's two-field layout reads the side
+    /// bit as false; a sell limit order's stop must still guard the WETH it holds.
+    function test_stop_limit_legacyEntry_readsTheOrdersSide() public {
+        _configureStop();
+        StrategyFacet.ShapeParams memory sell = _params(Strategy.Limit, 0.3 ether, 0, 5, 0, LibShapes.Side.Sell);
+        vm.prank(alice);
+        uint256 id = sf.depositShape(sell);
+        int24 stopTick = _tick() - 300;
+        // the entry as cut #4 wrote it: tick | slippage << 24, no side byte (slot 26 = s.stops)
+        bytes32 slot = keccak256(abi.encode(id, uint256(26)));
+        vm.store(d, slot, bytes32(uint256(uint24(stopTick)) | (uint256(300) << 24)));
+        assertTrue(sf.getStop(id).sellToken0, "a sell order's stop guards token0 whatever the stored bit");
+        _pushBelow(stopTick);
+        vm.warp(block.timestamp + 600);
+        uint256 w0 = IERC20Like(WETH).balanceOf(alice);
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 5);
+        assertEq(pf.positionOwner(id), address(0));
+        assertEq(IERC20Like(WETH).balanceOf(alice), w0, "the WETH was sold, not bought");
+    }
 }

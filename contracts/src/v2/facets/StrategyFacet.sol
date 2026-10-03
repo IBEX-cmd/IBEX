@@ -112,7 +112,12 @@ contract StrategyFacet is PositionBase {
     /// A withdrawn order's stop entry can outlive it on facets built before the stop
     /// existed (PositionFacet.withdraw): the view masks it, ids are never reused.
     function getStop(uint256 positionId) external view returns (Stop memory st) {
-        if (s.positions[positionId].owner != address(0)) st = s.stops[positionId];
+        Position storage pos = s.positions[positionId];
+        if (pos.owner == address(0)) return st;
+        st = s.stops[positionId];
+        // a limit order's stop guards the side the order holds, always (an entry written
+        // before the side was stored reads false): the order is the record, not the bit
+        if (st.slippageBps != 0 && pos.strategy == Strategy.Limit) st.sellToken0 = pos.sellSide;
     }
     function stopConfig() external view returns (address zap) { return s.zap; }
     function zapRoute(address positionAdapter) external view returns (ZapRoute memory) { return s.zapRoutes[positionAdapter]; }
@@ -122,25 +127,29 @@ contract StrategyFacet is PositionBase {
         if (pos.strategy != Strategy.Limit && pos.strategy != Strategy.Spot) revert StopShapeUnsupported();
         if (slippageBps < MIN_STOP_SLIPPAGE_BPS || slippageBps > MAX_STOP_SLIPPAGE_BPS) revert StopSlippageOutOfRange();
         RangeSlot storage rs = pos.ranges[0];
-        // strictly outside the band: below it the stop guards token0 (a sell order, or a spot
-        // band the price fell through — both hold token0 there), above it token1. A limit order
-        // only takes the side away from its fill, so the stop can never be reached by the fill
-        bool sellToken0;
-        if (pos.strategy == Strategy.Limit) {
-            if (pos.sellSide ? stopTick >= rs.lower : stopTick <= rs.upper) revert StopInsideOrder();
-            sellToken0 = pos.sellSide;
-        } else {
-            if (stopTick >= rs.lower && stopTick <= rs.upper) revert StopInsideOrder();
-            sellToken0 = stopTick < rs.lower;
+        // Changing only the allowance on the stop already set keeps everything else about it —
+        // its side above all (a band re-cut by the owner meanwhile may sit on the other side of
+        // the tick now, and the price is likely past it): that edit is the owner's remedy when a
+        // fired stop cannot meet its bound, and it must not be refused or flip the sale's direction
+        Stop memory was = s.stops[positionId];
+        bool sameTick = was.slippageBps != 0 && was.tick == stopTick;
+        // a limit order's stop guards the side the order holds, always; a band's guards the side
+        // the stop sits on: below the band token0 (the price of token0 fell through it), above it
+        // token1 — fixed when set, so a re-cut cannot move it
+        bool sellToken0 = pos.strategy == Strategy.Limit ? pos.sellSide : sameTick ? was.sellToken0 : stopTick < rs.lower;
+        if (!sameTick) {
+            // strictly outside the band, on the far side from a limit order's fill
+            bool inside = pos.strategy == Strategy.Limit
+                ? (pos.sellSide ? stopTick >= rs.lower : stopTick <= rs.upper)
+                : (stopTick >= rs.lower && stopTick <= rs.upper);
+            if (inside) revert StopInsideOrder();
         }
         // refuse a stop that could never fire: the keeper's stopPosition needs both
         PoolConfig memory pc = s.approvedPools[pos.poolId];
         if (s.zap == address(0) || s.zapRoutes[address(pc.positionAdapter)].router == address(0)) revert StopNotConfigured();
         // and a NEW or MOVED stop the price is already past on either tick: it would sell at
-        // market next cycle. Changing only the allowance on the stop already set stays allowed
-        // — that is the owner's remedy when a fired stop cannot meet its bound
-        Stop memory was = s.stops[positionId];
-        if (was.slippageBps == 0 || was.tick != stopTick) {
+        // market next cycle
+        if (!sameTick) {
             int24 twap = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
             int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
             if (sellToken0 ? (twap <= stopTick || spot <= stopTick) : (twap >= stopTick || spot >= stopTick)) revert StopAlreadyPast();

@@ -424,7 +424,9 @@ contract ShapeKeeperFacet is PositionBase {
         if (st.slippageBps == 0) revert NoStop();
         int24 twap = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
         int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
-        bool sell = st.sellToken0;
+        // a limit order's side is the order's own (an entry written before the side was stored
+        // reads false); a band's is the bit fixed when its stop was set
+        bool sell = pos.strategy == Strategy.Limit ? pos.sellSide : st.sellToken0;
         if (!(_pastStop(sell, twap, st.tick) && _pastStop(sell, spot, st.tick))) revert StopNotReached();
         ZapRoute memory zr = s.zapRoutes[address(pc.positionAdapter)];
         if (s.zap == address(0) || zr.router == address(0)) revert StopNotConfigured();
