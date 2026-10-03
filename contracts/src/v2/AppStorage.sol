@@ -52,14 +52,17 @@ struct Position {
                             // minted before the flag existed; appended, positions live in a mapping)
 }
 
-/// A stop on a limit order (2026-10-03): once BOTH the TWAP and spot are past `tick`
-/// (below it for a sell, above it for a buy — the price moving AWAY from the order),
-/// the keeper closes the order and sells what it holds to the pair's other token,
-/// accepting at most `slippageBps` under the TWAP price. Parallel mapping by position
-/// id: the Position struct is left as it is. `slippageBps` 0 = no stop.
+/// A stop on a limit order (2026-10-03) or a spot band (the "panic sell", cut #5): once
+/// BOTH the TWAP and spot are past `tick` — below it when the stop guards token0, above it
+/// when it guards token1, i.e. the price moving against what the position holds — the
+/// keeper closes the position and sells what it holds of that token to the pair's other
+/// token, accepting at most `slippageBps` under the fair price. Parallel mapping by
+/// position id: the Position struct is left as it is. `slippageBps` 0 = no stop.
+/// `sellToken0` is fixed when the stop is set, from which side of the band it sits on.
 struct Stop {
     int24 tick;
     uint16 slippageBps;
+    bool sellToken0;
 }
 
 /// How the stop's sale is routed for a venue, keyed by the pool's position adapter:

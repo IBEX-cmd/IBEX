@@ -14,7 +14,7 @@ import "../../StakingManager.sol";
 interface IShapeKeeper {
     function rebalanceGroup(uint256 positionId, bool isManual) external;
     function closeLimit(uint256 positionId) external;
-    function stopLimit(uint256 positionId) external;
+    function stopPosition(uint256 positionId) external;
     function groupUnchanged(uint256 positionId) external view returns (bool);
 }
 
@@ -50,8 +50,9 @@ contract ShapeKeeperFacet is PositionBase {
 
     error NotALimit();
     error NotFilled();          // action 4 on an order that is neither fully crossed (with closeOnFill) nor expired
-    error NoStop();             // action 5 on an order without a stop
+    error NoStop();             // action 5 on a position without a stop
     error StopNotReached();     // action 5 before both the TWAP and spot are past the stop
+    error StopShapeUnsupported();   // a curve or bid-ask carries no stop (setStop refuses one too)
     error StopNotConfigured();  // no zap or no route for this venue: the cut's init sets them
     error TWAPSpotDivergence();
     error PriceUnavailable();   // the pool's slot0 did not answer
@@ -59,10 +60,11 @@ contract ShapeKeeperFacet is PositionBase {
     event ShapeRebalanced(uint256 indexed positionId, address indexed owner, uint256[] oldTokenIds, uint256[] newTokenIds,
         bool wasManual, uint32 totalRebalances);
     event LimitClosed(uint256 indexed positionId, address indexed owner, uint256 amount0, uint256 amount1, bool expired);
-    /// The stop fired: `sold` of the token the order held went through the zap for `got` of the
-    /// other token; `kept` of the held token came back unsold (a fee-on-transfer shortfall only);
-    /// `other` is what the order already held of the other token (a partial fill). All to the owner.
-    event LimitStopped(uint256 indexed positionId, address indexed owner, address tokenSold, uint256 sold, uint256 got,
+    /// The stop fired: `sold` of the token the stop guarded went through the zap for `got` of the
+    /// other token; `kept` of it came back unsold (a fee-on-transfer shortfall only); `other` is
+    /// what the position already held of the other token (a partial fill, the far side of a
+    /// band). All to the owner. Limit orders and spot bands alike (cut #5; `LimitStopped` before).
+    event PositionStopped(uint256 indexed positionId, address indexed owner, address tokenSold, uint256 sold, uint256 got,
         uint256 kept, uint256 other);
 
     /// @dev KeeperFacet has already checked: position exists, pool active, the caller's
@@ -80,11 +82,12 @@ contract ShapeKeeperFacet is PositionBase {
         _closeLimit(positionId, pos, pc);
     }
 
-    /// @dev Same gates as closeLimit; the stop's own condition is checked inside.
-    function stopLimit(uint256 positionId) external onlySelf {
+    /// @dev Same gates as closeLimit; the stop's own condition is checked inside. A limit order
+    ///      or a spot band (the "panic sell"), both one range.
+    function stopPosition(uint256 positionId) external onlySelf {
         Position storage pos = s.positions[positionId];
         PoolConfig memory pc = s.approvedPools[pos.poolId];
-        _stopLimit(positionId, pos, pc);
+        _stopPosition(positionId, pos, pc);
     }
 
     /// @notice Would re-minting this group today reproduce the ranges it already holds?
@@ -407,19 +410,21 @@ contract ShapeKeeperFacet is PositionBase {
         emit PositionWithdrawn(positionId, owner, total0, total1, ids);
     }
 
-    // ---------- limit orders: the stop — close and sell what the order holds ----------
+    // ---------- the stop: close the position and sell what it holds of the guarded token ----------
 
     /// The one place the vault ever swaps, and only because the owner asked for it on this
-    /// order (docs: "IBEX does not swap" — this is the exception the owner sets). The whole
+    /// position (docs: "IBEX does not swap" — this is the exception the owner sets). The whole
     /// action is atomic: if the pool cannot absorb the sale within the owner's slippage
     /// bound the zap reverts Undersold, nothing changes, and the keeper tries again next cycle.
-    function _stopLimit(uint256 positionId, Position storage pos, PoolConfig memory pc) internal {
-        if (pos.strategy != Strategy.Limit) revert NotALimit();
+    /// A limit order or a spot band: one range either way; below the stop a band holds only
+    /// token0 (above it only token1), so "sell what it holds" is the whole position.
+    function _stopPosition(uint256 positionId, Position storage pos, PoolConfig memory pc) internal {
+        if (pos.strategy != Strategy.Limit && pos.strategy != Strategy.Spot) revert StopShapeUnsupported();
         Stop memory st = s.stops[positionId];
         if (st.slippageBps == 0) revert NoStop();
         int24 twap = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
         int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
-        bool sell = pos.sellSide;
+        bool sell = st.sellToken0;
         if (!(_pastStop(sell, twap, st.tick) && _pastStop(sell, spot, st.tick))) revert StopNotReached();
         ZapRoute memory zr = s.zapRoutes[address(pc.positionAdapter)];
         if (s.zap == address(0) || zr.router == address(0)) revert StopNotConfigured();
@@ -464,7 +469,7 @@ contract ShapeKeeperFacet is PositionBase {
         pc.positionAdapter.burn(tid);
         // `kept` is the zap's whole balance of the held token after the sale: a stray donation to
         // the zap would make it exceed amountIn, and the sold figure must not underflow on that
-        emit LimitStopped(positionId, owner, tokenIn, kept < amountIn ? amountIn - kept : 0, got, kept, other);
+        emit PositionStopped(positionId, owner, tokenIn, kept < amountIn ? amountIn - kept : 0, got, kept, other);
         emit PositionWithdrawn(positionId, owner, sell ? kept : other + got, sell ? other + got : kept, ids);
     }
 

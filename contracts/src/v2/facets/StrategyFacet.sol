@@ -34,7 +34,7 @@ contract StrategyFacet is PositionBase {
     error BadExpiry();
     error CloseOnFillOnlyForLimit();
     error ShapeTooWide();
-    error StopOnlyForLimit();
+    error StopShapeUnsupported();   // a stop goes on a limit order or a spot band, not a curve or bid-ask
     error StopInsideOrder();     // a sell's stop must sit below the order, a buy's above it
     error StopSlippageOutOfRange();
     error StopNotConfigured();   // no zap, or no route for this pool's venue: a stop here could never fire
@@ -91,11 +91,13 @@ contract StrategyFacet is PositionBase {
         if (stopSlippageBps != 0) _setStop(positionId, stopTick, stopSlippageBps);
     }
 
-    /// @notice Set, move or clear (slippageBps 0) the stop on your limit order. Past the stop
-    ///         tick — on both the TWAP and spot — the keeper closes the order and sells what it
-    ///         holds to the pair's other token, accepting at most `slippageBps` under the TWAP
-    ///         price; it keeps trying each cycle while the pool cannot absorb the sale within
-    ///         that bound. The order itself is untouched by this call.
+    /// @notice Set, move or clear (slippageBps 0) the stop on your limit order or spot band. Past
+    ///         the stop tick — on both the TWAP and spot — the keeper closes the position and
+    ///         sells what it holds of the token the stop guards to the pair's other token,
+    ///         accepting at most `slippageBps` under the fair price; it keeps trying each cycle
+    ///         while the pool cannot absorb the sale within that bound. The position itself is
+    ///         untouched by this call. Which token the stop guards follows from its side: below
+    ///         the band it guards token0 (the price of token0 falling), above it token1.
     function setStop(uint256 positionId, int24 stopTick, uint16 slippageBps) external nonReentrant {
         Position storage pos = s.positions[positionId];
         if (pos.owner != msg.sender) revert NotPositionOwner();
@@ -117,13 +119,21 @@ contract StrategyFacet is PositionBase {
 
     function _setStop(uint256 positionId, int24 stopTick, uint16 slippageBps) internal {
         Position storage pos = s.positions[positionId];
-        if (pos.strategy != Strategy.Limit) revert StopOnlyForLimit();
+        if (pos.strategy != Strategy.Limit && pos.strategy != Strategy.Spot) revert StopShapeUnsupported();
         if (slippageBps < MIN_STOP_SLIPPAGE_BPS || slippageBps > MAX_STOP_SLIPPAGE_BPS) revert StopSlippageOutOfRange();
         RangeSlot storage rs = pos.ranges[0];
-        // strictly beyond the order on the far side from the price, so the stop can never be
-        // "reached" by the fill itself, and never inside the band
-        if (pos.sellSide ? stopTick >= rs.lower : stopTick <= rs.upper) revert StopInsideOrder();
-        // refuse a stop that could never fire: the keeper's stopLimit needs both
+        // strictly outside the band: below it the stop guards token0 (a sell order, or a spot
+        // band the price fell through — both hold token0 there), above it token1. A limit order
+        // only takes the side away from its fill, so the stop can never be reached by the fill
+        bool sellToken0;
+        if (pos.strategy == Strategy.Limit) {
+            if (pos.sellSide ? stopTick >= rs.lower : stopTick <= rs.upper) revert StopInsideOrder();
+            sellToken0 = pos.sellSide;
+        } else {
+            if (stopTick >= rs.lower && stopTick <= rs.upper) revert StopInsideOrder();
+            sellToken0 = stopTick < rs.lower;
+        }
+        // refuse a stop that could never fire: the keeper's stopPosition needs both
         PoolConfig memory pc = s.approvedPools[pos.poolId];
         if (s.zap == address(0) || s.zapRoutes[address(pc.positionAdapter)].router == address(0)) revert StopNotConfigured();
         // and a NEW or MOVED stop the price is already past on either tick: it would sell at
@@ -133,9 +143,9 @@ contract StrategyFacet is PositionBase {
         if (was.slippageBps == 0 || was.tick != stopTick) {
             int24 twap = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
             int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
-            if (pos.sellSide ? (twap <= stopTick || spot <= stopTick) : (twap >= stopTick || spot >= stopTick)) revert StopAlreadyPast();
+            if (sellToken0 ? (twap <= stopTick || spot <= stopTick) : (twap >= stopTick || spot >= stopTick)) revert StopAlreadyPast();
         }
-        s.stops[positionId] = Stop(stopTick, slippageBps);
+        s.stops[positionId] = Stop(stopTick, slippageBps, sellToken0);
         emit StopSet(positionId, stopTick, slippageBps);
     }
 

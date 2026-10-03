@@ -110,7 +110,7 @@ library V2Deploy {
     function shapeKeeperSigs() internal pure returns (string[] memory a) {
         a = new string[](4);
         a[0] = "rebalanceGroup(uint256,bool)"; a[1] = "closeLimit(uint256)"; a[2] = "groupUnchanged(uint256)";
-        a[3] = "stopLimit(uint256)";   // the limit-order stop (2026-10-03)
+        a[3] = "stopPosition(uint256)";   // the stop: limit orders (cut #4, as stopLimit) and spot bands (cut #5)
     }
 
     /// Adds the strategy facet (shapes: curve, bid-ask, limit) and the shape keeper facet

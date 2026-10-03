@@ -920,7 +920,7 @@ contract GroupTest is Test {
         vm.prank(alice);
         uint256 curve = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
         vm.prank(alice);
-        vm.expectRevert(StrategyFacet.StopOnlyForLimit.selector);
+        vm.expectRevert(StrategyFacet.StopShapeUnsupported.selector);
         sf.setStop(curve, lower - 100, 300);
         vm.startPrank(alice);
         vm.expectRevert(StrategyFacet.StopSlippageOutOfRange.selector);
@@ -1006,7 +1006,7 @@ contract GroupTest is Test {
         vm.prank(alice);
         uint256 curve = sf.depositShape(_params(Strategy.Curve, 0.1 ether, 300e6, 20, 1, LibShapes.Side.Buy));
         vm.prank(keeper);
-        vm.expectRevert(ShapeKeeperFacet.NotALimit.selector);   // action 5 is for limits only
+        vm.expectRevert(ShapeKeeperFacet.StopShapeUnsupported.selector);   // action 5 is for limits and spot bands only
         kf.executeKeeperAction(curve, 5);
         uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
         vm.prank(keeper);
@@ -1075,5 +1075,110 @@ contract GroupTest is Test {
         assertEq(LibSqrtPrice.sqrtPriceAtTick(887272), 1461446703485210103287273052203988822378723970342);
         assertEq(LibSqrtPrice.sqrtPriceAtTick(1), 79232123823359799118286999568);
         assertEq(LibSqrtPrice.sqrtPriceAtTick(-1), 79224201403219477170569942574);
+    }
+
+    // ---------- the panic sell: the same stop on a spot band (cut #5) ----------
+
+    function _spot(uint256 w, uint256 u, uint24 widthBps) internal returns (uint256 id) {
+        vm.prank(alice);
+        id = pf.deposit(POOL_ID, w, u, widthBps, 0, true, true, block.timestamp + 600, address(0));
+    }
+
+    function test_stop_spot_rules_andDirection() public {
+        _configureStop();
+        uint256 id = _spot(0.1 ether, 300e6, 400);
+        Position memory p = pf.getPosition(id);
+        int24 lo = p.ranges[0].lower; int24 hi = p.ranges[0].upper;
+        vm.startPrank(alice);
+        vm.expectRevert(StrategyFacet.StopInsideOrder.selector);
+        sf.setStop(id, lo, 300);                       // on the band's edge: inside
+        vm.expectRevert(StrategyFacet.StopInsideOrder.selector);
+        sf.setStop(id, (lo + hi) / 2, 300);
+        sf.setStop(id, lo - 300, 300);                 // below the band: guards WETH (token0)
+        assertTrue(sf.getStop(id).sellToken0);
+        sf.setStop(id, hi + 300, 300);                 // above it: guards USDG (token1)
+        assertFalse(sf.getStop(id).sellToken0);
+        // a curve carries no stop
+        uint256 curve = sf.depositShape(_params(Strategy.Curve, 0.1 ether, 300e6, 20, 2, LibShapes.Side.Buy));
+        vm.expectRevert(StrategyFacet.StopShapeUnsupported.selector);
+        sf.setStop(curve, lo - 300, 300);
+        vm.stopPrank();
+        vm.prank(keeper);
+        vm.expectRevert(ShapeKeeperFacet.StopShapeUnsupported.selector);
+        kf.executeKeeperAction(curve, 5);
+    }
+
+    function test_stop_spot_panicSell_sellsEverythingToUSDG() public {
+        IbexZap zap = _configureStop();
+        uint256 id = _spot(0.1 ether, 300e6, 400);
+        Position memory p = pf.getPosition(id);
+        int24 stopTick = p.ranges[0].lower - 300;
+        vm.prank(alice);
+        sf.setStop(id, stopTick, 300);
+        uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
+        // in range: not reached
+        vm.prank(keeper);
+        vm.expectRevert(ShapeKeeperFacet.StopNotReached.selector);
+        kf.executeKeeperAction(id, 5);
+        _pushBelow(stopTick);                          // through the band and past the stop: the band is all WETH now
+        vm.warp(block.timestamp + 600);
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 5);
+        assertEq(pf.positionOwner(id), address(0), "closed");
+        assertEq(sf.getStop(id).slippageBps, 0);
+        assertEq(IERC20Like(WETH).balanceOf(alice), w0, "every WETH the band held was sold");
+        assertTrue(IERC20Like(USDG).balanceOf(alice) > u0, "...for USDG");
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+        assertEq(IERC20Like(WETH).balanceOf(address(zap)), 0); assertEq(IERC20Like(USDG).balanceOf(address(zap)), 0);
+    }
+
+    function test_stop_spot_aboveBand_sellsUSDGToWETH() public {
+        _configureStop();
+        uint256 id = _spot(0.1 ether, 300e6, 100);   // a 1 % band, so the fixture's pushes reach past it
+        Position memory p = pf.getPosition(id);
+        int24 stopTick = p.ranges[0].upper + 10;
+        vm.prank(alice);
+        sf.setStop(id, stopTick, 300);
+        uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
+        _pushAbove(stopTick);
+        vm.warp(block.timestamp + 600);
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 5);
+        assertEq(pf.positionOwner(id), address(0));
+        assertEq(IERC20Like(USDG).balanceOf(alice), u0, "every USDG the band held was sold");
+        assertTrue(IERC20Like(WETH).balanceOf(alice) > w0, "...for WETH");
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
+    }
+
+    /// The keeper re-cuts the band on the way down (snuggle); the stop stays where it was set
+    /// and fires on the re-cut band, which holds only WETH by then.
+    function test_stop_spot_survivesARebalance() public {
+        _configureStop();
+        uint256 id = _spot(0.1 ether, 300e6, 400);
+        Position memory p = pf.getPosition(id);
+        int24 stopTick = p.ranges[0].lower - 200;
+        vm.prank(alice);
+        sf.setStop(id, stopTick, 300);
+        _nudgeBelow(p.ranges[0].lower - 30);           // out of the band, not yet at the stop (the pool's USDG is finite at the pinned block)
+        vm.warp(block.timestamp + 600);
+        vm.startPrank(keeper);
+        kf.executeKeeperAction(id, 1);
+        kf.executeKeeperAction(id, 2);                 // the snuggle: a new NFT, same position id
+        vm.stopPrank();
+        Position memory q = pf.getPosition(id);
+        assertTrue(q.ranges[0].tokenId != p.ranges[0].tokenId, "re-cut");
+        assertEq(sf.getStop(id).tick, stopTick, "the stop rides along");
+        _nudgeBelow(stopTick - 5);
+        // the pool writes one observation per block, with the pre-swap tick: a second block of
+        // swaps past the stop gives the TWAP an observation on the far side of it
+        vm.warp(block.timestamp + 300);
+        _nudgeBelow(stopTick - 60);
+        vm.warp(block.timestamp + 600);
+        uint256 w0 = IERC20Like(WETH).balanceOf(alice);
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 5);
+        assertEq(pf.positionOwner(id), address(0));
+        assertEq(IERC20Like(WETH).balanceOf(alice), w0, "sold to USDG after the re-cut");
+        assertEq(IERC20Like(WETH).balanceOf(d), 0); assertEq(IERC20Like(USDG).balanceOf(d), 0);
     }
 }
