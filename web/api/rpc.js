@@ -6,26 +6,24 @@
 // token"), and the official RPC rate-limits eth_getLogs per IP so tightly that
 // a handful of sequential queries already draws 429s — whose responses carry a
 // duplicate CORS header the browser cannot read. So a page load's real-PnL
-// trace failed at random. Dwellir serves them all, but its key cannot ship in
-// a public bundle; this function holds it server-side.
+// trace failed at random. A paid provider served them all, but its key cannot
+// ship in a public bundle; this function holds it server-side.
 //
 // Scope, deliberately narrow: POST, one JSON-RPC request, eth_getLogs only,
-// one address, forwarded verbatim; Dwellir's JSON comes back as-is (errors
+// one address, forwarded verbatim; the upstream's JSON comes back as-is (errors
 // included) so viem treats the relay like any RPC. Per-instance throttle as a
 // speed bump; the global per-IP cap (120 per 60 s, 429) is a Vercel Firewall
 // rule on this path since 2026-09-11, enforced at the edge before the
 // function runs. Not configured (no key) -> 503, and the client's fallback
 // transport moves on to the public RPCs.
 //
-// Env (Vercel project settings): DWELLIR_API_KEY — a key of its own
-// ("vercel-proxy"), NOT the box's IP-whitelisted one: function egress IPs are
-// not stable. Revocable in the Dwellir dashboard on its own.
-// LOGS_RPC_URL (2026-09-11): a full JSON-RPC URL, key in its path (Alchemy
-// style), used INSTEAD of Dwellir when set. Dwellir capped eth_getLogs at 500
-// blocks on the Developer plan that afternoon, which refuses every dashboard
-// query that scans from the deploy block; Alchemy serves any range under 10k
-// logs. The URL is never logged or echoed. Either upstream missing -> 503.
-const DWELLIR = 'https://api-robinhood-mainnet-archive.n.dwellir.com/'
+// Env (Vercel project settings): LOGS_RPC_URL — a full JSON-RPC URL, key in its
+// path (Alchemy style). The URL is never logged or echoed. Unset -> 503 and the
+// client moves on. Dwellir (DWELLIR_API_KEY, header auth) was the upstream from
+// 2026-09-06 to 2026-10-03; since 2026-09-11 the vault events come from the box's
+// own index below and prices from its telemetry, so no upstream is configured:
+// the few queries that still reach here (price windows older than the index)
+// fall through to the public RPCs.
 const ADDR = /^0x[0-9a-fA-F]{40}$/
 const HEX = /^0x[0-9a-fA-F]{1,16}$/
 // The dashboard asks for exactly these events, and never before the vault's
@@ -129,10 +127,10 @@ export function validLogsRequest(body) {
 }
 
 /** The upstream request rebuilt from the validated fields only — nothing the
- *  client sent beyond them travels to Dwellir. */
+ *  client sent beyond them travels upstream. */
 // ── the box's own index of vault events (2026-09-11) ──────────────────────
 // Every provider we can reach caps eth_getLogs far below the dashboard's
-// from-deploy-block scans (Dwellir 500 blocks on our plan, permanent). So the
+// from-deploy-block scans (Dwellir capped at 500 blocks; Alchemy 10, QuickNode 5). So the
 // box keeps the vault-event logs itself (scripts/log_index.py) and publishes
 // them to Vercel Blob; vault-event queries are answered from that file here,
 // and only the price-window events still travel upstream. The file is public
@@ -231,8 +229,8 @@ export function upstreamBody(body) {
   return { jsonrpc: '2.0', id: body.id ?? 1, method: 'eth_getLogs', params: [filter] }
 }
 
-/** Where the validated query goes: LOGS_RPC_URL when set (must be https),
- *  else Dwellir with its key header; null when neither is configured. */
+/** Where the validated query goes: LOGS_RPC_URL when set (must be https);
+ *  null when it is not configured. */
 /** The request path without query, for the alias guard. */
 export function pathOf(url) {
   try { return new URL(String(url || ''), 'http://x').pathname } catch { return '' }
@@ -240,9 +238,7 @@ export function pathOf(url) {
 
 export function upstream(env) {
   const u = String(env.LOGS_RPC_URL || '').trim()
-  if (u) return u.startsWith('https://') ? { url: u, headers: {} } : null
-  const key = env.DWELLIR_API_KEY
-  return key ? { url: DWELLIR, headers: { 'x-api-key': key } } : null
+  return u && u.startsWith('https://') ? { url: u, headers: {} } : null
 }
 
 export default async function handler(req, res) {

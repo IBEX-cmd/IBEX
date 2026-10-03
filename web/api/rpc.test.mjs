@@ -53,9 +53,9 @@ assert.deepEqual(Object.keys(up).sort(), ['id', 'jsonrpc', 'method', 'params'])
 // upstream choice (2026-09-11): LOGS_RPC_URL wins when set and is https; Dwellir with
 // its key header otherwise; nothing configured -> null (the handler answers 503)
 assert.equal(upstream({}), null)
-assert.deepEqual(upstream({ DWELLIR_API_KEY: 'k' }), { url: 'https://api-robinhood-mainnet-archive.n.dwellir.com/', headers: { 'x-api-key': 'k' } })
-assert.deepEqual(upstream({ DWELLIR_API_KEY: 'k', LOGS_RPC_URL: ' https://x.example/v2/abc ' }), { url: 'https://x.example/v2/abc', headers: {} })
-assert.equal(upstream({ DWELLIR_API_KEY: 'k', LOGS_RPC_URL: 'http://x.example/v2/abc' }), null)   // never plain http
+assert.equal(upstream({ DWELLIR_API_KEY: 'k' }), null)   // the Dwellir key is no longer an upstream (2026-10-03)
+assert.deepEqual(upstream({ LOGS_RPC_URL: ' https://x.example/v2/abc ' }), { url: 'https://x.example/v2/abc', headers: {} })
+assert.equal(upstream({ LOGS_RPC_URL: 'http://x.example/v2/abc' }), null)   // never plain http
 // the index filter (2026-09-11): address, positional topics with null / any-of, block range
 const L = (address, topics, bn) => ({ address, topics, blockNumber: '0x' + bn.toString(16), data: '0x' })
 const T1 = '0x' + 'aa'.repeat(32), T2 = '0x' + 'bb'.repeat(32), A = '0x' + '11'.repeat(32), B = '0x' + '22'.repeat(32)
