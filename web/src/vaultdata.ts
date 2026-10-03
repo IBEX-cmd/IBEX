@@ -96,6 +96,10 @@ export const VAULT2_ABI = [
   // failure read as "staking", so a fees-mode position showed "not staked" with a repair
   // button that would have re-staked it. fetchV2Positions checks the name against this abi.
   { name: 'stakingEnabled', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'bool' }] },
+  // the limit-order stop (cut 2026-10-03): slippageBps 0 = no stop. Absent on the diamond
+  // until that cut executes: the loader reads it with allowFailure and shows no stop.
+  { name: 'getStop', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }],
+    outputs: [{ type: 'tuple', components: [{ name: 'tick', type: 'int24' }, { name: 'slippageBps', type: 'uint16' }] }] },
 ] as const
 /** V2 strategies (AppStorage.Strategy). Spot is what simple mode mints; the
  *  three shapes live under expert mode (leg D). */
@@ -748,6 +752,9 @@ export interface VaultPosition {
   closeOnFill?: boolean
   expiry?: number
   sellSide?: boolean
+  /** limit orders: the stop (cut 2026-10-03) — past this tick on TWAP and spot the keeper
+   *  closes the order and sells what it held to the pair's other token within slippageBps */
+  stop?: { tick: number; slippageBps: number }
 }
 
 export interface PositionRange {
@@ -936,6 +943,18 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
     allowFailure: true,
   })
   const enabled = choice.map((c) => c.status === 'success' ? (c.result as boolean) : undefined)
+  // the limit orders' stops: one view each; a failed read (the cut not executed yet) is "no stop"
+  const limits = kept.filter(({ p }) => p.strategy === STRATEGY_LIMIT)
+  const stopRows = limits.length ? await client.multicall({
+    contracts: limits.map(({ id }) => ({ address: vault, abi: VAULT2_ABI, functionName: 'getStop' satisfies (typeof VAULT2_ABI)[number]['name'], args: [id] } as const)),
+    allowFailure: true,
+  }) : []
+  const stops = new Map<bigint, { tick: number; slippageBps: number }>()
+  stopRows.forEach((c, i) => {
+    if (c.status !== 'success') return
+    const r = c.result as { tick: number; slippageBps: number }
+    if (r.slippageBps) stops.set(limits[i].id, { tick: Number(r.tick), slippageBps: Number(r.slippageBps) })
+  })
   // fees accruing inside an unstaked range: a static collect as the diamond (the NFT owner)
   const accrued = await Promise.all(kept.map(async ({ p }, i) => {
     if (enabled[i] !== false) return null
@@ -977,6 +996,7 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
       // shape carries its ranges and every holdings figure sums over them
       ranges: spot ? undefined : ranges,
       closeOnFill: p.closeOnFill, expiry: Number(p.expiry), sellSide: p.sellSide,
+      stop: stops.get(id),
     }
   }).reverse()
   await attachPendingUp(positions)
@@ -1020,6 +1040,16 @@ export function positionAmounts(liquidity: bigint, tick: number, lower: number, 
 
 export const tickToPrice = (tick: number, dec0: number, dec1: number) =>
   Math.pow(1.0001, tick) * Math.pow(10, dec0 - dec1)
+/** The inverse, for a price typed in the SHOWN orientation: the tick (floored) whose
+ *  price is at most it. Null when the price is not a positive number. */
+export const shownPriceToTick = (vp: VaultPool, shown: number): number | null => {
+  if (!(shown > 0) || !Number.isFinite(shown)) return null
+  const price10 = quoteInToken0(vp) ? 1 / shown : shown
+  return Math.floor(Math.log(price10 / Math.pow(10, vp.token0.decimals - vp.token1.decimals)) / Math.log(1.0001))
+}
+/** The stop's slippage bounds, as the diamond enforces them (StrategyFacet MIN/MAX_STOP_SLIPPAGE_BPS). */
+export const STOP_SLIPPAGE_MIN_BPS = 10
+export const STOP_SLIPPAGE_MAX_BPS = 1000
 
 /** Which way round a pool's price reads naturally (2026-09-07): quote in the
  *  more money-like token — USDG over WETH over anything else. A pool whose
@@ -1123,6 +1153,19 @@ export const VAULT2_WRITE_ABI = [
       { name: 'rebalanceDelay', type: 'uint256' }, { name: 'autoSnuggle', type: 'bool' }, { name: 'autoCompound', type: 'bool' },
       { name: 'closeOnFill', type: 'bool' }, { name: 'expiry', type: 'uint64' }, { name: 'deadline', type: 'uint256' },
       { name: 'ref', type: 'address' }] }, { name: 'stake', type: 'bool' }] },
+  // the same with a stop (cut 2026-10-03): past stopTick on TWAP and spot the keeper closes the
+  // order and sells what it held to the pair's other token, within stopSlippageBps of the TWAP price
+  { name: 'depositShape', type: 'function', stateMutability: 'nonpayable', outputs: [{ type: 'uint256' }],
+    inputs: [{ name: 'p', type: 'tuple', components: [
+      { name: 'poolId', type: 'bytes32' }, { name: 'strategy', type: 'uint8' },
+      { name: 'amount0Desired', type: 'uint256' }, { name: 'amount1Desired', type: 'uint256' },
+      { name: 'widthSpacings', type: 'int24' }, { name: 'shells', type: 'uint8' }, { name: 'side', type: 'uint8' },
+      { name: 'rebalanceDelay', type: 'uint256' }, { name: 'autoSnuggle', type: 'bool' }, { name: 'autoCompound', type: 'bool' },
+      { name: 'closeOnFill', type: 'bool' }, { name: 'expiry', type: 'uint64' }, { name: 'deadline', type: 'uint256' },
+      { name: 'ref', type: 'address' }] }, { name: 'stake', type: 'bool' }, { name: 'stopTick', type: 'int24' }, { name: 'stopSlippageBps', type: 'uint16' }] },
+  // set, move or clear (slippageBps 0) the stop on a resting limit order
+  { name: 'setStop', type: 'function', stateMutability: 'nonpayable', outputs: [],
+    inputs: [{ name: 'positionId', type: 'uint256' }, { name: 'stopTick', type: 'int24' }, { name: 'slippageBps', type: 'uint16' }] },
   ...(['NotSpot', 'PositionDoesNotExist', 'NotAuthorized', 'NotPositionOwner', 'Paused', 'Reentrancy',
        'ManagerMismatch', 'TokenIdCollision', 'PoolAlreadyAdded', 'InvalidActionType', 'InvalidAddress',
        'MaxTotalPositionsReached', 'MaxPositionsPerUserReached', 'StakingManagerNotSet', 'ZeroDeposit',
@@ -1130,7 +1173,9 @@ export const VAULT2_WRITE_ABI = [
        'StillOutOfRange', 'TooSoonToResetTracking', 'PriceUnavailable', 'NotFilled', 'NotALimit',
        // the shape facets' own refusals (leg D)
        'NotAShape', 'WrongSideAmounts', 'CloseOnFillOnlyForLimit', 'BadExpiry', 'ShapeTooWide', 'BadRangeCount',
-       'BadWidth', 'RangeAtBoundary', 'NotRebalanceable', 'RangeUnchanged', 'InvalidShapeWidth'] as const)
+       'BadWidth', 'RangeAtBoundary', 'NotRebalanceable', 'RangeUnchanged', 'InvalidShapeWidth',
+       // the limit-order stop (cut 2026-10-03)
+       'StopOnlyForLimit', 'StopInsideOrder', 'StopSlippageOutOfRange', 'StopNotConfigured', 'StopAlreadyPast'] as const)
     .map((name) => ({ name, type: 'error', inputs: [] } as const)),
   // the emissions-or-fees choice (2026-09-16): the deposit with a trailing `stake`, and the switch on a live position
   { name: 'deposit', type: 'function', stateMutability: 'nonpayable',

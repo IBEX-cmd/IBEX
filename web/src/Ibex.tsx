@@ -5,7 +5,8 @@ import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK, GAS_BANK_WRITE_ABI, incomeApr,
   DEPOSIT_KIND, DEPOSIT_VAULT, GAS_BANK2, V2_ON, VAULT2, VAULT2_ABI, VAULT2_WRITE_ABI, vaultFor,
-  netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, tickToPrice, VAULT, VAULT_ABI, VAULT_POOLS, VAULT_WRITE_ABI,
+  netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT, VAULT_ABI, VAULT_POOLS, VAULT_WRITE_ABI,
+  STOP_SLIPPAGE_MAX_BPS, STOP_SLIPPAGE_MIN_BPS,
   STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
   ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
@@ -209,6 +210,8 @@ function Range({ tick, p, vp, now, paused = false }: { tick: number; p: VaultPos
           {p.strategy === STRATEGY_CURVE && shape && <> · {shape.length} shell{shape.length === 1 ? '' : 's'}</>}
           {p.strategy !== STRATEGY_LIMIT && <>{' · '}delay {p.delaySec ? `${p.delaySec / 60}m` : 'none'}</>}
           {expiresIn && <>{' · '}{expiresIn}</>}
+          {p.stop && <span title={`If both the live price and its 5-minute average pass this, the keeper closes the order and sells what it holds to ${p.sellSide ? vp.token1.symbol : vp.token0.symbol}, never for more than ${p.stop.slippageBps / 100}% under the fair price`}>
+            {' · '}stop at {priceAt(p.stop.tick)} → {p.sellSide ? vp.token1.symbol : vp.token0.symbol} (within {p.stop.slippageBps / 100}%)</span>}
         </span>
       </div>
     </div>
@@ -469,6 +472,24 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const base = inv ? vp.token1 : vp.token0, quote = inv ? vp.token0 : vp.token1
   const [closeOnFill, setCloseOnFill] = useState(true)
   const [expiryH, setExpiryH] = useState('')      // limit: hours from now, blank = none
+  // limit, sell side: the stop (cut 2026-10-03) — a price, in the shown orientation, below
+  // which the keeper closes the order and sells what it holds back to the quote token,
+  // allowing up to `stopSlip` % under the fair (TWAP) price. Blank = no stop.
+  const [stopPrice, setStopPrice] = useState('')
+  const [stopSlip, setStopSlip] = useState('3')
+  const stopTick = stopPrice !== '' ? shownPriceToTick(vp, Number(stopPrice)) : null
+  const stopSlipBps = Math.round(Number(stopSlip || '0') * 100)
+  // the diamond's own rules, mirrored so the form can say so before a signature: the stop
+  // sits on the far side of the order from the fill (below the price for a sell) and the
+  // allowance is 0.1-10 %
+  const stopWrong = stopPrice === '' ? null
+    : stopTick === null ? 'enter the stop as a price'
+    : !pool ? null
+    : (contractSell ? stopTick >= pool.tick - vp.tickSpacing : stopTick <= pool.tick + vp.tickSpacing)
+      ? 'the stop must sit below the current price, not at or above it'
+    : stopSlipBps < STOP_SLIPPAGE_MIN_BPS || stopSlipBps > STOP_SLIPPAGE_MAX_BPS ? 'the allowance is 0.1% to 10%'
+    : null
+  const stopOn = shape === STRATEGY_LIMIT && sell && stopPrice !== '' && !stopWrong && stopTick !== null
   useEffect(() => { if (!expert) setShape(STRATEGY_SPOT) }, [expert])
 
   // a move from V1 pre-fills the form with what the withdraw returned and the
@@ -847,10 +868,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     }
     await sendTx({
       address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'depositShape',
-      // choosing fees on a gauged pool takes the overload with the trailing flag
-      args: (vp.gauged && !stake ? [params, false] : [params]) as never,
+      // choosing fees on a gauged pool takes the overload with the trailing flag; a stop
+      // takes the overload that carries it (with the flag, whichever way it is set)
+      args: (stopOn ? [params, !(vp.gauged && !stake), stopTick, stopSlipBps]
+        : vp.gauged && !stake ? [params, false] : [params]) as never,
     }, { onSent: () => step('deposit sent · waiting for it to confirm') }).catch((e) => { const said = shapeRefusal(e) ?? depositRefusal(e, 'Try again in a moment.'); throw said ? new Error(said) : e })
-    setV0(''); setV1(''); onDone()
+    setV0(''); setV1(''); setStopPrice(''); onDone()
   }) }
 
   const balRow = (tok: { symbol: string; decimals: number }, bal: bigint | undefined, set: (s: string) => void, off = false, side: 0 | 1 = 0) => {
@@ -1101,9 +1124,21 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 <label><span>expires in (hours)</span>
                   <input value={expiryH} placeholder="never" onChange={(e) => setExpiryH(num(e.target.value))} inputMode="decimal" /></label>
                 <label className="check"><input type="checkbox" checked={closeOnFill} onChange={(e) => setCloseOnFill(e.target.checked)} /> settle to my wallet when filled</label>
+                {sell && (
+                  <>
+                    <label title={`If the price falls to this instead of rising into the order, the keeper closes the order and sells your ${base.symbol} back to ${quote.symbol} (paid from your V2 gas tank). It waits for both the live price and its 5-minute average to be below the stop, and never sells for less than the allowance under the fair price — if the pool cannot absorb the sale within it, the order stays and the keeper tries again each cycle.`}>
+                      <span>stop: sell back to {quote.symbol} if the price falls to</span>
+                      <input value={stopPrice} placeholder="no stop" onChange={(e) => setStopPrice(num(e.target.value))} inputMode="decimal" /></label>
+                    {stopPrice !== '' && (
+                      <label><span>allowing up to (% under the fair price)</span>
+                        <input value={stopSlip} onChange={(e) => setStopSlip(num(e.target.value))} inputMode="decimal" /></label>
+                    )}
+                  </>
+                )}
               </>
             )}
           </div>
+          {stopWrong && <div className="wrapnote">{stopWrong}</div>}
           {curveTooWide && (
             <div className="wrapnote">
               the outermost shell ({(effWidth * 2 ** (shells - 1) / 100).toFixed(0)}%) is wider than the vault allows —
@@ -1610,6 +1645,12 @@ function shapeRefusal(e: unknown): string | null {
   if (name === 'RangeAtBoundary') return 'This shape would reach past the pool\'s price limits — narrow it.'
   if (name === 'TWAPSpotDivergence') return 'The live price sits too far from its 5-minute average for this shape to be placed safely right now (a curve\'s core must hold both). Try again in a few minutes; nothing was deposited.'
   if (name === 'NotAShape') return 'Pick a curve, a bid-ask or a limit order — a plain band goes through the normal deposit.'
+  // the limit-order stop (cut 2026-10-03)
+  if (name === 'StopOnlyForLimit') return 'A stop goes on a limit order only.'
+  if (name === 'StopInsideOrder') return 'The stop must sit on the far side of the order from the fill — below a sell order, above a buy.'
+  if (name === 'StopSlippageOutOfRange') return 'The stop\'s allowance is 0.1% to 10% under the fair price.'
+  if (name === 'StopNotConfigured') return 'Stops are not available on this pool\'s venue yet.'
+  if (name === 'StopAlreadyPast') return 'The price is already past that stop — it would sell at once. Set it further away, or sell now from your wallet.'
   return null
 }
 
@@ -1844,6 +1885,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [editing, setEditing] = useState<string | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
   const [confirmW, setConfirmW] = useState<string | null>(null)
+  // a limit order's stop, edited on its card (cut 2026-10-03): price in the shown orientation, allowance in %
+  const [stopEdit, setStopEdit] = useState<{ key: string; price: string; slip: string } | null>(null)
   const [pnlOpen, setPnlOpen] = useState<string | null>(null)
   const [tank2, setTank2] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
   const [moveSeed, setMoveSeedState] = useState<MoveSeed | null>(storedSeed)
@@ -2468,6 +2511,36 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               location.hash = `#/app/${vp.poolId}`
                             })}>Move to V2</button>
                         )}
+                        {isLimit && p.kind === 'v2' && (() => {
+                          const out = p.sellSide ? vp.token1.symbol : vp.token0.symbol
+                          const shownAt = (t: number) => { const v = shownPrice(vp, tickToPrice(t, vp.token0.decimals, vp.token1.decimals)); return v.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(v) }) }
+                          if (stopEdit?.key !== pk(p)) return (
+                            <>
+                              <button className="act ghosted" disabled={!!busy}
+                                title={`${p.stop ? 'Change' : 'Set'} the price below which the keeper closes this order and sells what it holds to ${out}`}
+                                onClick={() => setStopEdit({ key: pk(p), price: p.stop ? shownAt(p.stop.tick) : '', slip: p.stop ? String(p.stop.slippageBps / 100) : '3' })}>{p.stop ? 'Edit stop' : 'Set stop'}</button>
+                              {p.stop && <button className="act ghosted" disabled={!!busy}
+                                onClick={() => run(`removing the stop on #${p.id}`, () => sendTx({ ...vaultFor(p), functionName: 'setStop', args: [p.id, 0, 0] }))}>Remove stop</button>}
+                            </>
+                          )
+                          const t = shownPriceToTick(vp, Number(stopEdit.price.replace(/,/g, '')))
+                          const bps = Math.round(Number(stopEdit.slip || '0') * 100)
+                          const beyond = t !== null && (p.sellSide ? t < p.tickLower : t > p.tickUpper)
+                          const ok = beyond && bps >= STOP_SLIPPAGE_MIN_BPS && bps <= STOP_SLIPPAGE_MAX_BPS
+                          return (
+                            <span className="stopedit">
+                              <span className="dim">sell to {out} if the price falls to</span>
+                              <input value={stopEdit.price} placeholder="price" inputMode="decimal" onChange={(e) => setStopEdit({ ...stopEdit, price: e.target.value })} />
+                              <span className="dim">allowing</span>
+                              <input value={stopEdit.slip} inputMode="decimal" onChange={(e) => setStopEdit({ ...stopEdit, slip: e.target.value })} />
+                              <span className="dim">% under the fair price</span>
+                              <button className="act" disabled={!!busy || !ok} title={ok ? '' : t === null ? 'enter a price' : !beyond ? 'the stop sits on the far side of the order from the fill' : 'the allowance is 0.1% to 10%'}
+                                onClick={() => run(`setting the stop on #${p.id}`, () => sendTx({ ...vaultFor(p), functionName: 'setStop', args: [p.id, t!, bps] })
+                                  .catch((e) => { const said = shapeRefusal(e); throw said ? new Error(said) : e })).then(() => setStopEdit(null))}>Save stop</button>
+                              <button className="act ghosted" disabled={!!busy} onClick={() => setStopEdit(null)}>back</button>
+                            </span>
+                          )
+                        })()}
                         {confirmW === pk(p)
                           ? <button className="act danger" disabled={!!busy}
                               onClick={() => run(`withdrawing #${p.id}`, () => sendTx({

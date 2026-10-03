@@ -232,6 +232,8 @@ button.act.newpos { margin-left: 12px; }
 .zapnote .dim { font-size: 13px; }
 .editor { border-top: 1px dashed var(--ib-line, #1e2b25); padding-top: 12px; margin-top: 10px; }
 .posact { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 11px; }
+.stopedit { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+.stopedit input { width: 7.5em; }
 .readonlynote { margin-top: 11px; font-size: 13px; }
 
 /* ── recommendations / modes / PnL / ratio ──────────────────────────────── */

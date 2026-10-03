@@ -616,7 +616,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           often.
         </p>
         <p>
-          <strong>IBEX does not swap. Ever.</strong> When price leaves the band,
+          <strong>IBEX does not swap on its own.</strong> When price leaves the band,
           the vault withdraws what the position holds and re-mints all of it as
           a single-sided band sitting right against the current price, on the
           side where that token is useful: below the price if it holds the
@@ -639,6 +639,15 @@ export default function Docs({ onHome, scrollTo = null }: {
           <strong>A move costs gas, and only gas.</strong> Withdraw, mint,
           stake: a few contract calls, charged to your tank at a capped price.
           No fee to the pool, no slippage, nothing for a bot to front-run.
+        </p>
+        <p>
+          <strong>The one exception is a stop you set yourself.</strong> A sell
+          limit order can carry a stop price. If the price falls to it instead of
+          rising into the order, the keeper closes the order and sells what it
+          holds back to the quote token, at market, within an allowance you
+          chose. That is a swap, with the pool fee and the slippage a swap
+          costs, and it is the only one the vault ever makes: on that order,
+          because you asked for it in advance. See <em>Limit order</em> below.
         </p>
         <p>
           <strong>The trade-off is honest.</strong> A snuggled band earns
@@ -1152,6 +1161,20 @@ export default function Docs({ onHome, scrollTo = null }: {
           best effort. With an empty tank, a paused vault or a delisted pool you settle
           it yourself with <strong>Cancel</strong>, which works at any time after the
           first minute and returns whatever the order holds at that moment, filled or not.
+        </p>
+        <p>
+          <strong>The stop.</strong> A sell order can carry a stop: a price below the
+          current one. If the price falls to it, both live and on the five-minute
+          average, the keeper closes the order and sells what it holds back to the
+          quote token through the same swap the zap uses, in one transaction, paid
+          from your V2 gas tank. You set the stop with the order or later from the
+          card, with an allowance of 0.1% to 10% under the fair price (the five-minute
+          average, or the live price when that pays more): the sale never goes
+          through for less. If the pool cannot absorb the sale within your allowance,
+          nothing happens and the keeper tries again every cycle; the card keeps
+          showing the stop, and you can widen the allowance or cancel. A stop cannot
+          be set where the price already is. It is the one case in which IBEX swaps,
+          and it does so only because you asked for it on that order.
         </p>
 
         <h3>Choosing</h3>
