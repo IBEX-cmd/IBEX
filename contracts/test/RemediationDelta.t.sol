@@ -73,7 +73,7 @@ contract RemediationDeltaTest is DeployGraphTest {
         vm.prank(owner);
         vault.removePool(POOL_ID);
 
-        vm.warp(block.timestamp + 120); // clear MIN_POSITION_HOLD_TIME
+        skip(120); // clear MIN_POSITION_HOLD_TIME
         uint256 w0 = IERC20R(WETH).balanceOf(alice);
         uint256 u0 = IERC20R(USDG).balanceOf(alice);
         vm.prank(alice);
@@ -148,7 +148,7 @@ contract RemediationDeltaTest is DeployGraphTest {
         assertTrue(rewAdapter.isStaked(tokenId), "admin repair did not stake");
 
         // alice is untouched as owner and can exit in full afterwards
-        vm.warp(block.timestamp + 120);
+        skip(120);
         uint256 w0 = IERC20R(WETH).balanceOf(alice);
         vm.prank(alice);
         vault.withdraw(tokenId, false);
@@ -193,7 +193,7 @@ contract RemediationDeltaTest is DeployGraphTest {
         vm.expectRevert("Pausable: paused");
         vault.stakePosition(tokenId);
 
-        vm.warp(block.timestamp + 120);
+        skip(120);
         uint256 w0 = IERC20R(WETH).balanceOf(alice);
         vm.prank(alice);
         vault.withdraw(tokenId, false);

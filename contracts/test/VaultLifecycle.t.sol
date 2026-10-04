@@ -81,13 +81,13 @@ contract VaultLifecycleTest is DeployGraphTest {
         assertEq(staked.length, 1);
         assertEq(staked[0], tokenId);
         // emissions accrue with time
-        vm.warp(block.timestamp + 3600);
+        skip(3600);
         assertGt(ICLGaugeLike(GAUGE).earned(address(rewAdapter), tokenId), 0, "no emissions accrued");
     }
 
     function test_claim_pays_user_minus_4pct_fee() public {
         uint256 tokenId = _deposit(alice);
-        vm.warp(block.timestamp + 3600);
+        skip(3600);
         uint256 pending = ICLGaugeLike(GAUGE).earned(address(rewAdapter), tokenId);
         assertGt(pending, 0);
         uint256 t0 = IERC20Like(UP_TOKEN).balanceOf(treasury);
@@ -108,13 +108,13 @@ contract VaultLifecycleTest is DeployGraphTest {
 
     function test_keeper_rebalances_after_push() public {
         uint256 tokenId = _deposit(alice);
-        (, int24 lower, int24 upper) = _positionTicks(tokenId);
+        (int24 lower, int24 upper) = _positionTicks(tokenId);
 
         // bob pushes price out of range with bounded swaps
         _pushPriceBelow(lower);
 
         // TWAP catches up on the fork via warp
-        vm.warp(block.timestamp + 600);
+        skip(600);
 
         vm.startPrank(keeper);
         vault.executeKeeperAction(tokenId, 1);   // start out-of-range tracking
@@ -133,7 +133,7 @@ contract VaultLifecycleTest is DeployGraphTest {
 
     function test_withdraw_returns_funds_even_if_keeper_dead() public {
         uint256 tokenId = _deposit(alice);
-        vm.warp(block.timestamp + 1 days);   // past MIN_POSITION_HOLD_TIME
+        skip(1 days);   // past MIN_POSITION_HOLD_TIME
         uint256 w0 = IERC20Like(WETH).balanceOf(alice);
         uint256 u0 = IERC20Like(USDG).balanceOf(alice);
         vm.prank(alice);
@@ -149,7 +149,7 @@ contract VaultLifecycleTest is DeployGraphTest {
 
     function test_stranger_cannot_withdraw() public {
         uint256 tokenId = _deposit(alice);
-        vm.warp(block.timestamp + 1 days);
+        skip(1 days);
         vm.prank(bob);
         vm.expectRevert();
         vault.withdraw(tokenId, false);
@@ -158,9 +158,9 @@ contract VaultLifecycleTest is DeployGraphTest {
     function test_manual_snuggle_by_user() public {
         // the product's headline feature: user-initiated rebalance
         uint256 tokenId = _deposit(alice);
-        (, int24 lower,) = _positionTicks(tokenId);
+        (int24 lower,) = _positionTicks(tokenId);
         _pushPriceBelow(lower);
-        vm.warp(block.timestamp + 600);      // let TWAP catch up
+        skip(600);      // let TWAP catch up
         vm.prank(alice);
         vault.manualSnuggle(tokenId);
         uint256[] memory staked = ICLGaugeLike(GAUGE).stakedValues(address(rewAdapter));
@@ -179,7 +179,7 @@ contract VaultLifecycleTest is DeployGraphTest {
 
     function test_withdraw_returning_nft_to_user() public {
         uint256 tokenId = _deposit(alice);
-        vm.warp(block.timestamp + 1 days);
+        skip(1 days);
         vm.prank(alice);
         vault.withdraw(tokenId, true);       // unstake + hand the NFT back
         assertEq(_nfpmOwnerOf(tokenId), alice, "user holds the NFT");
@@ -188,7 +188,7 @@ contract VaultLifecycleTest is DeployGraphTest {
     function test_withdraw_works_while_paused() public {
         // exit must never be blocked by an emergency pause
         uint256 tokenId = _deposit(alice);
-        vm.warp(block.timestamp + 1 days);
+        skip(1 days);
         vm.prank(owner);
         vault.pause();
         uint256 u0 = IERC20Like(USDG).balanceOf(alice);
@@ -210,7 +210,7 @@ contract VaultLifecycleTest is DeployGraphTest {
         vm.prank(alice);
         vm.expectRevert();                   // MinimumHoldTimeNotMet (1 min)
         vault.withdraw(tokenId, false);
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         vault.withdraw(tokenId, false);      // now clears
     }
@@ -231,7 +231,7 @@ contract VaultLifecycleTest is DeployGraphTest {
 
     function test_referred_claim_pays_referrer() public {
         uint256 tokenId = _depositOpts(alice, true, bob);
-        vm.warp(block.timestamp + 3600);
+        skip(3600);
         vm.prank(alice);
         vault.claimStakingRewards(tokenId);
         assertGt(IERC20Like(UP_TOKEN).balanceOf(bob), 0, "referrer paid");
@@ -275,27 +275,11 @@ contract VaultLifecycleTest is DeployGraphTest {
         return abi.decode(data, (address));
     }
 
-    function _positionTicks(uint256 tokenId) internal view
-        returns (address posOwner, int24 lower, int24 upper)
-    {
-        (posOwner, lower, upper) = _readPosition(tokenId);
-    }
-
-    function _readPosition(uint256 tokenId) internal view
-        returns (address posOwner, int24 lower, int24 upper)
-    {
-        // UserPosition layout: owner first; ticks via public getter
-        (bytes32 pid, address o,,,) = _positionsHead(tokenId);
-        pid; // silence
-        posOwner = o;
+    // the ticks only: an earlier owner leg here was a stub that always answered alice,
+    // and no caller read it (ultrareview 2026-10-04)
+    function _positionTicks(uint256 tokenId) internal view returns (int24 lower, int24 upper) {
         (lower, upper) = _positionRange(tokenId);
     }
-
-    // These two helpers adapt to the public `positions` getter's tuple; filled
-    // in from the actual struct layout during test bring-up.
-    function _positionsHead(uint256) internal view virtual
-        returns (bytes32, address, uint256, uint256, uint256)
-    { return (bytes32(0), alice, 0, 0, 0); }
 
     function _positionRange(uint256 tokenId) internal view returns (int24, int24) {
         // read ticks straight from the NFPM: source of truth

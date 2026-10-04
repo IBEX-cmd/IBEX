@@ -230,7 +230,7 @@ contract DeployV2Test is Test {
         sat.queue(w.diamond, data);
         vm.expectRevert(IbexAdminSatellite.TooEarly.selector);
         sat.execute(w.diamond, data);
-        vm.warp(block.timestamp + 1 hours + 1);
+        skip(1 hours + 1);
         sat.execute(w.diamond, data);
         assertEq(IPing(w.diamond).ping(), 42, "the queued facet is live");
     }

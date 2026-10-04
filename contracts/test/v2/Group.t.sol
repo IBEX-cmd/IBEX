@@ -230,7 +230,7 @@ contract GroupTest is Test {
         // of the group), so the group is re-centred; the WETH the centred shells cannot
         // take (the price fell, WETH accumulated) rides in a tail above the price
         _nudgeBelow(p0.ranges[0].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
         kf.executeKeeperAction(id, 2);
@@ -421,7 +421,7 @@ contract GroupTest is Test {
         Position memory p0 = pf.getPosition(id);
         _nudgeBelow(p0.ranges[0].lower + 12);     // low inside the core: the shells hold mostly WETH
         require(_tick() >= p0.ranges[0].lower, "fixture: left the core");
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         kf.remint(id);
         Position memory p1 = pf.getPosition(id);
@@ -460,7 +460,7 @@ contract GroupTest is Test {
         uint256 cU = IERC20Like(USDG).balanceOf(carol); uint256 cW = IERC20Like(WETH).balanceOf(carol);
         // bob trades through the shells (fees accrue to them), then the price leaves the outer shell
         _pushBelow(p0.ranges[2].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
         kf.executeKeeperAction(id, 2);
@@ -486,7 +486,7 @@ contract GroupTest is Test {
         uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
         Position memory p0 = pf.getPosition(id);
         _pushBelow(p0.ranges[1].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         admin.removePool(POOL_ID);
         vm.prank(keeper);
         vm.expectRevert(KeeperFacet.PoolInactive.selector);
@@ -509,7 +509,7 @@ contract GroupTest is Test {
         vm.prank(alice);
         uint256 id = sf.depositShape(sell);
         _pushAbove(pf.getPosition(id).ranges[0].upper);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         admin.pause();
         vm.prank(keeper);
         vm.expectRevert(Base.Paused.selector);
@@ -536,7 +536,7 @@ contract GroupTest is Test {
         uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 4, LibShapes.Side.Buy));
         Position memory p0 = pf.getPosition(id);
         _nudgeBelow(p0.ranges[0].lower - 30);     // out of the core, inside the shells: centred re-cut with a tail
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(keeper);
         kf.executeKeeperAction(id, 1);
         uint256 g = gasleft();
@@ -609,7 +609,7 @@ contract GroupTest is Test {
         uint256 id = sf.depositShape(_params(Strategy.BidAsk, 0.3 ether, 900e6, 30, 0, LibShapes.Side.Buy));
         Position memory p0 = pf.getPosition(id);
         _pushBelow(p0.ranges[0].lower);          // through the whole bid
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
         kf.executeKeeperAction(id, 2);
@@ -636,7 +636,7 @@ contract GroupTest is Test {
         vm.expectRevert(ShapeKeeperFacet.NotFilled.selector);
         kf.executeKeeperAction(id, 4);
         _pushAbove(p.ranges[0].upper);            // the price rises through the whole order
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(bob);
         vm.expectRevert(Base.NotAuthorized.selector);   // keeper only
         kf.executeKeeperAction(id, 4);
@@ -658,7 +658,7 @@ contract GroupTest is Test {
         vm.prank(keeper);
         vm.expectRevert(ShapeKeeperFacet.NotFilled.selector);   // unfilled and not yet expired
         kf.executeKeeperAction(id, 4);
-        vm.warp(block.timestamp + 200);
+        skip(200);
         vm.prank(keeper);
         kf.executeKeeperAction(id, 4);
         assertEq(pf.userPositionCount(alice), 0);
@@ -675,7 +675,7 @@ contract GroupTest is Test {
         uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
         _nudgeAbove(p.ranges[0].lower + 20);     // into the order, not through it
         require(_tick() < p.ranges[0].upper, "fixture: overshot the order");
-        vm.warp(block.timestamp + 1200);
+        skip(1200);
         vm.prank(keeper);
         kf.executeKeeperAction(id, 4);
         assertEq(pf.userPositionCount(alice), 0);
@@ -694,7 +694,7 @@ contract GroupTest is Test {
         vm.prank(alice);
         vm.expectRevert(PositionBase.MinimumHoldTimeNotMet.selector);
         kf.remint(id);
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         kf.remint(id);
         Position memory p1 = pf.getPosition(id);
@@ -713,7 +713,7 @@ contract GroupTest is Test {
         vm.prank(alice);
         uint256 id = sf.depositShape(_params(Strategy.BidAsk, 0.3 ether, 900e6, 30, 0, LibShapes.Side.Buy));
         Position memory p0 = pf.getPosition(id);
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         kf.remint(id);
         Position memory p1 = pf.getPosition(id);
@@ -732,7 +732,7 @@ contract GroupTest is Test {
         uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
         Position memory p0 = pf.getPosition(id);
         _pushBelow(p0.ranges[1].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(alice);
         kf.manualSnuggle(id);
         Position memory p1 = pf.getPosition(id);
@@ -759,11 +759,11 @@ contract GroupTest is Test {
         vm.prank(alice);
         uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
         Position memory p0 = pf.getPosition(id);
-        vm.warp(block.timestamp + 6 hours);
+        skip(6 hours);
         admin.updatePoolRewardAdapter(POOL_ID, address(0));
         uint256 a0 = IERC20Like(UP_TOKEN).balanceOf(alice);
         _pushBelow(p0.ranges[1].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
         kf.executeKeeperAction(id, 2);
@@ -805,7 +805,7 @@ contract GroupTest is Test {
         uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy), false);
         Position memory p0 = pf.getPosition(id);
         _pushBelow(p0.ranges[1].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
         kf.executeKeeperAction(id, 2);
@@ -828,7 +828,7 @@ contract GroupTest is Test {
         assertFalse(rewAdp.isStaked(lp.ranges[0].tokenId));
         uint256 u0 = IERC20Like(USDG).balanceOf(alice);
         _pushAbove(lp.ranges[0].upper);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(keeper);
         kf.executeKeeperAction(lid, 4);
         assertEq(pf.positionOwner(lid), address(0), "closed");
@@ -892,7 +892,7 @@ contract GroupTest is Test {
         uint256 id = sf.depositShape(sell, true, stopTick, 300);
         uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
         _pushUniBelow(stopTick);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(keeper);
         kf.executeKeeperAction(id, 5);
         assertEq(pf.positionOwner(id), address(0), "closed");
@@ -949,7 +949,7 @@ contract GroupTest is Test {
         uint256 bid = sf.depositShape(buy, true, t + 300, 300);
         assertEq(sf.getStop(bid).tick, t + 300);
         // the stop dies with the position
-        vm.warp(block.timestamp + 61);
+        skip(61);
         pf.withdraw(bid, false);
         assertEq(sf.getStop(bid).slippageBps, 0);
         vm.stopPrank();
@@ -967,7 +967,7 @@ contract GroupTest is Test {
         vm.expectRevert(ShapeKeeperFacet.StopNotReached.selector);
         kf.executeKeeperAction(id, 5);
         _pushBelow(stopTick);
-        vm.warp(block.timestamp + 600);   // the TWAP catches up
+        skip(600);   // the TWAP catches up
         vm.prank(bob);
         vm.expectRevert(Base.NotAuthorized.selector);
         kf.executeKeeperAction(id, 5);
@@ -1002,7 +1002,7 @@ contract GroupTest is Test {
         _nudgeAbove(p.ranges[0].lower + 20);     // into the order: part of the WETH becomes USDG, fees accrue
         require(_tick() < p.ranges[0].upper, "fixture: overshot the order");
         _pushBelow(stopTick);                    // then the dump
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(alice);
         uint256 curve = sf.depositShape(_params(Strategy.Curve, 0.1 ether, 300e6, 20, 1, LibShapes.Side.Buy));
         vm.prank(keeper);
@@ -1025,7 +1025,7 @@ contract GroupTest is Test {
         uint256 id = sf.depositShape(buy, true, stopTick, 300);
         uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
         _pushAbove(stopTick);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(keeper);
         kf.executeKeeperAction(id, 5);
         assertEq(pf.positionOwner(id), address(0));
@@ -1041,7 +1041,7 @@ contract GroupTest is Test {
         vm.prank(alice);
         uint256 id = sf.depositShape(sell, true, stopTick, 10);   // 0.1 %: under the pool's own fee once impact is added
         _pushBelow(stopTick);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         // the sale cannot meet the bound: the router's own "Too little received" bubbles up
         // through the zap and the diamond, and nothing changed
         vm.prank(keeper);
@@ -1121,7 +1121,7 @@ contract GroupTest is Test {
         vm.expectRevert(ShapeKeeperFacet.StopNotReached.selector);
         kf.executeKeeperAction(id, 5);
         _pushBelow(stopTick);                          // through the band and past the stop: the band is all WETH now
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(keeper);
         kf.executeKeeperAction(id, 5);
         assertEq(pf.positionOwner(id), address(0), "closed");
@@ -1141,7 +1141,7 @@ contract GroupTest is Test {
         sf.setStop(id, stopTick, 300);
         uint256 u0 = IERC20Like(USDG).balanceOf(alice); uint256 w0 = IERC20Like(WETH).balanceOf(alice);
         _pushAbove(stopTick);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(keeper);
         kf.executeKeeperAction(id, 5);
         assertEq(pf.positionOwner(id), address(0));
@@ -1160,7 +1160,7 @@ contract GroupTest is Test {
         vm.prank(alice);
         sf.setStop(id, stopTick, 300);
         _nudgeBelow(p.ranges[0].lower - 30);           // out of the band, not yet at the stop (the pool's USDG is finite at the pinned block)
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
         kf.executeKeeperAction(id, 2);                 // the snuggle: a new NFT, same position id
@@ -1171,9 +1171,9 @@ contract GroupTest is Test {
         _nudgeBelow(stopTick - 5);
         // the pool writes one observation per block, with the pre-swap tick: a second block of
         // swaps past the stop gives the TWAP an observation on the far side of it
-        vm.warp(block.timestamp + 300);
+        skip(300);
         _nudgeBelow(stopTick - 60);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         uint256 w0 = IERC20Like(WETH).balanceOf(alice);
         vm.prank(keeper);
         kf.executeKeeperAction(id, 5);
@@ -1192,9 +1192,9 @@ contract GroupTest is Test {
         vm.prank(alice);
         sf.setStop(id, stopTick, 30);
         _nudgeBelow(stopTick - 20);
-        vm.warp(block.timestamp + 300);
+        skip(300);
         _nudgeBelow(stopTick - 60);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         // past the stop, the keeper has not sold yet (say the sale could not meet the bound);
         // the owner re-cuts the band against the price: the new band now straddles the stop tick
         vm.prank(alice);
@@ -1229,7 +1229,7 @@ contract GroupTest is Test {
         vm.store(d, slot, bytes32(uint256(uint24(stopTick)) | (uint256(300) << 24)));
         assertTrue(sf.getStop(id).sellToken0, "a sell order's stop guards token0 whatever the stored bit");
         _pushBelow(stopTick);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         uint256 w0 = IERC20Like(WETH).balanceOf(alice);
         vm.prank(keeper);
         kf.executeKeeperAction(id, 5);

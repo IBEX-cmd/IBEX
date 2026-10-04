@@ -123,7 +123,7 @@ contract StrategyTest is Test {
         (,,,, int24 lo, int24 hi,,,,,,,,,,,) = pf.positions(p.ranges[2].tokenId);
         assertEq(lo, p.ranges[2].lower); assertEq(hi, p.ranges[2].upper);
         // the one withdraw walks every shell
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         pf.withdraw(id, false);
         assertEq(pf.userPositionCount(alice), 0);
@@ -190,7 +190,7 @@ contract StrategyTest is Test {
             assertFalse(rewAdp.isStaked(p.ranges[i].tokenId), "not staked");
             assertEq(pf.positionOfNft(UP_NFPM, p.ranges[i].tokenId), id, "still registered");
         }
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         pf.withdraw(id, false);
         assertEq(pf.userPositionCount(alice), 0);
@@ -238,7 +238,7 @@ contract StrategyTest is Test {
         // to within the mint's liquidity-floor rounding (a few wei on either side)
         assertApproxEqAbs(IERC20Like(USDG).balanceOf(alice), 3000e6 - 900e6, 10, "bid took the USDG");
         assertApproxEqAbs(IERC20Like(WETH).balanceOf(alice), 1 ether - 0.3 ether, 1e12, "ask took the WETH");
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         pf.withdraw(id, false);
         assertEq(pf.userPositionCount(alice), 0);

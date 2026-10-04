@@ -114,7 +114,7 @@ contract V2KeepingTest is Test {
         kf.executeKeeperAction(id, 9);
         // out of range: 1 then 2 (delay 0)
         _pushPriceBelow(p0.ranges[0].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
         vm.expectRevert(KeeperFacet.AlreadyTracking.selector);
@@ -134,7 +134,7 @@ contract V2KeepingTest is Test {
         assertEq(staked.length, 1); assertEq(staked[0], p1.ranges[0].tokenId, "new NFT not staked");
         assertEq(pf.userPositionCount(alice), 1);
         // withdraw still works on the new NFT
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         pf.withdraw(id, false);
         assertEq(pf.userPositionCount(alice), 0);
@@ -144,7 +144,7 @@ contract V2KeepingTest is Test {
         uint256 id = _deposit(alice, 900, true, address(0));
         Position memory p = pf.getPosition(id);
         _pushPriceBelow(p.ranges[0].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(keeper);
         kf.executeKeeperAction(id, 1);
         vm.prank(keeper);
@@ -191,7 +191,7 @@ contract V2KeepingTest is Test {
         vm.stopPrank();
         (, int24 tick,,,,) = ICLPoolLike(POOL).slot0();
         require(tick >= p.ranges[0].lower && tick < p.ranges[0].upper, "fixture: price left the band");
-        vm.warp(block.timestamp + 3600);
+        skip(3600);
         // a staked Slipstream position earns emissions, not swap fees: the fee legs at withdraw come from the
         // unstake collect (0 on this exchange) — so the split we can prove here is on the REWARD leg
         uint256 t0 = IERC20Like(UP_TOKEN).balanceOf(treasury); uint256 b0 = IERC20Like(UP_TOKEN).balanceOf(bob);
@@ -213,7 +213,7 @@ contract V2KeepingTest is Test {
         uint256 id = _deposit(alice, 0, true, address(0));
         Position memory p = pf.getPosition(id);
         _pushPriceBelow(p.ranges[0].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.recordLogs();
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
@@ -229,7 +229,7 @@ contract V2KeepingTest is Test {
         Hostile h = new Hostile(pf, kf);
         _fund(address(h), 0.05 ether, 150e6);
         uint256 id = h.enter(POOL_ID, WETH, USDG, d);
-        vm.warp(block.timestamp + 61);
+        skip(61);
         h.leave(id);                                            // withdraw(id, true): the hook fires on the NFT return
         assertTrue(h.withdrawRefused(), "re-entered withdraw did not hit the reentrancy guard");
         assertTrue(h.snuggleRefused(), "re-entered manualSnuggle did not hit the reentrancy guard");
@@ -268,7 +268,7 @@ contract V2KeepingTest is Test {
         _tradeThrough();                                   // fees accrue to the unstaked, in-range position
         Position memory p = pf.getPosition(id);
         _pushPriceBelow(p.ranges[0].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         uint256 w0 = IERC20Like(WETH).balanceOf(alice); uint256 u0 = IERC20Like(USDG).balanceOf(alice);
         uint256 tw0 = IERC20Like(WETH).balanceOf(treasury); uint256 tu0 = IERC20Like(USDG).balanceOf(treasury);
         vm.startPrank(keeper);
@@ -288,7 +288,7 @@ contract V2KeepingTest is Test {
         _tradeThrough();
         Position memory p = pf.getPosition(id);
         _pushPriceBelow(p.ranges[0].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         uint256 tw0 = IERC20Like(WETH).balanceOf(treasury); uint256 tu0 = IERC20Like(USDG).balanceOf(treasury);
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
@@ -306,7 +306,7 @@ contract V2KeepingTest is Test {
         Position memory p = pf.getPosition(id);
         uint256 tid = p.ranges[0].tokenId;
         _pushPriceBelow(p.ranges[0].lower);
-        vm.warp(block.timestamp + 600);                    // TWAP now out of range
+        skip(600);                    // TWAP now out of range
         vm.prank(keeper);
         kf.executeKeeperAction(id, 1);
         // bob buys back into the band in the same block: spot in range, TWAP still out -> the library skips
@@ -371,7 +371,7 @@ contract V2KeepingTest is Test {
         // StakingManager and back into positions(tidB), resolves bob's position by context
         Position memory p0 = pf.getPosition(idB);
         _pushPriceBelow(p0.ranges[0].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.startPrank(keeper);
         kf.executeKeeperAction(idB, 1);
         kf.executeKeeperAction(idB, 2);
@@ -424,7 +424,7 @@ contract V2KeepingTest is Test {
     function _repointedToNone(address who) internal returns (uint256 id, uint256 pending) {
         id = _deposit(who, 0, true, address(0));
         uint256 tid = pf.getPosition(id).ranges[0].tokenId;
-        vm.warp(block.timestamp + 6 hours);
+        skip(6 hours);
         pending = ICLGaugeLike(GAUGE).earned(address(rewAdp), tid);
         assertGt(pending, 0, "fixture: no emissions accrued");
         admin.updatePoolRewardAdapter(POOL_ID, address(0));   // the dead-gauge runbook step
@@ -459,7 +459,7 @@ contract V2KeepingTest is Test {
         Position memory p = pf.getPosition(id);
         uint256 a0 = IERC20Like(UP_TOKEN).balanceOf(alice);
         _pushPriceBelow(p.ranges[0].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
         kf.executeKeeperAction(id, 2);
@@ -485,7 +485,7 @@ contract V2KeepingTest is Test {
         cut[0] = IDiamondCut.FacetCut(address(new PositionFacet()), IDiamondCut.FacetCutAction.Replace, sels);
         IDiamondCut(d).diamondCut(cut, address(0), "");
         assertEq(pf.getPosition(id).owner, alice);
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         pf.withdraw(id, false);
         assertEq(pf.userPositionCount(alice), 0);
@@ -521,7 +521,7 @@ contract V2KeepingTest is Test {
         vm.prank(alice);
         vm.expectRevert(PositionBase.MinimumHoldTimeNotMet.selector);   // the deposit's one-minute hold
         kf.remint(id);
-        vm.warp(block.timestamp + 61);
+        skip(61);
         admin.pause();
         vm.prank(alice);
         vm.expectRevert();
@@ -549,7 +549,7 @@ contract V2KeepingTest is Test {
         (,,,,, uint128 liq) = posAdp.getPosition(p2.ranges[0].tokenId);
         assertTrue(liq > 0, "liquidity minted");
         // withdraw still works afterwards
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         pf.withdraw(id, false);
         assertEq(pf.userPositionCount(alice), 0);
@@ -559,7 +559,7 @@ contract V2KeepingTest is Test {
         uint256 id = _deposit(alice, 0, true, address(0));
         Position memory p0 = pf.getPosition(id);
         _pushPriceBelow(p0.ranges[0].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(alice);
         kf.remint(id);
         Position memory p1 = pf.getPosition(id);
@@ -572,7 +572,7 @@ contract V2KeepingTest is Test {
 
     function test_remint_refusesSpotOutsideTheNewBand() public {
         uint256 id = _deposit(alice, 0, true, address(0));
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         ff.updateParameters(id, 0, 100, true, true);        // ±50 ticks around the TWAP
         (, int24 spot,,,,) = ICLPoolLike(POOL).slot0();
@@ -590,7 +590,7 @@ contract V2KeepingTest is Test {
     function test_remint_unstakedPosition_restakes() public {
         uint256 id = _depositUnstaked(alice, true);
         vm.clearMockedCalls();
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         kf.remint(id);
         uint256 tid = pf.getPosition(id).ranges[0].tokenId;
@@ -608,7 +608,7 @@ contract V2KeepingTest is Test {
     function test_claim_pays_user_minus_4pct_andReferrer() public {
         uint256 id = _deposit(alice, 0, true, bob);
         uint256 tid = pf.getPosition(id).ranges[0].tokenId;
-        vm.warp(block.timestamp + 3600);
+        skip(3600);
         uint256 pending = ICLGaugeLike(GAUGE).earned(address(rewAdp), tid);
         assertGt(pending, 0);
         uint256 t0 = IERC20Like(UP_TOKEN).balanceOf(treasury); uint256 b0 = IERC20Like(UP_TOKEN).balanceOf(bob);
@@ -688,7 +688,7 @@ contract V2KeepingTest is Test {
         // a keeper re-cut keeps the choice
         Position memory p = pf.getPosition(id);
         _pushPriceBelow(p.ranges[0].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
         kf.executeKeeperAction(id, 2);
@@ -703,7 +703,7 @@ contract V2KeepingTest is Test {
         ff.increaseLiquidity(id, 0.02 ether, 60e6, block.timestamp + 600);
         assertFalse(rewAdp.isStaked(tid2), "add funds must not stake an opted-out position");
         // and withdraw still works
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         pf.withdraw(id, false);
         assertEq(pf.userPositionCount(alice), 0);
@@ -731,7 +731,7 @@ contract V2KeepingTest is Test {
         uint256 tid = pf.getPosition(id).ranges[0].tokenId;
         assertTrue(rewAdp.isStaked(tid), "default deposit stakes");
         assertTrue(rf.stakingEnabled(id));
-        vm.warp(block.timestamp + 3600);                   // emissions accrue in the gauge
+        skip(3600);                   // emissions accrue in the gauge
         vm.prank(bob);
         vm.expectRevert(Base.NotPositionOwner.selector);
         rf.setStaking(id, false);
@@ -743,7 +743,7 @@ contract V2KeepingTest is Test {
         // a re-cut after the switch stays out
         Position memory p = pf.getPosition(id);
         _pushPriceBelow(p.ranges[0].lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.startPrank(keeper);
         kf.executeKeeperAction(id, 1);
         kf.executeKeeperAction(id, 2);
@@ -774,7 +774,7 @@ contract V2KeepingTest is Test {
         Position memory p = pf.getPosition(id);
         uint256 tid = p.ranges[0].tokenId;
         _pushPriceBelow(p.ranges[0].lower);
-        vm.warp(block.timestamp + 600);                    // TWAP out of range
+        skip(600);                    // TWAP out of range
         vm.prank(keeper);
         kf.executeKeeperAction(id, 1);
         // bob buys back into the band: spot in range, TWAP still out -> the library skips the re-cut
@@ -800,7 +800,7 @@ contract V2KeepingTest is Test {
 
     function test_choice_setStakingFalse_paysAccruedUp_thenHarvests_andClaimReverts() public {
         uint256 id = _deposit(alice, 0, true, address(0));
-        vm.warp(block.timestamp + 6 hours);                // UP accrues in the gauge
+        skip(6 hours);                // UP accrues in the gauge
         uint256 up0 = IERC20Like(UP_TOKEN).balanceOf(alice);
         vm.prank(alice);
         rf.setStaking(id, false);

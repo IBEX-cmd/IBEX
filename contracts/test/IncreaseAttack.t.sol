@@ -102,7 +102,7 @@ contract IncreaseAttackTest is DeployGraphTest {
     // ─────────────────────────────────────────────────────────────────────────
     function test_increase_charges_perf_fee_on_rewards() public {
         uint256 tokenId = _deposit(alice);
-        vm.warp(block.timestamp + 3600);
+        skip(3600);
         uint256 pending = IGauge2(GAUGE).earned(address(rewAdapter), tokenId);
         assertGt(pending, 0, "no emissions accrued");
 
@@ -131,7 +131,7 @@ contract IncreaseAttackTest is DeployGraphTest {
     // ─────────────────────────────────────────────────────────────────────────
     function test_zero_amount_increase_reverts() public {
         uint256 tokenId = _deposit(alice);
-        vm.warp(block.timestamp + 3600);
+        skip(3600);
         vm.prank(alice);
         vm.expectRevert();
         vinc.increaseLiquidity(tokenId, 0, 0, 0, 0, block.timestamp + 600);
@@ -146,7 +146,7 @@ contract IncreaseAttackTest is DeployGraphTest {
     // ─────────────────────────────────────────────────────────────────────────
     function test_restake_failure_reverts_instead_of_silently_unstaking() public {
         uint256 tokenId = _deposit(alice);
-        vm.warp(block.timestamp + 3600);
+        skip(3600);
         assertTrue(rewAdapter.isStaked(tokenId), "precondition: staked");
 
         // Make the re-stake fail (as a flaky gauge would). The FIRST stake call in this
@@ -178,7 +178,7 @@ contract IncreaseAttackTest is DeployGraphTest {
     // ─────────────────────────────────────────────────────────────────────────
     function test_third_party_cannot_fund_and_take_owner_rewards() public {
         uint256 tokenId = _deposit(alice);       // alice owns it
-        vm.warp(block.timestamp + 3600);
+        skip(3600);
         uint256 pending = IGauge2(GAUGE).earned(address(rewAdapter), tokenId);
         assertGt(pending, 0);
 

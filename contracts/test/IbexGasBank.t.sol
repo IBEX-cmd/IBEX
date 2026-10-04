@@ -83,8 +83,13 @@ contract IbexGasBankTest is Test {
         uint256 charged = 0.01 ether - bank.tank(alice);
         assertGt(charged, 0);
         assertEq(bank.keeperCredit(), charged);
+        // the model is the action's burn plus the bank's fixed overhead; the real charge
+        // sits ~40 % above it (the metering's own gas). Bound it both ways: never under the
+        // model (an undercharge is the operator paying) and never half again over it
+        // (ultrareview 2026-10-04: a 60 % tolerance either side passed a badly wrong charge)
         uint256 approx = (vault.burn() + bank.overheadGas()) * 1 gwei;
-        assertApproxEqRel(charged, approx, 0.6e18);
+        assertGe(charged, approx, "charge under the burn + overhead model");
+        assertLe(charged, approx * 3 / 2, "charge more than half again over the model");
         invariant_ok();
     }
 
@@ -150,7 +155,7 @@ contract IbexGasBankTest is Test {
         vm.expectRevert(IbexGasBank.DailyChargeCapReached.selector);
         bank.executeAndCharge(8, 3);                        // other id: same cap
         vm.stopPrank();
-        vm.warp(block.timestamp + 1 days);
+        skip(1 days);
         vm.prank(bot);
         bank.executeAndCharge(7, 3);                        // next day resets
     }

@@ -104,7 +104,7 @@ contract V2LifecycleTest is Test {
     function test_withdraw_returnsFunds_evenPaused_andCleansRegistry() public {
         uint256 id = _deposit(alice, true, address(0));
         uint256 tid = pf.getPosition(id).ranges[0].tokenId;
-        vm.warp(block.timestamp + 3600);
+        skip(3600);
         admin.pause();                                   // exits never depend on the operator
         uint256 w0 = IERC20Like(WETH).balanceOf(alice); uint256 u0 = IERC20Like(USDG).balanceOf(alice);
         vm.prank(alice);
@@ -122,7 +122,7 @@ contract V2LifecycleTest is Test {
     function test_withdraw_returningNft() public {
         uint256 id = _deposit(alice, true, address(0));
         uint256 tid = pf.getPosition(id).ranges[0].tokenId;
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         pf.withdraw(id, true);
         assertEq(IERC721Like(UP_NFPM).ownerOf(tid), alice);
@@ -179,7 +179,7 @@ contract V2LifecycleTest is Test {
         uint256 a2 = _deposit(alice, false, address(0));
         uint256 b1 = _deposit(bob, true, address(0));
         assertEq(pf.userPositionCount(alice), 2);
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         pf.withdraw(a1, false);                          // removes the FIRST of two: swap-and-pop path
         uint256[] memory rest = pf.userPositions(alice);
@@ -199,7 +199,7 @@ contract V2LifecycleTest is Test {
         vm.expectRevert(Base.NotAuthorized.selector);
         admin.rescueERC721(UP_NFPM, tid, address(this));
         // an NFT handed to the diamond outside a deposit is an orphan: receiver accepts a listed manager, rescue returns it
-        vm.warp(block.timestamp + 61);
+        skip(61);
         vm.prank(alice);
         pf.withdraw(id, true);
         vm.prank(alice);

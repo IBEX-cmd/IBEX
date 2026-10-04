@@ -142,10 +142,9 @@ contract IncreaseStakeAuditTest is DeployGraphTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // stakePosition IS open to anyone. Prove a third party (bob) can stake ALICE's
-    // unstaked position, and that alice is not harmed: she stays owner and can
-    // still fully withdraw. (Attacks the "only benefits the owner" premise on the
-    // benign axis — funds are safe.)
+    // stakePosition is OWNER-ONLY (V17-L-01): a third party (bob) is refused with
+    // NotOwner, alice stays owner, can stake herself and still fully withdraw. (The
+    // header once claimed the call was open to anyone — ultrareview 2026-10-04.)
     // MUTATION: if executeStake did not actually stake, isStaked would stay false.
     // ─────────────────────────────────────────────────────────────────────────
     function test_only_owner_may_stake_and_ownership_survives() public {
@@ -166,7 +165,7 @@ contract IncreaseStakeAuditTest is DeployGraphTest {
         // so a successful alice withdraw proves ownership was untouched).
         uint256 w0 = IERC20J(WETH).balanceOf(alice);
         uint256 u0 = IERC20J(USDG).balanceOf(alice);
-        vm.warp(block.timestamp + 120);   // clear MIN_POSITION_HOLD_TIME
+        skip(120);   // clear MIN_POSITION_HOLD_TIME
         vm.prank(alice);
         vault.withdraw(tokenId, false);
         assertGt(IERC20J(WETH).balanceOf(alice) + IERC20J(USDG).balanceOf(alice),

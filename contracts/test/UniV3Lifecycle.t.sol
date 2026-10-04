@@ -77,7 +77,7 @@ contract UniV3LifecycleTest is DeployGraphTest {
         // ts1 pools carry a 10-tick TWAP-spot divergence cap (INT-07) — on a
         // volatile live block the fork state can exceed it and every deposit
         // reverts TWAPSpotDivergence. Warp so TWAP converges to spot first.
-        vm.warp(block.timestamp + 600);
+        skip(600);
         _fundUni(who, 0.05 ether, 100e6);
         vm.startPrank(who);
         IERC20Like2(WETH).approve(address(vault), type(uint256).max);
@@ -173,7 +173,7 @@ contract UniV3LifecycleTest is DeployGraphTest {
         uint256 tokenId = _depositUni(carol);
         (,,, int24 lower,,) = _uniTicks(tokenId);
         _pushUniBelow(lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
 
         vm.startPrank(keeper);
         vault.executeKeeperAction(tokenId, 1);
@@ -201,7 +201,7 @@ contract UniV3LifecycleTest is DeployGraphTest {
         uint256 tokenId = _depositUni(carol);
         (,,, int24 lower,,) = _uniTicks(tokenId);
         _pushUniBelow(lower);
-        vm.warp(block.timestamp + 600);
+        skip(600);
         vm.prank(carol);
         vault.manualSnuggle(tokenId);
         uint256 newId = vault.userPositions(carol, 0);
@@ -216,7 +216,7 @@ contract UniV3LifecycleTest is DeployGraphTest {
         // slipstream (no gauge unstake; direct NFPM.safeTransferFrom out of
         // vault custody) and was never tested — a user exit path
         uint256 tokenId = _depositUni(carol);
-        vm.warp(block.timestamp + 1 days);
+        skip(1 days);
         vm.prank(carol);
         vault.withdraw(tokenId, true);
         assertEq(IERC721Like(UNI_NFPM2).ownerOf(tokenId), carol, "user holds the NFT");
@@ -225,7 +225,7 @@ contract UniV3LifecycleTest is DeployGraphTest {
     function test_uni_referred_harvest_pays_referrer() public {
         // audit: trading-fee referral (the ONLY referral revenue on the uni
         // lane) was untested in every suite — silent-fallback design
-        vm.warp(block.timestamp + 600);   // TWAP convergence (see _depositUni)
+        skip(600);   // TWAP convergence (see _depositUni)
         _fundUni(carol, 0.05 ether, 100e6);
         vm.startPrank(carol);
         IERC20Like2(WETH).approve(address(vault), type(uint256).max);
@@ -245,7 +245,7 @@ contract UniV3LifecycleTest is DeployGraphTest {
 
     function test_uni_withdraw_returns_both_legs() public {
         uint256 tokenId = _depositUni(carol);
-        vm.warp(block.timestamp + 1 days);
+        skip(1 days);
         uint256 w0 = IERC20Like2(WETH).balanceOf(carol);
         uint256 u0 = IERC20Like2(USDG).balanceOf(carol);
         vm.prank(carol);
