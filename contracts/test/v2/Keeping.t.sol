@@ -231,7 +231,8 @@ contract V2KeepingTest is Test {
         uint256 id = h.enter(POOL_ID, WETH, USDG, d);
         vm.warp(block.timestamp + 61);
         h.leave(id);                                            // withdraw(id, true): the hook fires on the NFT return
-        assertTrue(h.sawReentrancyRevert(), "hook did not hit the reentrancy guard");
+        assertTrue(h.withdrawRefused(), "re-entered withdraw did not hit the reentrancy guard");
+        assertTrue(h.snuggleRefused(), "re-entered manualSnuggle did not hit the reentrancy guard");
         assertEq(pf.getPosition(id).owner, address(0));
     }
 
@@ -833,7 +834,9 @@ contract V2KeepingTest is Test {
 /// A position owner whose ERC721 hook tries to re-enter the diamond during its own withdraw.
 contract Hostile {
     PositionFacet immutable pf; KeeperFacet immutable kf;
-    uint256 public id; bool public sawReentrancyRevert;
+    // one flag per re-entered function: a guard dropped from only one of them must still fail
+    // the test (ultrareview 2026-10-04)
+    uint256 public id; bool public withdrawRefused; bool public snuggleRefused;
     constructor(PositionFacet _pf, KeeperFacet _kf) { pf = _pf; kf = _kf; }
     function enter(bytes32 poolId, address weth, address usdg, address d) external returns (uint256) {
         IERC20Like(weth).approve(d, type(uint256).max); IERC20Like(usdg).approve(d, type(uint256).max);
@@ -843,8 +846,8 @@ contract Hostile {
     function leave(uint256 _id) external { pf.withdraw(_id, true); }
     function onERC721Received(address, address, uint256, bytes calldata) external returns (bytes4) {
         // the position is already deleted; any mutator must be refused by the shared guard
-        try pf.withdraw(id, false) { } catch (bytes memory r) { if (bytes4(r) == Base.Reentrancy.selector) sawReentrancyRevert = true; }
-        try kf.manualSnuggle(id) { } catch (bytes memory r) { if (bytes4(r) == Base.Reentrancy.selector) sawReentrancyRevert = true; }
+        try pf.withdraw(id, false) { } catch (bytes memory r) { if (bytes4(r) == Base.Reentrancy.selector) withdrawRefused = true; }
+        try kf.manualSnuggle(id) { } catch (bytes memory r) { if (bytes4(r) == Base.Reentrancy.selector) snuggleRefused = true; }
         return this.onERC721Received.selector;
     }
 }
