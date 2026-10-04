@@ -5,7 +5,7 @@ import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK, GAS_BANK_WRITE_ABI, incomeApr,
   DEPOSIT_KIND, DEPOSIT_VAULT, GAS_BANK2, V2_ON, VAULT2, VAULT2_ABI, VAULT2_WRITE_ABI, vaultFor,
-  netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT, VAULT_ABI, VAULT_POOLS, VAULT_WRITE_ABI,
+  isStockPool, netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT, VAULT_ABI, VAULT_POOLS, VAULT_WRITE_ABI,
   STOP_DEFAULT_BPS, STOP_SLIPPAGE_MAX_BPS, STOP_SLIPPAGE_MIN_BPS,
   STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
   ZAP, ZAP_ABI, ZAP_ROUTER,
@@ -2296,6 +2296,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                     )
                   })()}
                 </div>
+                {isStockPool(vp) && (
+                  <div className="dim stocknote" title="The keeper has no market-hours pause. Measured on 15 days of minute telemetry (2026-09-20 to 10-04, 25 stock pools): the mean 5-minute price move is 2–15× larger during the US session than outside it (median 5×) — after hours and at weekends these pools are the calm regime, so a position is kept around the clock.">
+                    tokenized stock · the keeper works around the clock — these pools measured calmer after hours than during the US session
+                  </div>
+                )}
               </header>
 
               {chartShown === vp.poolId && (

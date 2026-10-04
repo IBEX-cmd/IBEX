@@ -1118,6 +1118,16 @@ export const quoteInToken0 = (vp: VaultPool): boolean =>
   (QUOTE_RANK[vp.token0.symbol] ?? 0) > (QUOTE_RANK[vp.token1.symbol] ?? 0)
 /** raw token1-per-token0 price -> the price as shown */
 export const shownPrice = (vp: VaultPool, price10: number): number => quoteInToken0(vp) && price10 > 0 ? 1 / price10 : price10
+/** Robinhood's tokenized stocks and ETFs among the listed tokens — the keeper's
+ *  STOCK_TOKENS set (up_keeper/vaultkeeper.py), kept in step by hand when a
+ *  stock pool is listed. The keeper has NO quiet window for them (off since
+ *  2026-09-03, re-measured 2026-10-04 over 15 days: the mean 5-minute price move
+ *  of every listed stock pool is 2–15× larger in the US session than outside it,
+ *  median 5.4×), so the card says plainly that keeping runs around the clock.
+ *  GME here is the 24/7 meme token, not the wrapper — it is not a stock. */
+const STOCK_TOKENS = new Set<string>([NVDA, USO, SPCX, AAPL, MSFT, SPY, TSLA, GOOGL, DJT, RBLX, QQQ, TTWO, IBM, GLD, COIN, INTC, HIMS].map((a) => a.toLowerCase()))
+export const isStockPool = (vp: VaultPool): boolean =>
+  STOCK_TOKENS.has(vp.token0.addr.toLowerCase()) || STOCK_TOKENS.has(vp.token1.addr.toLowerCase())
 /** "USDG per NVDA", "WETH per AI" */
 export const priceLabel = (vp: VaultPool): string =>
   quoteInToken0(vp) ? `${vp.token0.symbol} per ${vp.token1.symbol}` : `${vp.token1.symbol} per ${vp.token0.symbol}`
