@@ -588,6 +588,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // past it the keeper closes the band and sells everything to the quote token. Set in a
   // second signature right after the deposit; the allowance is fixed (STOP_DEFAULT_BPS).
   const [panicPrice, setPanicPrice] = useState('')
+  // easy mode: a checkbox that keeps the price at a tenth under the band's lower edge
+  // (owner, 2026-10-04: "automate this"); expert mode types a price, which unticks it
+  const [panicAuto, setPanicAuto] = useState(false)
   const panicTick = panicPrice !== '' ? shownPriceToTick(vp, Number(panicPrice)) : null
   // The band the panic sell must clear. A deposit of both tokens is centred on the price; a
   // one-token deposit is laid beside it (token0 above the pool tick, token1 below, the plain
@@ -611,6 +614,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // the suggestion goes into the field as a plain decimal (the shown form may carry locale separators)
   const panicSuggestRaw = panicEdge != null ? (panicEdge * 0.9).toFixed(pricePrecision(panicEdge * 0.9)) : null
   const panicSuggest = panicSuggestRaw != null ? fmtShown(Number(panicSuggestRaw)) : null
+  useEffect(() => { if (panicAuto && panicSuggestRaw != null) setPanicPrice(panicSuggestRaw) }, [panicAuto, panicSuggestRaw])
+  // easy mode has no price field: a price typed in expert mode becomes the auto value there
+  // (or, were it unsettable, the box would show armed with an uneditable refusal under it)
+  useEffect(() => { if (!expert && panicPrice !== '' && !panicAuto) setPanicAuto(true) }, [expert, panicPrice, panicAuto])
   const panicWrong = panicPrice === '' ? null
     : panicTick === null ? 'enter the panic sell as a price'
     : !panicBand ? null
@@ -912,7 +919,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       await sendTx({ address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'setStop', args: [id, panicTick!, STOP_DEFAULT_BPS] },
                    { onSent: () => step('panic sell sent · waiting for it to confirm') })
         .catch((e) => { const said = shapeRefusal(e); throw new Error(`Deposited, but the panic sell was not set${said ? `: ${said}` : ''} — set it from the card.`) })
-      setPanicPrice('')
+      setPanicPrice(''); setPanicAuto(false)
     }
     onDone()
   }) }
@@ -1311,15 +1318,23 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       })()}
       {DEPOSIT_KIND === 'v2' && shape === STRATEGY_SPOT && (
         <div className="deprow opts">
-          <label title={`Optional. If the price falls to this, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price. It needs one more signature after the deposit.`}>
-            <span>panic sell: if the price falls to</span>
-            <input value={panicPrice} placeholder="no panic sell" onChange={(e) => setPanicPrice(num(e.target.value))} inputMode="decimal" /></label>
+          {expert ? (
+            <label title={`Optional. If the price falls to this, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price. It needs one more signature after the deposit.`}>
+              <span>panic sell: if the price falls to</span>
+              <input value={panicPrice} placeholder="no panic sell" onChange={(e) => { setPanicAuto(false); setPanicPrice(num(e.target.value)) }} inputMode="decimal" /></label>
+          ) : (
+            <label className="check" title={`Optional. If the price falls a tenth under the band's lower edge, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price. It needs one more signature after the deposit.`}>
+              <input type="checkbox" checked={panicAuto || panicPrice !== ''} onChange={(e) => { setPanicAuto(e.target.checked); if (!e.target.checked) setPanicPrice('') }} />
+              <span>panic sell{panicSuggest != null && <> if the price falls to ≈{panicSuggest} {priceLabel(vp)}</>} <span className="dim">(a tenth under the band)</span></span>
+            </label>
+          )}
           <span className="dim recnote">
             {panicWrong ? panicWrong
               : panicOn ? <>sells everything back to {quote.symbol} once the price (live and its 5-minute average) is below {Number(panicPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(panicPrice)) })}, within {STOP_DEFAULT_BPS / 100}% of the fair price — the one swap IBEX makes, because you asked for it. If the pool cannot absorb the sale, it waits and tries again each cycle. One more signature after the deposit.</>
-              : <>optional: a price below the band at which the keeper gives up and sells everything back to {quote.symbol}.
+              : expert ? <>optional: a price below the band at which the keeper gives up and sells everything back to {quote.symbol}.
                   {panicEdge != null && <> The band's lower edge is ≈{fmtShown(panicEdge)} {priceLabel(vp)} today;{' '}
-                    <button type="button" className="linkish" onClick={() => setPanicPrice(panicSuggestRaw!)}>use {panicSuggest}</button> (a tenth under it).</>}</>}
+                    <button type="button" className="linkish" onClick={() => { setPanicAuto(false); setPanicPrice(panicSuggestRaw!) }}>use {panicSuggest}</button> (a tenth under it).</>}</>
+              : <>optional: if the price crashes through the band, the keeper gives up and sells everything back to {quote.symbol} instead of holding the falling token.</>}
           </span>
         </div>
       )}
@@ -2625,7 +2640,14 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             <>
                               <button className="act ghosted" disabled={!!busy}
                                 title={`${p.stop ? 'Change' : 'Set'} the price below which the keeper closes this ${spot ? 'band' : 'order'} and sells what it holds to ${out}`}
-                                onClick={() => setStopEdit({ key: pk(p), price: p.stop ? shownAt(p.stop.tick) : '', slip: p.stop ? String(p.stop.slippageBps / 100) : String(STOP_DEFAULT_BPS / 100) })}>{p.stop ? `Edit ${word}` : `Set ${word}`}</button>
+                                onClick={() => {
+                                  // a new panic sell opens prefilled a tenth under the band's lower edge (the
+                                  // user's price orientation) — Save is then one click; a limit's stop stays blank
+                                  const edgeTick = inv ? p.tickUpper + vp.tickSpacing : p.tickLower - vp.tickSpacing
+                                  const edge = shownPrice(vp, tickToPrice(edgeTick, vp.token0.decimals, vp.token1.decimals)) * 0.9
+                                  const prefill = spot && !p.stop && edge > 0 ? edge.toFixed(pricePrecision(edge)) : ''
+                                  setStopEdit({ key: pk(p), price: p.stop ? shownAt(p.stop.tick) : prefill, slip: p.stop ? String(p.stop.slippageBps / 100) : String(STOP_DEFAULT_BPS / 100) })
+                                }}>{p.stop ? `Edit ${word}` : `Set ${word}`}</button>
                               {p.stop && <button className="act ghosted" disabled={!!busy}
                                 onClick={() => run(`removing the ${word} on #${p.id}`, () => sendTx({ ...vaultFor(p), functionName: 'setStop', args: [p.id, 0, 0] }))}>Remove {word}</button>}
                             </>
