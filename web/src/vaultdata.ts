@@ -1009,9 +1009,13 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
       if (slippageBps) stops.set(id, { tick, slippageBps, sellToken0 })
     } catch { /* no getStop on the diamond yet, or a transport error: no stop shown */ }
   }))
-  // fees accruing inside an unstaked range: a static collect as the diamond (the NFT owner)
+  // fees accruing inside an unstaked range: a static collect as the diamond (the NFT owner).
+  // On a pool without a gauge the range is never staked whatever stakingEnabled says (it
+  // reads !noStake, true by default), so its fees sit in the NFT too — the owner's uni
+  // WALLET/WETH band showed "accruing" nothing for three hours of $13/day (2026-10-04)
   const accrued = await Promise.all(kept.map(async ({ p }, i) => {
-    if (enabled[i] !== false) return null
+    const gauged = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === p.poolId.toLowerCase())?.gauged ?? true
+    if (enabled[i] !== false && gauged) return null
     let a0 = 0n, a1 = 0n
     for (const r of p.ranges) {
       try {
