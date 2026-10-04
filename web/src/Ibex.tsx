@@ -603,13 +603,21 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       : [pool.tick - vp.tickSpacing - plainWidth, pool.tick - vp.tickSpacing]
     return [Math.min(centred[0], aside[0]), Math.max(centred[1], aside[1])] as [number, number]
   })()
+  // the band's lower edge as the user sees prices, and a suggestion a tenth under it —
+  // "below the band" alone sent the owner (WALLET/WETH, 2026-10-04) guessing at a price
+  // with five leading zeros; the number has to be on the form
+  const fmtShown = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(v) })
+  const panicEdge = panicBand ? shownPrice(vp, tickToPrice(inv ? panicBand[1] + vp.tickSpacing : panicBand[0] - vp.tickSpacing, vp.token0.decimals, vp.token1.decimals)) : null
+  // the suggestion goes into the field as a plain decimal (the shown form may carry locale separators)
+  const panicSuggestRaw = panicEdge != null ? (panicEdge * 0.9).toFixed(pricePrecision(panicEdge * 0.9)) : null
+  const panicSuggest = panicSuggestRaw != null ? fmtShown(Number(panicSuggestRaw)) : null
   const panicWrong = panicPrice === '' ? null
     : panicTick === null ? 'enter the panic sell as a price'
     : !panicBand ? null
     // outside the band on the side the price falls to, with a spacing to spare (the band's
     // edges snap to the spacing); the diamond refuses a stop inside the band or already past
     : (inv ? panicTick <= panicBand[1] + vp.tickSpacing : panicTick >= panicBand[0] - vp.tickSpacing)
-      ? 'the panic sell must sit below the band, not inside or above it'
+      ? `the panic sell must sit below the band — its lower edge is ${fmtShown(panicEdge!)} ${priceLabel(vp)}; ${panicSuggest} would be a tenth under it`
     : null
   const panicOn = DEPOSIT_KIND === 'v2' && shape === STRATEGY_SPOT && panicPrice !== '' && !panicWrong && panicTick !== null
   // simple mode keeps a 0.1% floor as a typo guard; expert mode goes down to the
@@ -1309,7 +1317,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           <span className="dim recnote">
             {panicWrong ? panicWrong
               : panicOn ? <>sells everything back to {quote.symbol} once the price (live and its 5-minute average) is below {Number(panicPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(panicPrice)) })}, within {STOP_DEFAULT_BPS / 100}% of the fair price — the one swap IBEX makes, because you asked for it. If the pool cannot absorb the sale, it waits and tries again each cycle. One more signature after the deposit.</>
-              : <>optional: a price below the band at which the keeper gives up and sells everything back to {quote.symbol}.</>}
+              : <>optional: a price below the band at which the keeper gives up and sells everything back to {quote.symbol}.
+                  {panicEdge != null && <> The band's lower edge is ≈{fmtShown(panicEdge)} {priceLabel(vp)} today;{' '}
+                    <button type="button" className="linkish" onClick={() => setPanicPrice(panicSuggestRaw!)}>use {panicSuggest}</button> (a tenth under it).</>}</>}
           </span>
         </div>
       )}

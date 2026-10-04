@@ -432,3 +432,4 @@ button.act.newpos { margin-left: 12px; }
 .tanknudge.flash { animation: ibexflash 0.9s ease-in-out 3; }
 @media (prefers-reduced-motion: reduce) { .tanknudge.flash { animation: none; box-shadow: 0 0 0 2px var(--ib-warn, #e0b341); } }
 .stocknote { flex-basis: 100%; font-size: 12px; }
+.linkish { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
