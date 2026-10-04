@@ -44,7 +44,10 @@ contract SnuggleVaultUpgradeable is
     // live on the vault. Value classes they make unreachable: fee > 100% underflows the earnings
     // split (bricks withdraw); slippage >= 100% underflows the mint minimums (bricks deposits);
     // a tiny TWAP collapses it to manipulable spot; a huge TWAP reverts observe() with OLD until
-    // re-set; referral > fee silently redirects the entire performance fee to referrers.
+    // re-set. NOT guarded here (ultrareview 2026-10-04): referral > fee — both are bounded only by
+    // MAX_PROTOCOL_FEE_BPS, never against each other; the split code caps the referral leg at the
+    // fee, so the worst case is the whole performance fee going to referrers (treasury 0), never an
+    // underflow. Operational rule: setConfig's referral stays below setPerformanceFee's fee (live 100 < 400).
     uint256 internal constant MAX_SLIPPAGE_BPS = 1000;   // 10%
     uint32 internal constant MIN_TWAP_INTERVAL = 5 minutes; // = production floor (see line above)
     uint32 internal constant MAX_TWAP_INTERVAL = 1 hours;
