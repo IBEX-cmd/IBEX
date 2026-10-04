@@ -329,9 +329,27 @@ const PROFILE_ORDER = ['conservative', 'balanced', 'aggressive'] as const
 function ProfileCards({ recs, sel, onSel }: {
   recs: PoolRecs; sel: string | null; onSel: (k: string, p: BandProfile) => void
 }) {
+  // Two cards that differ only in the delay say the same thing when the band
+  // never re-cuts (SHROOM 2026-10-03: both profiles on the widest width, 0
+  // rebalances — the owner read two identical cards as a glitch). One card
+  // then, under the balanced name, and a line on why there are fewer than three.
+  const { balanced: b, aggressive: a, conservative: c } = recs.profiles
+  const merged = !!(b && a && a.width_bps === b.width_bps && a.rebal_per_day === b.rebal_per_day && a.est_net_pct_day === b.est_net_pct_day)
+  const shown = PROFILE_ORDER.filter((k) => recs.profiles[k] && !(merged && k === 'aggressive'))
+  const why: string[] = []
+  if (recs.trend && recs.trend.hours >= 1) {
+    const days = recs.trend.hours / 24
+    why.push(`the price moved ${Math.abs(recs.trend.move_pct).toFixed(0)}% in ${days >= 1.5 ? `${days.toFixed(0)} days` : `${recs.trend.hours.toFixed(0)} hours`} (${recs.trend.dvol_pct.toFixed(0)}%/day)`)
+  }
+  // conservative is the WIDER band (band_recommend: wider than balanced, ≤ 2 re-cuts/day,
+  // and it must hold up net of IL); when balanced already sits at the widest width
+  // allowed, or no wider band held up, there is none to show
+  if (!c && b) why.push('balanced is already the widest band that held up net of IL, so there is no conservative card')
+  if (merged) why.push('balanced and aggressive land on the same band — one card')
   return (
+    <>
     <div className="profiles">
-      {PROFILE_ORDER.map((k) => {
+      {shown.map((k) => {
         const pr = recs.profiles[k]
         if (!pr) return null
         const d = DELAYS.find((x) => x.s === pr.delay_s)
@@ -356,6 +374,8 @@ function ProfileCards({ recs, sel, onSel }: {
         )
       })}
     </div>
+    {shown.length < PROFILE_ORDER.length && why.length > 0 && <div className="dim profilewhy">{why.join(' · ')}</div>}
+    </>
   )
 }
 

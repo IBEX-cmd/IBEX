@@ -1649,9 +1649,11 @@ export function netPctDay(pr: BandProfile): number | null {
   return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= NET_SANE_PCT_DAY ? v : null
 }
 export const fmtNetDay = (v: number) => {
-  const s = Math.abs(v) >= 9.95 ? v.toFixed(0) : v.toFixed(1)   // decide on the rounded value: 9.96 → "+10%"
+  // decide on the rounded value: 9.96 → "+10%"; a small loss keeps its sign at two
+  // decimals (−0.039 → "−0.04%", not the "0.0%" that read as break-even — owner, 2026-10-03)
+  const s = Math.abs(v) >= 9.95 ? v.toFixed(0) : Math.abs(v) >= 0.095 ? v.toFixed(1) : v.toFixed(2)
   const n = Number(s)
-  return `${n > 0 ? '+' : ''}${n === 0 ? s.replace('-', '') : s}%`   // -0.04 → "0.0%", not "-0.0%"
+  return `${n > 0 ? '+' : ''}${n === 0 ? '0.0' : s}%`   // -0.004 → "0.0%", not "-0.00%"
 }
 /** Per-pool gas facts behind gas_usd_day: metered gas per rebalance and per
  *  tracking call (what the tank is actually charged), and the price basis. */

@@ -260,6 +260,7 @@ button.act.newpos { margin-left: 12px; }
 .rangerow { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .pmeta { font-size: 12px; }
 .recnote { font-size: 12px; }
+.profilewhy { font-size: 12px; margin-top: 6px; }
 
 .pnl {
   border-left: 2px solid var(--ib-line, #1e2b25);
