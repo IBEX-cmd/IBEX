@@ -512,7 +512,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     : !pool ? null
     : (contractSell ? stopTick >= pool.tick - vp.tickSpacing : stopTick <= pool.tick + vp.tickSpacing)
       ? 'the stop must sit below the current price, not at or above it'
-    : stopSlipBps < STOP_SLIPPAGE_MIN_BPS || stopSlipBps > STOP_SLIPPAGE_MAX_BPS ? 'the allowance is 0.1% to 10%'
+    : !Number.isFinite(stopSlipBps) || stopSlipBps < STOP_SLIPPAGE_MIN_BPS || stopSlipBps > STOP_SLIPPAGE_MAX_BPS ? 'the allowance is 0.1% to 10%'
     : null
   const stopOn = shape === STRATEGY_LIMIT && sell && stopPrice !== '' && !stopWrong && stopTick !== null
   useEffect(() => { if (!expert) setShape(STRATEGY_SPOT) }, [expert])
@@ -629,7 +629,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const panicOn = DEPOSIT_KIND === 'v2' && shape === STRATEGY_SPOT && panicPrice !== '' && !panicWrong && panicTick !== null
   // simple mode keeps a 0.1% floor as a typo guard; expert mode goes down to the
   // vault's own floor (one tick spacing — snapWidth lifts anything smaller to it)
-  const widthTooNarrow = expert ? !(widthBps >= 1) : widthBps < 10
+  // NaN (a letter in the field) must read as bad, not slip past both bounds (ultrareview 2026-10-04)
+  const widthTooNarrow = !Number.isFinite(widthBps) || (expert ? !(widthBps >= 1) : widthBps < 10)
   // a curve's widest shell (core × 2^(shells−1)) must fit under the vault's cap too
   const curveTooWide = shape === STRATEGY_CURVE && effWidth * 2 ** (shells - 1) > WIDTH_MAX_BPS
   // what each shape takes: a curve and a bid-ask hold both tokens; a sell is
@@ -2061,6 +2062,10 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
    *  (the exact mechanism of the checksum outage). Only the pools actually
    *  rendered are fetched, batched through multicall, and a pool that fails
    *  degrades to one card without state, never the whole page. */
+  // who wrote the status line: the 20 s background refresh may clear only its own
+  // message, never a run()'s — it was wiping "Deposited, but the panic sell was not
+  // set — set it from the card" within seconds (ultrareview 2026-10-04)
+  const statusOwner = useRef<'refresh' | 'run' | null>(null)
   const refresh = useCallback(async () => {
     const seq = ++refreshSeq.current
     const fresh = () => seq === refreshSeq.current  // a newer refresh (e.g. post-tx) wins
@@ -2137,7 +2142,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       } catch (e) { firstErr ??= e }
     } else if (!account && fresh()) setWalletBal(null)
 
-    if (fresh()) { setStatus(firstErr ? errText(firstErr) : ''); setLoading(false) }
+    if (fresh()) {
+      if (firstErr) { setStatus(errText(firstErr)); statusOwner.current = 'refresh' }
+      else if (statusOwner.current !== 'run') { setStatus(''); statusOwner.current = null }
+      setLoading(false)
+    }
   }, [addr, valid, account, focusPool])
 
   useEffect(() => {
@@ -2149,14 +2158,16 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   }, [refresh])
 
   useEffect(() => { if (valid) lsSet('ibex.addr', addr) }, [addr, valid])
+  // a run()'s error outlives the background refresh now; a different address is a different story
+  useEffect(() => { statusOwner.current = null; setStatus('') }, [addr])
   useEffect(() => { if (account) setAddr(account) }, [account])
 
   /** All writes funnel through here: one action at a time, errors surfaced,
    *  state refreshed after a confirmed transaction. */
   const run: Runner = async (label, fn) => {
-    setBusy(label); setStatus(''); setStatusAt(label)
+    setBusy(label); setStatus(''); statusOwner.current = null; setStatusAt(label)
     try { await fn((l) => setBusy(l)); await refresh(); return true }
-    catch (e) { setStatus(errText(e)); return false }
+    catch (e) { setStatus(errText(e)); statusOwner.current = 'run'; return false }
     finally { setBusy('') }
   }
 

@@ -110,3 +110,19 @@ console.log('pathOf / validIndexLog: ok')
   globalThis.fetch = realFetch
   console.log('handler without upstream: index served, price window 503: ok')
 }
+
+// the shared per-IP limiter (lib/throttle.js, ultrareview 2026-10-04): a per-IP cap, an
+// instance-wide budget, and idle keys pruned once the map is past its size
+{
+  const { makeThrottle } = await import('../lib/throttle.js')
+  const t = makeThrottle({ perWindow: 3, globalPerWindow: 7, maxKeys: 2 })
+  assert.deepEqual([t('a'), t('a'), t('a'), t('a')], [false, false, false, true])
+  assert.equal(t('b'), false)
+  assert.equal(t('c'), false)                 // sixth call: within the instance budget
+  assert.equal(t('d'), false)                 // seventh: still within it
+  assert.equal(t('e'), true)                  // eighth: over the instance budget whatever the IP
+  const t2 = makeThrottle({ perWindow: 100, maxKeys: 1 })
+  for (const ip of ['x', 'y', 'z']) t2(ip)
+  assert.equal(t2('w'), false)                // the prune pass over maxKeys never refuses a live caller (the map itself is private)
+  console.log('shared throttle: per-IP cap, instance budget, pruning: ok')
+}

@@ -13,22 +13,16 @@
 // private store's token; BLOB_READ_WRITE_TOKEN is the PUBLIC data store used
 // for band recommendations and must not be used here).
 
+import { makeThrottle } from '../lib/throttle.js'
+
 const ADDR = /^0x[0-9a-fA-F]{40}$/
 const TG_HANDLE = /^@?[A-Za-z0-9_]{5,32}$/   // Telegram usernames: 5-32 [A-Za-z0-9_]
 const NOTE_MAX = 280
 
-// best-effort per-instance throttle; instances are ephemeral so this is a
-// speed bump, not a guarantee — the honeypot + validation do the real work
-const seen = new Map()
-const WINDOW_MS = 60_000, PER_WINDOW = 5
-
-function throttled(ip) {
-  const now = Date.now()
-  const hits = (seen.get(ip) || []).filter((t) => now - t < WINDOW_MS)
-  hits.push(now)
-  seen.set(ip, hits)
-  return hits.length > PER_WINDOW
-}
+// best-effort per-instance throttle (lib/throttle.js, shared with rpc.js); the
+// honeypot + validation do the real work
+const throttled = makeThrottle({ perWindow: 5 })
+export const maxDuration = 10   // Vercel: a hung Blob write must not hold the function
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -57,18 +51,24 @@ export default async function handler(req, res) {
 
   const ts = new Date().toISOString().replace(/[:.]/g, '-')
   const pathname = `suggestions/${ts}-${poolCa.toLowerCase()}.json`
-  const r = await fetch(`https://blob.vercel-storage.com/${pathname}`, {
-    method: 'PUT',
-    headers: {
-      authorization: `Bearer ${token}`,
-      'x-api-version': '7',
-      'x-vercel-blob-access': 'private',   // the store refuses public-access writes
-      'x-content-type': 'application/json',
-      'x-add-random-suffix': '0',
-      'x-allow-overwrite': '0',
-    },
-    body: JSON.stringify({ at: new Date().toISOString(), token: tokenCa, pool: poolCa, tg, note }),
-  })
+  let r
+  try {
+    r = await fetch(`https://blob.vercel-storage.com/${pathname}`, {
+      method: 'PUT',
+      signal: AbortSignal.timeout(6_000),   // a hung store answered nothing before; the user gets a 502 and can retry
+      headers: {
+        authorization: `Bearer ${token}`,
+        'x-api-version': '7',
+        'x-vercel-blob-access': 'private',   // the store refuses public-access writes
+        'x-content-type': 'application/json',
+        'x-add-random-suffix': '0',
+        'x-allow-overwrite': '0',
+      },
+      body: JSON.stringify({ at: new Date().toISOString(), token: tokenCa, pool: poolCa, tg, note }),
+    })
+  } catch {
+    return res.status(502).json({ error: 'could not store the suggestion' })
+  }
   if (!r.ok) return res.status(502).json({ error: 'could not store the suggestion' })
   return res.status(200).json({ ok: true })
 }

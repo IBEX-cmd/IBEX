@@ -24,6 +24,8 @@
 // own index below and prices from its telemetry, so no upstream is configured:
 // the few queries that still reach here (price windows older than the index)
 // fall through to the public RPCs.
+import { makeThrottle } from '../lib/throttle.js'
+
 const ADDR = /^0x[0-9a-fA-F]{40}$/
 const HEX = /^0x[0-9a-fA-F]{1,16}$/
 // The dashboard asks for exactly these events, and never before the vault's
@@ -74,21 +76,9 @@ const VAULT_CONTRACTS = new Set([
 // a budget for the whole instance, so cost scales with instance count and
 // not with the number of IPs an abuser can bring
 const GLOBAL_PER_WINDOW = 1000
-let globalHits = []
 export const maxDuration = 20   // Vercel: a hung upstream must not hold the function for minutes
-const seen = new Map()
-const WINDOW_MS = 60_000, PER_WINDOW = 120   // a dashboard load is ~10-20 queries
-function throttled(ip) {
-  const now = Date.now()
-  // drop idle IPs so the map does not grow for the life of the instance
-  if (seen.size > 5000) for (const [k, v] of seen) if (!v.length || now - v[v.length - 1] > WINDOW_MS) seen.delete(k)
-  const hits = (seen.get(ip) || []).filter((t) => now - t < WINDOW_MS)
-  hits.push(now)
-  seen.set(ip, hits)
-  globalHits = globalHits.filter((t) => now - t < WINDOW_MS)
-  globalHits.push(now)
-  return hits.length > PER_WINDOW || globalHits.length > GLOBAL_PER_WINDOW
-}
+// a dashboard load is ~10-20 queries (the limiter itself: lib/throttle.js)
+const throttled = makeThrottle({ perWindow: 120, globalPerWindow: GLOBAL_PER_WINDOW })
 
 export function validLogsRequest(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'one request at a time'

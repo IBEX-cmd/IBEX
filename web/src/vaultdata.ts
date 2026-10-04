@@ -1029,7 +1029,7 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
     return [a0, a1] as const
   }))
   let k = 0
-  const positions: VaultPosition[] = kept.map(({ id, p }) => {
+  const positions: VaultPosition[] = kept.map(({ id, p }, i) => {
     const ranges: PositionRange[] = p.ranges.map((r) => ({
       tokenId: r.tokenId, lower: Number(r.lower), upper: Number(r.upper), weightBps: Number(r.weightBps), manager: r.manager,
       liquidity: liq[k++], staked: true, pendingUp: 0n,
@@ -1045,9 +1045,9 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
       depositedAt: Number(p.depositTimestamp),
       cumulativeFees0: p.cumulativeFees0, cumulativeFees1: p.cumulativeFees1, cumulativeRewards: p.cumulativeRewards,
       pendingUp: 0n,
-      staked: enabled[kept.findIndex((x) => x.id === id)] ?? true,
-      stakingEnabled: enabled[kept.findIndex((x) => x.id === id)],
-      accrued0: accrued[kept.findIndex((x) => x.id === id)]?.[0], accrued1: accrued[kept.findIndex((x) => x.id === id)]?.[1],
+      staked: enabled[i] ?? true,
+      stakingEnabled: enabled[i],
+      accrued0: accrued[i]?.[0], accrued1: accrued[i]?.[1],
       liquidity: spot ? ranges[0].liquidity : undefined,
       strategy: p.strategy,
       // a spot position keeps V1's single-range reads (liquidity, tokenId); a
