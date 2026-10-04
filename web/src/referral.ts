@@ -97,9 +97,9 @@ export async function fetchReferralStats(addr: `0x${string}`): Promise<ReferralS
     client.readContract({ address: DEPOSIT_VAULT, abi: VAULT_ABI, functionName: 'performanceFeeBps' }) as Promise<bigint>,
     V2_ON ? client.readContract({ address: VAULT2!, abi: VAULT_ABI, functionName: 'referrer', args: [addr] }) as Promise<`0x${string}`> : Promise.resolve(zero as `0x${string}`),
   ])
-  const setLogs = await logClient.getLogs({ address: VAULT, event: REFERRER_SET, args: { referrer: addr }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' })
+  const setLogs = await retry(() => logClient.getLogs({ address: VAULT, event: REFERRER_SET, args: { referrer: addr }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' }))
   const setLogs2 = V2_ON
-    ? await logClient.getLogs({ address: VAULT2!, event: REFERRER_SET, args: { referrer: addr }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' })
+    ? await retry(() => logClient.getLogs({ address: VAULT2!, event: REFERRER_SET, args: { referrer: addr }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' }))
     : []
   const referred = [...new Set([...setLogs, ...setLogs2].map((l) => getAddress(l.args.user!)))]
   // payouts from both vaults: V1's positions by NFT lineage, V2's by position id
@@ -118,6 +118,13 @@ export async function fetchReferralStats(addr: `0x${string}`): Promise<ReferralS
   return { referredBy, shareBps: Number(shareBps), feeBps: Number(feeBps), referred, paid }
 }
 
+/** One retry after a pause: the public RPCs behind the relay throttle bursts of log
+ *  queries per IP (BandChart.fetchCandles does the same), and one refused call used to
+ *  fail the whole referral card with no partial data (ultrareview 2026-10-04). */
+async function retry<T>(fn: () => Promise<T>): Promise<T> {
+  try { return await fn() } catch { await new Promise((r) => setTimeout(r, 1500)); return fn() }
+}
+
 const POOL_TOKENS: Record<string, [`0x${string}`, `0x${string}`]> = Object.fromEntries(
   VAULT_POOLS.map((p) => [p.poolId.toLowerCase(), [p.token0.addr, p.token1.addr]]))
 
@@ -134,32 +141,40 @@ export async function paidTo(addr: `0x${string}`, referred: `0x${string}`[]): Pr
   const rebal: { block: bigint; idx: number; oldId: bigint; newId: bigint }[] = []
   for (const owners of chunk(referred, 8)) {   // the relay caps a topic list at 8
     // one query at a time: the public RPCs behind the relay throttle bursts of log queries per IP
-    const created = await logClient.getLogs({ address: VAULT, event: CREATED, args: { owner: owners }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' })
-    const rebalanced = await logClient.getLogs({ address: VAULT, event: REBALANCED, args: { owner: owners }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' })
+    const created = await retry(() => logClient.getLogs({ address: VAULT, event: CREATED, args: { owner: owners }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' }))
+    const rebalanced = await retry(() => logClient.getLogs({ address: VAULT, event: REBALANCED, args: { owner: owners }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' }))
     created.forEach((l) => poolOf.set(l.args.tokenId!, l.args.poolId!.toLowerCase()))
     rebalanced.forEach((l) => rebal.push({ block: l.blockNumber, idx: l.logIndex, oldId: l.args.oldTokenId!, newId: l.args.newTokenId! }))
   }
   rebal.sort((x, y) => (x.block === y.block ? x.idx - y.idx : x.block < y.block ? -1 : 1))
   for (const r of rebal) { const p = poolOf.get(r.oldId); if (p && !poolOf.has(r.newId)) poolOf.set(r.newId, p) }
+  return paidFrom(VAULT, sm, VAULT_DEPLOY_BLOCK, poolOf, addr)
+}
+
+/** The sum both vaults share once their positions and pools are known (ultrareview
+ *  2026-10-04: the two copies differed only in vault, StakingManager and deploy block):
+ *  the UP leg from PerformanceFeeCollected, the fee legs from ProtocolFeesDistributed
+ *  attributed to the pool's tokens, minus the shares logged as undeliverable. */
+async function paidFrom(vault: `0x${string}`, sm: `0x${string}`, fromBlock: bigint, poolOf: Map<bigint, string>, addr: `0x${string}`): Promise<ReferralStats['paid']> {
   const ids = [...poolOf.keys()]
   if (!ids.length) return []
   const sum = new Map<string, bigint>()
   const add = (token: string, v: bigint) => { const t = token.toLowerCase(); sum.set(t, (sum.get(t) ?? 0n) + v) }
   for (const some of chunk(ids, 8)) {
-    const up = await logClient.getLogs({ address: VAULT, event: FEE_COLLECTED, args: { tokenId: some }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' })
-    const fees = await logClient.getLogs({ address: sm, event: FEES_DISTRIBUTED, args: { tokenId: some }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' })
+    const up = await retry(() => logClient.getLogs({ address: vault, event: FEE_COLLECTED, args: { tokenId: some }, fromBlock, toBlock: 'latest' }))
+    const fees = await retry(() => logClient.getLogs({ address: sm, event: FEES_DISTRIBUTED, args: { tokenId: some }, fromBlock, toBlock: 'latest' }))
     for (const l of up) if (l.args.referralAmount) add(l.args.token!, l.args.referralAmount)
     for (const l of fees) {
       const pid = poolOf.get(l.args.tokenId!)
-      const toks = pid ? (POOL_TOKENS[pid] ?? await poolTokens(pid)) : null
+      const toks = pid ? (POOL_TOKENS[pid] ?? await poolTokens(pid, vault)) : null
       if (!toks) continue
       if (l.args.referral0) add(toks[0], l.args.referral0)
       if (l.args.referral1) add(toks[1], l.args.referral1)
     }
   }
   // shares logged as undeliverable to this referrer went to the treasury instead
-  const failed = await logClient.getLogs({ address: VAULT, event: REF_FAILED, args: { referrer: addr }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' })
-  const redirected = await logClient.getLogs({ address: sm, event: REF_REDIRECTED, args: { referrer: addr }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' })
+  const failed = await retry(() => logClient.getLogs({ address: vault, event: REF_FAILED, args: { referrer: addr }, fromBlock, toBlock: 'latest' }))
+  const redirected = await retry(() => logClient.getLogs({ address: sm, event: REF_REDIRECTED, args: { referrer: addr }, fromBlock, toBlock: 'latest' }))
   for (const l of [...failed, ...redirected]) if (l.args.amount) add(l.args.token!, -l.args.amount)
   const out: ReferralStats['paid'] = []
   for (const [t, amount] of sum) {
@@ -179,35 +194,10 @@ export async function paidToV2(addr: `0x${string}`, referred: `0x${string}`[]): 
   const sm = await client.readContract({ address: VAULT2!, abi: VAULT_ABI, functionName: 'stakingManager' }) as `0x${string}`
   const poolOf = new Map<bigint, string>()
   for (const owners of chunk(referred, 8)) {
-    const created = await logClient.getLogs({ address: VAULT2!, event: CREATED2, args: { owner: owners }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' })
+    const created = await retry(() => logClient.getLogs({ address: VAULT2!, event: CREATED2, args: { owner: owners }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' }))
     created.forEach((l) => poolOf.set(l.args.positionId!, l.args.poolId!.toLowerCase()))
   }
-  const ids = [...poolOf.keys()]
-  if (!ids.length) return []
-  const sum = new Map<string, bigint>()
-  const add = (token: string, v: bigint) => { const t = token.toLowerCase(); sum.set(t, (sum.get(t) ?? 0n) + v) }
-  for (const some of chunk(ids, 8)) {
-    const up = await logClient.getLogs({ address: VAULT2!, event: FEE_COLLECTED, args: { tokenId: some }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' })
-    const fees = await logClient.getLogs({ address: sm, event: FEES_DISTRIBUTED, args: { tokenId: some }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' })
-    for (const l of up) if (l.args.referralAmount) add(l.args.token!, l.args.referralAmount)
-    for (const l of fees) {
-      const pid = poolOf.get(l.args.tokenId!)
-      const toks = pid ? (POOL_TOKENS[pid] ?? await poolTokens(pid, VAULT2!)) : null
-      if (!toks) continue
-      if (l.args.referral0) add(toks[0], l.args.referral0)
-      if (l.args.referral1) add(toks[1], l.args.referral1)
-    }
-  }
-  const failed = await logClient.getLogs({ address: VAULT2!, event: REF_FAILED, args: { referrer: addr }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' })
-  const redirected = await logClient.getLogs({ address: sm, event: REF_REDIRECTED, args: { referrer: addr }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' })
-  for (const l of [...failed, ...redirected]) if (l.args.amount) add(l.args.token!, -l.args.amount)
-  const out: ReferralStats['paid'] = []
-  for (const [t, amount] of sum) {
-    if (amount <= 0n) continue
-    const meta = TOKENS[t] ?? { symbol: `${t.slice(0, 6)}…`, decimals: 18 }
-    out.push({ token: getAddress(t), symbol: meta.symbol, decimals: meta.decimals, amount })
-  }
-  return out
+  return paidFrom(VAULT2!, sm, VAULT2_DEPLOY_BLOCK, poolOf, addr)
 }
 
 /** token0/token1 of a pool the board does not list (delisted since), from the vault */

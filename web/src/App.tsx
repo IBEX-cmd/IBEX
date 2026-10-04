@@ -164,7 +164,7 @@ export default function App() {
           const { mp } = pv
           const price = tickToPrice(pv.tick, mp.token0.decimals, mp.token1.decimals)
           return (
-            <div className="poolcard" key={mp.pool}>
+            <div className="poolcard" key={`${mp.pool}-${mp.wallet}`}>   {/* three engine entries share one pool (ultrareview 2026-10-04) */}
               <div className="poolhead">
                 <b>{mp.label}</b>
                 <span className="venue">{mp.venue}</span>
