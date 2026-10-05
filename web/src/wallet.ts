@@ -281,7 +281,11 @@ export async function sendTx(req: {
   if (!p || !account) throw new Error('Connect your wallet first.')
   await ensureChain(p)
   /* eslint-disable @typescript-eslint/no-explicit-any */
-  const { request } = await client.simulateContract({ ...req, account } as any)
+  // One more look before believing a refusal: a call that builds on a transaction confirmed a
+  // moment ago (approve → deposit, deposit → setStop) can be simulated by a node still a block
+  // behind and revert for a state that is already there (the lost panic sells of 2026-10-05).
+  const simulate = () => client.simulateContract({ ...req, account } as any)
+  const { request } = await simulate().catch(async () => { await new Promise((r) => setTimeout(r, 1200)); return simulate() })
   const wc = createWalletClient({ chain: robinhoodChain, account, transport: custom(p) })
   // Send with headroom above the estimate. The vault stakes a new position in a
   // gauge inside `try {gas: 1_000_000}`, and EIP-150 forwards only 63/64 of the

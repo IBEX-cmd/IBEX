@@ -924,10 +924,38 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       const log = rcpt.logs.find((l) => l.address.toLowerCase() === VAULT2!.toLowerCase() && l.topics[0] === topic)
       const id = log?.topics[1] ? BigInt(log.topics[1]) : null
       if (id === null) throw new Error('Deposited — but the new position could not be read from the receipt, so the panic sell was not set. Set it from the card.')
-      step('panic sell · confirm in your wallet (one more signature)')
-      await sendTx({ address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'setStop', args: [id, panicTick!, STOP_DEFAULT_BPS] },
-                   { onSent: () => step('panic sell sent · waiting for it to confirm') })
-        .catch((e) => { const said = shapeRefusal(e); throw new Error(`Deposited, but the panic sell was not set${said ? `: ${said}` : ''} — set it from the card.`) })
+      // The node that simulates the next call can still be a block behind the one that
+      // returned the receipt (ten blocks a second behind a load balancer): to it the position
+      // does not exist yet, setStop reverts NotPositionOwner in simulation and the wallet is
+      // never asked — the owner's two deposits of 2026-10-05 lost their panic sell that way
+      // (reproduced on an archive node: refused at block N-1, fine at N). So wait until the
+      // position is visible, and try again on a refusal that is not one of the stop's own.
+      step('panic sell · waiting for the network to show the new position')
+      const visible = async () => {
+        try {
+          const o = await client.readContract({ address: VAULT2!, abi: VAULT2_ABI, functionName: 'positionOwner', args: [id] }) as string
+          return o.toLowerCase() === account!.toLowerCase()
+        } catch { return false }
+      }
+      for (let i = 0; i < 24 && !(await visible()); i++) await new Promise((r) => setTimeout(r, 750))
+      let sentStop = false
+      for (let attempt = 0; !sentStop; attempt++) {
+        step('panic sell · confirm in your wallet (one more signature)')
+        let broadcast = false   // once the wallet has signed and sent, a failure is the chain's answer: never ask twice
+        try {
+          await sendTx({ address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'setStop', args: [id, panicTick!, STOP_DEFAULT_BPS] },
+                       { onSent: () => { broadcast = true; step('panic sell sent · waiting for it to confirm') } })
+          sentStop = true
+        } catch (e) {
+          const said = shapeRefusal(e)
+          const declined = /reject|denied|cancel/i.test(errText(e))
+          // a stop refusal, the user's own no, or a transaction already sent is final; anything
+          // else (a simulation refused before the wallet was asked) is most likely a lagging read
+          if (said || declined || broadcast || attempt >= 4) throw new Error(`Deposited, but the panic sell was not set${said ? `: ${said}` : declined ? ' (the signature was declined)' : ` (${errText(e).slice(0, 80)})`} — set it from the card.`)
+          step('panic sell · the network is catching up, trying again')
+          await new Promise((r) => setTimeout(r, 1500))
+        }
+      }
       setPanicPrice(''); setPanicAuto(false)
     }
     onDone()
