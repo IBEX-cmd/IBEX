@@ -10,7 +10,7 @@
 // Whichever connected is `provider`; sendTx never looks at window.ethereum
 // directly again.
 import { useSyncExternalStore } from 'react'
-import { createWalletClient, custom, type Abi, type Address } from 'viem'
+import { createWalletClient, custom, type Abi, type Address, type TransactionReceipt } from 'viem'
 import { client, robinhoodChain } from './chain'
 import { WC_PROJECT_ID } from './net'
 
@@ -276,7 +276,7 @@ export async function disconnect() {
 export async function sendTx(req: {
   address: Address; abi: Abi; functionName: string
   args?: readonly unknown[]; value?: bigint
-}, opts?: { onSent?: (hash: `0x${string}`) => void }): Promise<`0x${string}`> {
+}, opts?: { onSent?: (hash: `0x${string}`) => void; onReceipt?: (rcpt: TransactionReceipt) => void }): Promise<`0x${string}`> {
   const p = provider
   if (!p || !account) throw new Error('Connect your wallet first.')
   await ensureChain(p)
@@ -312,6 +312,9 @@ export async function sendTx(req: {
     if (!rcpt) throw new Error(`Transaction ${hash.slice(0, 10)}… is still pending after 13 minutes — check your wallet before retrying.`)
   }
   if (rcpt.status !== 'success') throw new Error(`Transaction reverted on-chain (${hash.slice(0, 10)}…)`)
+  // the receipt in hand goes to the caller: asking the network for it again can land on a node
+  // that has not seen the block yet (the panic sell's position id was read that way, 2026-10-05)
+  opts?.onReceipt?.(rcpt)
   return hash
 }
 

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { formatUnits, keccak256, parseUnits, toBytes, toEventSelector } from 'viem'
+import { formatUnits, keccak256, parseUnits, toBytes, toEventSelector, type TransactionReceipt } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
@@ -797,11 +797,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                    { onSent: () => step('approval sent · waiting for it to confirm') })
     }
     step('swap · confirm in your wallet')
+    let swapRcpt: TransactionReceipt | undefined
     const hash = await sendTx({
       address: ZAP!, abi: ZAP_ABI, functionName: 'zap',
       args: [sell.addr, buy.addr, p.amountIn, p.amountIn, venue.kind, venue.addr,
              vp.venue === 'uni' ? feePips : vp.tickSpacing, p.minOut, deadline],
-    }, { onSent: () => step('swap sent · waiting for it to confirm') }).catch((e) => {
+    }, { onSent: () => step('swap sent · waiting for it to confirm'), onReceipt: (r) => { swapRcpt = r } }).catch((e) => {
       // the zap's own refusals in plain words (gate-2 review 2026-09-07)
       const n = revertName(e)
       if (n === 'Undersold') throw new Error('The price moved more than 1% while the swap was pending — nothing was sold. Try again.')
@@ -811,7 +812,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     // Read what the swap paid out of its own receipt. A balance delta would
     // also count anything else that landed in the same window — a keeper
     // payout, another wallet of theirs — and deposit funds they never offered.
-    const rcpt = await client.getTransactionReceipt({ hash })
+    // (the receipt sendTx waited for, not a second fetch a lagging node may not answer — that
+    // would stop here with the swap done and nothing deposited)
+    const rcpt = swapRcpt ?? await client.getTransactionReceipt({ hash })
     const got = rcpt.logs.reduce((sum, l) => (
       l.address.toLowerCase() === buy.addr.toLowerCase() &&
       l.topics[0] === TRANSFER_TOPIC &&
@@ -889,7 +892,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       }
     }
     step('deposit · confirm in your wallet')
-    const sent = { onSent: () => step('deposit sent · waiting for it to confirm') }
+    let depositRcpt: TransactionReceipt | undefined
+    const sent = { onSent: () => step('deposit sent · waiting for it to confirm'), onReceipt: (r: TransactionReceipt) => { depositRcpt = r } }
     // a vault refusal in plain words (the raw "reverted with signature 0x…"
     // is what the user saw for a pool with too short an observation ring)
     const plain = (e: unknown) => { const s = depositRefusal(e, 'Press max again to re-price, then try again.'); throw s ? new Error(s) : e }
@@ -919,7 +923,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       // the panic sell rides on the position the deposit just created: its id is in the
       // receipt's PositionCreated. A refusal here leaves the deposit standing; the card
       // offers the same control.
-      const rcpt = await client.getTransactionReceipt({ hash })
+      // the receipt sendTx already waited for — not a second fetch, which a lagging node answers
+      // with "receipt not found" and ends this step before the stop is ever tried
+      const rcpt = depositRcpt ?? await client.getTransactionReceipt({ hash })
       const topic = keccak256(toBytes('PositionCreated(uint256,address,bytes32,uint8,uint256,int24,int24,uint128,bool)'))
       const log = rcpt.logs.find((l) => l.address.toLowerCase() === VAULT2!.toLowerCase() && l.topics[0] === topic)
       const id = log?.topics[1] ? BigInt(log.topics[1]) : null
@@ -2653,12 +2659,13 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               // before it unless the diamond lists this pool (gate review 2026-09-09)
                               const pc = await client.readContract({ address: VAULT2!, abi: VAULT2_ABI, functionName: 'approvedPools', args: [vp.poolId] }) as unknown as readonly unknown[]
                               if (!pc[5]) throw new Error('This pool is not listed on IBEX V2 yet, so the position stays on V1 — nothing was changed.')
-                              const hash = await sendTx({ ...vaultFor(p), functionName: 'withdraw', args: [p.id, false] })
+                              let wdRcpt: TransactionReceipt | undefined
+                              const hash = await sendTx({ ...vaultFor(p), functionName: 'withdraw', args: [p.id, false] }, { onReceipt: (r) => { wdRcpt = r } })
                                 .catch((e) => {
                                   if (revertName(e) === 'MinimumHoldTimeNotMet') throw new Error('Deposited less than a minute ago — withdrawals open one minute after a deposit. Try again shortly.')
                                   throw e
                                 })
-                              const rcpt = await client.getTransactionReceipt({ hash })
+                              const rcpt = wdRcpt ?? await client.getTransactionReceipt({ hash })   // sendTx's own receipt: a second fetch can miss on a lagging node
                               // what came back = every token0/token1 transfer INTO the wallet in that
                               // tx, whoever sent it: the principal comes straight from the pool
                               // (NFPM.collect pays the owner), only the fee legs pass through the
