@@ -345,6 +345,8 @@ function ProfileCards({ recs, sel, onSel }: {
   // and it must hold up net of IL); when balanced already sits at the widest width
   // allowed, or no wider band held up, there is none to show
   if (!c && b) why.push('balanced is already the widest band that held up net of IL, so there is no conservative card')
+  // no balanced card at all: no calmer width qualified (AI/USDG 2026-10-05: one lone AGGRESSIVE card read as a glitch)
+  if (!b && a) why.push('no calmer band held up over that window — only the aggressive shape is left, and it is not a recommendation to use it')
   if (merged) why.push('balanced and aggressive land on the same band — one card')
   return (
     <>
@@ -591,6 +593,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // easy mode: a checkbox that keeps the price at a tenth under the band's lower edge
   // (owner, 2026-10-04: "automate this"); expert mode types a price, which unticks it
   const [panicAuto, setPanicAuto] = useState(false)
+  // how far under the band the app puts it, in percent — the easy-mode dial (owner, 2026-10-05:
+  // the checkbox alone had taken the number away); 1 to 90, a tenth by default
+  const [panicPct, setPanicPct] = useState('10')
+  const panicPctOk = Number.isFinite(Number(panicPct)) && Number(panicPct) >= 1 && Number(panicPct) <= 90
+  const panicFactor = 1 - (panicPctOk ? Number(panicPct) : 10) / 100
   const panicTick = panicPrice !== '' ? shownPriceToTick(vp, Number(panicPrice)) : null
   // The band the panic sell must clear. A deposit of both tokens is centred on the price; a
   // one-token deposit is laid beside it (token0 above the pool tick, token1 below, the plain
@@ -612,9 +619,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const fmtShown = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(v) })
   const panicEdge = panicBand ? shownPrice(vp, tickToPrice(inv ? panicBand[1] + vp.tickSpacing : panicBand[0] - vp.tickSpacing, vp.token0.decimals, vp.token1.decimals)) : null
   // the suggestion goes into the field as a plain decimal (the shown form may carry locale separators)
-  const panicSuggestRaw = panicEdge != null ? (panicEdge * 0.9).toFixed(pricePrecision(panicEdge * 0.9)) : null
+  const panicSuggestRaw = panicEdge != null ? (panicEdge * panicFactor).toFixed(pricePrecision(panicEdge * panicFactor)) : null
   const panicSuggest = panicSuggestRaw != null ? fmtShown(Number(panicSuggestRaw)) : null
-  useEffect(() => { if (panicAuto && panicSuggestRaw != null) setPanicPrice(panicSuggestRaw) }, [panicAuto, panicSuggestRaw])
+  // ticked: the price follows the band and the percentage; a percentage that is not 1–90 arms nothing
+  useEffect(() => { if (panicAuto) { if (!panicPctOk) setPanicPrice(''); else if (panicSuggestRaw != null) setPanicPrice(panicSuggestRaw) } }, [panicAuto, panicSuggestRaw, panicPctOk])
   // easy mode has no price field: a price typed in expert mode becomes the auto value there
   // (or, were it unsettable, the box would show armed with an uneditable refusal under it)
   useEffect(() => { if (!expert && panicPrice !== '' && !panicAuto) setPanicAuto(true) }, [expert, panicPrice, panicAuto])
@@ -624,7 +632,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     // outside the band on the side the price falls to, with a spacing to spare (the band's
     // edges snap to the spacing); the diamond refuses a stop inside the band or already past
     : (inv ? panicTick <= panicBand[1] + vp.tickSpacing : panicTick >= panicBand[0] - vp.tickSpacing)
-      ? `the panic sell must sit below the band — its lower edge is ${fmtShown(panicEdge!)} ${priceLabel(vp)}; ${panicSuggest} would be a tenth under it`
+      ? `the panic sell must sit below the band — its lower edge is ${fmtShown(panicEdge!)} ${priceLabel(vp)}; ${panicSuggest} would be ${panicPctOk ? Number(panicPct) : 10}% under it`
     : null
   const panicOn = DEPOSIT_KIND === 'v2' && shape === STRATEGY_SPOT && panicPrice !== '' && !panicWrong && panicTick !== null
   // simple mode keeps a 0.1% floor as a typo guard; expert mode goes down to the
@@ -1324,17 +1332,26 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               <span>panic sell: if the price falls to</span>
               <input value={panicPrice} placeholder="no panic sell" onChange={(e) => { setPanicAuto(false); setPanicPrice(num(e.target.value)) }} inputMode="decimal" /></label>
           ) : (
-            <label className="check" title={`Optional. If the price falls a tenth under the band's lower edge, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price. It needs one more signature after the deposit.`}>
-              <input type="checkbox" checked={panicAuto || panicPrice !== ''} onChange={(e) => { setPanicAuto(e.target.checked); if (!e.target.checked) setPanicPrice('') }} />
-              <span>panic sell{panicSuggest != null && <> if the price falls to ≈{panicSuggest} {priceLabel(vp)}</>} <span className="dim">(a tenth under the band)</span></span>
-            </label>
+            <>
+              <label className="check" title={`Optional. If the price falls this far under the band's lower edge, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price. It needs one more signature after the deposit.`}>
+                <input type="checkbox" checked={panicAuto || panicPrice !== ''} onChange={(e) => { setPanicAuto(e.target.checked); if (!e.target.checked) setPanicPrice('') }} />
+                <span>panic sell if the price falls</span>
+              </label>
+              {/* outside the label: a click in the number must not toggle the box */}
+              <span className="panicpct">
+                <input value={panicPct} aria-label="percent under the band" inputMode="decimal" onChange={(e) => setPanicPct(num(e.target.value))} />
+                <span>% under the band{panicPctOk && panicSuggest != null && <span className="dim"> — ≈{panicSuggest} {priceLabel(vp)}</span>}{!panicPctOk && <span className="warn"> 1 to 90</span>}</span>
+              </span>
+            </>
           )}
           <span className="dim recnote">
             {panicWrong ? panicWrong
+              // ticked with a percentage that is not 1–90: nothing is armed, and the line says so
+              : !expert && panicAuto && !panicPctOk ? <span className="warn">enter 1 to 90 — no panic sell is set until then</span>
               : panicOn ? <>sells everything back to {quote.symbol} once the price (live and its 5-minute average) is below {Number(panicPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(panicPrice)) })}, within {STOP_DEFAULT_BPS / 100}% of the fair price — the one swap IBEX makes, because you asked for it. If the pool cannot absorb the sale, it waits and tries again each cycle. One more signature after the deposit.</>
               : expert ? <>optional: a price below the band at which the keeper gives up and sells everything back to {quote.symbol}.
                   {panicEdge != null && <> The band's lower edge is ≈{fmtShown(panicEdge)} {priceLabel(vp)} today;{' '}
-                    <button type="button" className="linkish" onClick={() => { setPanicAuto(false); setPanicPrice(panicSuggestRaw!) }}>use {panicSuggest}</button> (a tenth under it).</>}</>
+                    <button type="button" className="linkish" onClick={() => { setPanicAuto(false); setPanicPrice(panicSuggestRaw!) }}>use {panicSuggest}</button> ({panicPctOk ? Number(panicPct) : 10}% under it).</>}</>
               : <>optional: if the price crashes through the band, the keeper gives up and sells everything back to {quote.symbol} instead of holding the falling token.</>}
           </span>
         </div>

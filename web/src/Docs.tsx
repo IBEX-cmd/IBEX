@@ -1174,9 +1174,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           and sells everything back to the quote token, with a fixed 3% allowance.
           Below the band a position holds only the other token, so "everything" is
           exactly what it holds. Set it with the deposit (one more signature) or later
-          from the card; remove it from the card. In easy mode it is a checkbox and the
-          app puts the price a tenth under the band's lower edge; expert mode takes any
-          price below the band. The same rules apply: it waits for
+          from the card; remove it from the card. In easy mode it is a checkbox and a
+          percentage: the app puts the price that far under the band's lower edge (a tenth
+          by default, 1 to 90); expert mode takes any price below the band. The same rules apply: it waits for
           the live price and its five-minute average, it never sells for more than the
           allowance under the fair price, and on a pool too thin to absorb the sale it
           waits and tries again.
