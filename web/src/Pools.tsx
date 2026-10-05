@@ -145,7 +145,9 @@ export default function Pools({ onOpen, onHome }: {
               the book — it matters more than any yield figure. The APR is what
               the balanced band earned over the recorded window (UP emissions on gauged pools, swap fees on fee-lane pools) plus
               emissions, annualised: gross income before impermanent loss and
-              gas, today&apos;s rate rather than a promise.
+              gas, today&apos;s rate rather than a promise. It is far below the
+              venue&apos;s &ldquo;max APR&rdquo; on purpose: that figure is for a band one tick
+              step wide, this one for a band you can hold — <a href="#/docs/bands">why</a>.
             </p>
             <p className="dim">
               The order is the recommendation: pools that clear the same
@@ -220,7 +222,7 @@ export default function Pools({ onOpen, onHome }: {
                 </span>
                 {bal && incomeApr(bal) != null && (
                   <span className="pcbig apr"
-                    title={`Income at the ${balName} band, annualised: ${vp.gauged ? 'a staked position earns no swap fees on this exchange, so ' : `swap fees ${fmtApr((bal.fees_pct_day ?? 0) * 365)} (estimated from the pool's fee growth) + `}UP emissions ${fmtApr((bal.emis_pct_day ?? 0) * 365)} (measured from the gauge rate and staked share), for a $${recs?.size_usd ?? 1000} position over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days. Before impermanent loss and gas — today's rate, not a forecast.`}>
+                    title={`Income at the ${balName} band, annualised: ${vp.gauged ? 'a staked position earns no swap fees on this exchange, so ' : `swap fees ${fmtApr((bal.fees_pct_day ?? 0) * 365)} (estimated from the pool's fee growth) + `}UP emissions ${fmtApr((bal.emis_pct_day ?? 0) * 365)} (measured from the gauge rate and staked share), for a $${recs?.size_usd ?? 1000} position over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days. Before impermanent loss and gas — today's rate, not a forecast. The venue's own "max APR" is the rate of a band one tick step wide; this band is ${Math.max(1, Math.round(bal.width_bps / vp.tickSpacing))} steps wide, so its rate is about that much lower.`}>
                     <span className="pcnum">{fmtApr(incomeApr(bal)!)}</span>
                     <span className="pclbl">APR</span>
                   </span>

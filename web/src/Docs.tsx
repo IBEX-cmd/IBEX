@@ -564,6 +564,15 @@ export default function Docs({ onHome, scrollTo = null }: {
           a 3%-wide one, net of impermanent loss. Both are honest; only one is what stays in your wallet.
         </p>
         <p>
+          <strong>Check it yourself.</strong> Emissions are paid per unit of liquidity at the price,
+          and a band <em>N</em> tick steps wide puts 1/<em>N</em> as much there per dollar — so the
+          rate falls in proportion to the width. Multiply the APR on a card by its band&apos;s width
+          in tick steps and you land near the venue&apos;s maximum: on 5 October 2026 UP/STONKBROKER
+          showed 885% here for a band 11 steps wide (22%), and 885 × 11 ≈ 9,700% against the
+          venue&apos;s 10,088%. The rest of the gap is their snapshot against our several days, and
+          the time a real band spends out of range.
+        </p>
+        <p>
           <strong>The net figure is the one the order is built on.</strong> Each
           card also shows what the balanced band netted per day over the
           recorded window, averaged over about a day of updates so it does not
