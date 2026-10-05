@@ -276,11 +276,23 @@ export async function disconnect() {
 export async function sendTx(req: {
   address: Address; abi: Abi; functionName: string
   args?: readonly unknown[]; value?: bigint
-}, opts?: { onSent?: (hash: `0x${string}`) => void; onReceipt?: (rcpt: TransactionReceipt) => void }): Promise<`0x${string}`> {
+}, opts?: { onSent?: (hash: `0x${string}`) => void; onReceipt?: (rcpt: TransactionReceipt) => void; blindGas?: bigint }): Promise<`0x${string}`> {
   const p = provider
   if (!p || !account) throw new Error('Connect your wallet first.')
   await ensureChain(p)
   /* eslint-disable @typescript-eslint/no-explicit-any */
+  if (opts?.blindGas) {
+    // No pre-check: for a call whose simulation the public read nodes keep getting wrong right
+    // after the transaction it builds on (the panic sell after a deposit, 2026-10-05). The wallet
+    // signs with a fixed gas limit and the chain is the judge; a revert is reported below.
+    const wcb = createWalletClient({ chain: robinhoodChain, account, transport: custom(p) })
+    const h = await wcb.writeContract({ address: req.address, abi: req.abi, functionName: req.functionName, args: req.args, value: req.value, gas: opts.blindGas } as any)
+    opts?.onSent?.(h)
+    const r = await client.waitForTransactionReceipt({ hash: h, timeout: 180_000 })
+    if (r.status !== 'success') throw new Error(`Transaction reverted on-chain (${h.slice(0, 10)}…)`)
+    opts?.onReceipt?.(r)
+    return h
+  }
   // One more look before believing a refusal: a call that builds on a transaction confirmed a
   // moment ago (approve → deposit, deposit → setStop) can be simulated by a node still a block
   // behind and revert for a state that is already there (the lost panic sells of 2026-10-05).
@@ -316,6 +328,17 @@ export async function sendTx(req: {
   // that has not seen the block yet (the panic sell's position id was read that way, 2026-10-05)
   opts?.onReceipt?.(rcpt)
   return hash
+}
+
+/** The user's own no in the wallet (EIP-1193 4001; WalletConnect 5000), found by code along the
+ *  cause chain — never by the words of the message, which an RPC error can share. */
+export const isUserRejection = (e: unknown): boolean => {
+  for (let x = e as { code?: number; name?: string; message?: string; cause?: unknown } | undefined, i = 0; x && i < 8; x = x.cause as typeof x, i++) {
+    if (x.code === 4001 || x.code === 5000 || x.name === 'UserRejectedRequestError') return true
+    // wallets that decline under another code still say so in these words (never an RPC's phrasing)
+    if (/user (rejected|denied)|rejected the request/i.test(x.message ?? '')) return true
+  }
+  return false
 }
 
 export const errText = (e: unknown): string => {

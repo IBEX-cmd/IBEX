@@ -14,7 +14,7 @@ import {
 } from './vaultdata'
 import { centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
-import { connect, disconnect, errText, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
+import { connect, disconnect, errText, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
 // the chart library is its own chunk, fetched the first time a chart opens
@@ -948,16 +948,20 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       for (let attempt = 0; !sentStop; attempt++) {
         step('panic sell · confirm in your wallet (one more signature)')
         let broadcast = false   // once the wallet has signed and sent, a failure is the chain's answer: never ask twice
+        // two pre-checked tries; after that the read nodes are not believed any more and the
+        // wallet is asked without a pre-check (setStop uses ~160k gas; the chain is the judge)
+        const blind = attempt >= 2
         try {
           await sendTx({ address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'setStop', args: [id, panicTick!, STOP_DEFAULT_BPS] },
-                       { onSent: () => { broadcast = true; step('panic sell sent · waiting for it to confirm') } })
+                       { onSent: () => { broadcast = true; step('panic sell sent · waiting for it to confirm') }, ...(blind ? { blindGas: 400_000n } : {}) })
           sentStop = true
         } catch (e) {
+          console.error('panic sell after deposit', { attempt, blind, id: String(id), tick: panicTick }, e)
           const said = shapeRefusal(e)
-          const declined = /reject|denied|cancel/i.test(errText(e))
+          const declined = isUserRejection(e)
           // a stop refusal, the user's own no, or a transaction already sent is final; anything
           // else (a simulation refused before the wallet was asked) is most likely a lagging read
-          if (said || declined || broadcast || attempt >= 4) throw new Error(`Deposited, but the panic sell was not set${said ? `: ${said}` : declined ? ' (the signature was declined)' : ` (${errText(e).slice(0, 80)})`} — set it from the card.`)
+          if (said || declined || broadcast || blind) throw new Error(`Deposited, but the panic sell was not set${said ? `: ${said}` : declined ? ' (the signature was declined)' : ` (${errText(e).slice(0, 80)})`} — set it from the card.`)
           step('panic sell · the network is catching up, trying again')
           await new Promise((r) => setTimeout(r, 1500))
         }
