@@ -592,10 +592,17 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const [panicPrice, setPanicPrice] = useState('')
   // easy mode: a checkbox that keeps the price at a tenth under the band's lower edge
   // (owner, 2026-10-04: "automate this"); expert mode types a price, which unticks it
-  const [panicAuto, setPanicAuto] = useState(false)
+  // The box and the dial persist in this browser: a rebuilt form (the owner's deposit of
+  // 2026-10-06 ran with the box off while it had been ticked — a re-mount between the tick and
+  // the click resets every field) comes back as it was. Off by default on a fresh browser.
+  const [panicAuto, setPanicAuto] = useState(() => lsGet('ibex.panicAuto') === '1')
   // how far under the band the app puts it, in percent — the easy-mode dial (owner, 2026-10-05:
   // the checkbox alone had taken the number away); 1 to 90, a tenth by default
-  const [panicPct, setPanicPct] = useState('10')
+  const [panicPct, setPanicPct] = useState(() => lsGet('ibex.panicPct') ?? '10')
+  useEffect(() => { lsSet('ibex.panicAuto', panicAuto ? '1' : '0') }, [panicAuto])
+  useEffect(() => { lsSet('ibex.panicPct', panicPct) }, [panicPct])
+  // the trace for the next time: when this form is built and torn down
+  useEffect(() => { console.info(`deposit form built for ${vp.label} (${account})`); return () => console.info(`deposit form torn down for ${vp.label}`) }, [vp.label, account])
   const panicPctOk = Number.isFinite(Number(panicPct)) && Number(panicPct) >= 1 && Number(panicPct) <= 90
   const panicFactor = 1 - (panicPctOk ? Number(panicPct) : 10) / 100
   const panicTick = panicPrice !== '' ? shownPriceToTick(vp, Number(panicPrice)) : null
@@ -973,7 +980,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           await new Promise((r) => setTimeout(r, 1500))
         }
       }
-      setPanicPrice(''); setPanicAuto(false)
+      setPanicPrice('')   // the box stays as the user left it (persisted); the next form re-prices it
     }
     onDone()
   }) }
@@ -1419,7 +1426,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           <div className="depchoice">
             {plan && (
               <button className="act primaryact" disabled={bad || !!busy} onClick={() => submit('zap')}>
-                Balance &amp; deposit
+                Balance &amp; deposit{panicOn ? ' + panic sell' : ''}
               </button>
             )}
             <span className="dim depnote">
@@ -1431,7 +1438,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </div>
           <div className="depchoice">
             <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || !!busy} onClick={() => submit('single')}>
-              Deposit one-sided
+              Deposit one-sided{panicOn ? ' + panic sell' : ''}
             </button>
             <span className="dim depnote">
               {(() => {
@@ -1449,7 +1456,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       ) : (
         <div className="deprow">
           <button className="act primaryact" disabled={bad || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
-            {zapping ? 'Balance & deposit' : 'Deposit both tokens'}
+            {zapping ? 'Balance & deposit' : 'Deposit both tokens'}{panicOn ? ' + panic sell' : ''}
           </button>
           <span className="dim depnote">
             {zapping && 'swaps first, then deposits both sides — two signatures plus approvals'}
