@@ -852,7 +852,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     if (DEPOSIT_KIND === 'v2' && shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '') && !panicOn) {
       throw new Error(`The panic sell is ticked but not set — ${panicWrong ?? (!panicPctOk ? 'its percentage must be 1 to 90' : 'the pool price has not loaded yet; wait a moment')}. Fix it or untick the box, then deposit again. Nothing was sent.`)
     }
-    console.info('deposit', { mode, panicOn, panicTick, panicPrice, panicAuto })
+    console.info(`deposit mode=${mode} panicOn=${panicOn} panicAuto=${panicAuto} panicPrice=${panicPrice || '(empty)'} panicTick=${panicTick} pct=${panicPct} expert=${expert} shape=${shape}`)
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
     await refuseEarly(DEPOSIT_VAULT)
     await wrapIfNeeded()   // the WETH must exist before the zap can sell a slice of it
