@@ -2808,6 +2808,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
         <a href={`https://robinhoodchain.blockscout.com/address/${VAULT}`} target="_blank" rel="noreferrer">{V2_ON ? 'vault v1' : 'vault'}</a>
         {V2_ON && <a href={`https://robinhoodchain.blockscout.com/address/${VAULT2}`} target="_blank" rel="noreferrer">vault v2</a>}
         <span className="dim">{loading ? 'refreshing…' : 'updates every 20s'}{isOwner ? '' : ' · read-only'}</span>
+        <a href="#/docs/terms">© 2026 IBEX</a>
       </footer>
     </div>
   )

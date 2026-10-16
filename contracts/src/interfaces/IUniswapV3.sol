@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.20;
 
 /// @notice Minimal canonical Uniswap V3 interfaces for UniswapV3PositionAdapter.

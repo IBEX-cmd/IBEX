@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.20;
 
 /// @notice sqrt(1.0001^tick) in Q64.96, the Uniswap tick-to-price map. Ported from

@@ -35,6 +35,7 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
             target="_blank" rel="noreferrer">Contracts</a>
           <a href="https://x.com/IBEX_Robinhood" target="_blank" rel="noreferrer">X</a>
           <a href="https://t.me/IBEX_Portal" target="_blank" rel="noreferrer">Telegram</a>
+          <a href="#/docs/terms">Terms</a>
         </nav>
         {/* Accurate as of now: Claude proposes bands, the deterministic keeper
             executes. Revisit once the manager clears its validation gate. */}
@@ -47,7 +48,7 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
           </svg>
           AI-assisted band recommendations
         </span>
-        <span className="muted">Non-custodial · Chain 4663</span>
+        <span className="muted">© 2026 IBEX · Non-custodial · Chain 4663</span>
       </footer>
     </div>
   )

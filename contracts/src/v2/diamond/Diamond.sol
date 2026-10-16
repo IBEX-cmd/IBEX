@@ -1,6 +1,6 @@
 // Vendored from mudgen/diamond-3-hardhat (MIT, Nick Mudge 2021) on 2026-09-08. One change: the
 // bare `receive()` is removed — the vault never holds ETH and had no way to return it (V2 review).
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.0;
 
 /******************************************************************************\

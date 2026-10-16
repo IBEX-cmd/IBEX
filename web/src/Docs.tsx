@@ -40,6 +40,7 @@ const SECTIONS: [string, string][] = [
   ['contracts', 'Contracts'],
   ['audit', 'Security review'],
   ['disclaimer', 'Disclaimer'],
+  ['terms', 'Terms and licence'],
 ]
 
 /** Left-hand quick links with a scroll spy: the section currently under the
@@ -1550,12 +1551,38 @@ export default function Docs({ onHome, scrollTo = null }: {
           These pages change as the software does; the contracts on chain,
           not this text, are what binds.
         </p>
+
+        <h2 id="terms">Terms and licence</h2>
+        <p>
+          <strong>Using the contracts is permissionless.</strong> Anyone may
+          call the IBEX contracts on chain, with any software, on the terms
+          the contracts themselves enforce. Using this site means accepting
+          the <Jump to="disclaimer">disclaimer</Jump> above.
+        </p>
+        <p>
+          <strong>The code is licensed, not free for the taking.</strong>{' '}
+          Contracts deployed before 16 October 2026 were published under the
+          MIT licence and stay that way. Everything deployed or published from
+          that date on — contracts, keeper, this interface and these pages —
+          is licensed under the Business Source License 1.1: you may read,
+          copy and modify it for non-production use, and it turns into the MIT
+          licence on 16 October 2030. Running a copy of it as a product before
+          then needs a licence from us.
+        </p>
+        <p>
+          <strong>The name is ours.</strong> IBEX, the ibex mark and the look
+          of this site identify this project. No licence to them is given;
+          please do not present another product under them.
+        </p>
+        <p>
+          © 2026 IBEX. All rights reserved except as stated above.
+        </p>
       </main>
 
       </div>
       <footer className="dfoot">
         <button className="dback" onClick={onHome}>← IBEX</button>
-        <span>Non-custodial · Chain 4663</span>
+        <span>© 2026 IBEX · Non-custodial · Chain 4663</span>
       </footer>
     </div>
   )

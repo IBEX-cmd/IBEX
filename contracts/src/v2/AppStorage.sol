@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.20;
 
 import "../libraries/SnuggleTypes.sol";   // PoolConfig, shared with V1 so the satellite's views are identical

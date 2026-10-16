@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.20;
 
 /// @notice floor(a * b / d) with a 512-bit intermediate — Remco Bloemen's algorithm as
