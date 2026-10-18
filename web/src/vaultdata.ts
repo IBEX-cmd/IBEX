@@ -174,6 +174,7 @@ const IBM = '0x980dcf6766FA79f5Cf0c4AAdb3ab477ff15a9619' as const
 const GLD = '0xC9a981FEE1F9DEc688bb123ccDeCc63D0deBFC4e' as const
 const HIMS = '0xCceE82fE024c36fA15E1005edE3E9e4787e23D09' as const
 const DELTA = '0xe8ffd7e24187F72afB08d75B1bb13088A989a791' as const
+const INJOH = '0x2cC0FAC44B8252f6B10208B091aFf2c94B4da77D' as const
 const VIRTUAL = '0xc6911796042b15d7Fa4F6CDe69e245DdCd3d9c31' as const
 const COIN = '0x6330D8C3178a418788dF01a47479c0ce7CCF450b' as const
 const INTC = '0xc72b96e0E48ecd4DC75E1e45396e26300BC39681' as const    // Trump Media wrapper (scout candidate, listed 2026-09-04)
@@ -583,6 +584,13 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'WETH / DELTA · 1%', venue: 'uni',
     pool: '0xD64FbdA67E1015dF43Fa5e49F02cA844729E5F94',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'DELTA', decimals: 18, addr: DELTA },
+    tickSpacing: 200, gauged: false,
+  },
+  {
+    poolId: pid('uni:WETH/INJOH:f10000'),
+    label: 'WETH / INJOH · 1%', venue: 'uni',
+    pool: '0xB09fa4f04032b9d9e690ac4a1d29523b5f9A72DC',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'INJOH', decimals: 18, addr: INJOH },
     tickSpacing: 200, gauged: false,
   },
   {
