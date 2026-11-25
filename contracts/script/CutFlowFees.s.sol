@@ -31,7 +31,7 @@ interface IERC20Bal { function balanceOf(address) external view returns (uint256
 ///   forge create src/libraries/SnuggleRebalanceLib.sol:SnuggleRebalanceLib --rpc-url $RPC --private-key $DEPLOYER_PK
 ///
 ///   DIAMOND=0xb5f5… SATELLITE=0x3ef6… LIB=<step 0> ENTRY_BPS=100 EXIT_BPS=100 \
-///   forge script script/CutFlowFees.s.sol --rpc-url $RPC --fork-block-number $(cast block-number --rpc-url $RPC) \
+///   forge script script/CutFlowFees.s.sol:CutFlowFees --rpc-url $RPC --fork-block-number $(cast block-number --rpc-url $RPC) \
 ///     --libraries src/libraries/SnuggleRebalanceLib.sol:SnuggleRebalanceLib:$LIB \
 ///     --broadcast --private-key $DEPLOYER_PK
 ///

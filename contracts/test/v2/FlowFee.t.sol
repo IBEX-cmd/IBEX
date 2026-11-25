@@ -274,4 +274,65 @@ contract FlowFeeTest is GroupTest {
         assertEq(pf.positionOwner(id), alice, "still open");
         _clean();
     }
+
+    // ---------- the paths the Auditor's final read found untested ----------
+
+    function test_fee_entry_shapes_curveAndBidAsk_pay() public {
+        _feesOn(100, 100);
+        for (uint256 k; k < 2; k++) {
+            uint256 w0 = _bal(WETH, alice); uint256 u0 = _bal(USDG, alice);
+            uint256 tw = _bal(WETH, treasury); uint256 tu = _bal(USDG, treasury);
+            vm.prank(alice);
+            if (k == 0) sf.depositShape(_params(Strategy.Curve, 0.1 ether, 300e6, 20, 3, LibShapes.Side.Buy));
+            else sf.depositShape(_params(Strategy.BidAsk, 0.1 ether, 300e6, 5, 0, LibShapes.Side.Buy));
+            uint256 fw = _bal(WETH, treasury) - tw; uint256 fu = _bal(USDG, treasury) - tu;
+            assertTrue(fw > 0 && fu > 0, "a shape paid in both tokens");
+            _onePct(fw, w0 - _bal(WETH, alice) - fw, "WETH");
+            _onePct(fu, u0 - _bal(USDG, alice) - fu, "USDG");
+            _clean();
+        }
+    }
+
+    function test_fee_exit_limitClose_onFill_onePercentOfWhatTheSellProduced() public {
+        _feesOn(100, 100);
+        StrategyFacet.ShapeParams memory sell = _params(Strategy.Limit, 0.3 ether, 0, 5, 0, LibShapes.Side.Sell);
+        sell.closeOnFill = true;
+        vm.prank(alice);
+        uint256 id = sf.depositShape(sell);
+        _pushAbove(pf.getPosition(id).ranges[0].upper);
+        skip(600);
+        uint256 u0 = _bal(USDG, alice); uint256 w0 = _bal(WETH, alice);
+        uint256 tu = _bal(USDG, treasury); uint256 tw = _bal(WETH, treasury);
+        vm.recordLogs();
+        vm.prank(keeper);
+        kf.executeKeeperAction(id, 4);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(pf.positionOwner(id), address(0), "closed");
+        assertEq(_bal(WETH, alice), w0, "fully filled: no WETH back"); assertEq(_bal(WETH, treasury), tw);
+        uint256 fee = _bal(USDG, treasury) - tu;
+        assertTrue(fee > 0, "the fill paid");
+        _onePct(fee, _bal(USDG, alice) - u0, "USDG");
+        _treasuryFirst(logs, USDG, alice);
+        _clean();
+    }
+
+    function test_fee_exit_groupRebalanceDust_pays() public {
+        _feesOn(100, 100);
+        vm.prank(alice);
+        uint256 id = sf.depositShape(_params(Strategy.Curve, 0.3 ether, 900e6, 20, 2, LibShapes.Side.Buy));
+        Position memory p0 = pf.getPosition(id);
+        // GroupTest's dust fixture: a sliver of USDG under 1% of the group is refunded, not tailed
+        _nudgeBelow(p0.ranges[1].lower + 6);
+        vm.warp(block.timestamp + 600);
+        uint256 u0 = _bal(USDG, alice); uint256 tu = _bal(USDG, treasury);
+        vm.startPrank(keeper);
+        kf.executeKeeperAction(id, 1);
+        kf.executeKeeperAction(id, 2);
+        vm.stopPrank();
+        uint256 back = _bal(USDG, alice) - u0;
+        require(back > 0, "fixture: no dust came back");
+        _onePct(_bal(USDG, treasury) - tu, back, "the dust's exit fee");
+        assertEq(pf.positionOwner(id), alice, "still open");
+        _clean();
+    }
 }
