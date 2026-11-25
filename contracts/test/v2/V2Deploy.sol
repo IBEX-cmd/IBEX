@@ -36,7 +36,7 @@ library V2Deploy {
         a[0] = "transferOwnership(address)"; a[1] = "acceptOwnership()"; a[2] = "owner()"; a[3] = "pendingOwner()";
     }
     function adminSigs() internal pure returns (string[] memory a) {
-        a = new string[](34);
+        a = new string[](36);
         a[0] = "addPoolDirect(bytes32,address,address,address,uint24,int24,address,address,address)";
         a[1] = "removePool(bytes32)"; a[2] = "updatePoolRewardAdapter(bytes32,address)";
         a[3] = "setPerformanceFee(uint256)"; a[4] = "setConfig(uint24,uint24,uint256,uint32,uint256)";
@@ -50,6 +50,7 @@ library V2Deploy {
         a[24] = "referralFeeBps()"; a[25] = "twapInterval()"; a[26] = "slippageBps()"; a[27] = "rangeWidthBounds()";
         a[28] = "maxTotalPositions()"; a[29] = "totalPositions()"; a[30] = "paused()"; a[31] = "authorizedKeepers(address)";
         a[32] = "allowedPositionManagers(address)"; a[33] = "feeExempt(address)";
+        a[34] = "entryFeeBps()"; a[35] = "exitFeeBps()";   // the entry and exit fees as charged (2026-11)
     }
 
     function positionSigs() internal pure returns (string[] memory a) {
@@ -151,10 +152,11 @@ library V2Deploy {
         cut[0] = IDiamondCut.FacetCut(o.loupe, IDiamondCut.FacetCutAction.Add, selectors(loupeSigs()));
         cut[1] = IDiamondCut.FacetCut(o.ownership, IDiamondCut.FacetCutAction.Add, selectors(ownershipSigs()));
         cut[2] = IDiamondCut.FacetCut(o.admin, IDiamondCut.FacetCutAction.Add, selectors(adminSigs()));
-        // referrer(address) too: 35th admin selector, appended here to keep the array literal readable
-        bytes4[] memory adminSel = new bytes4[](35);
-        for (uint256 i = 0; i < 34; i++) adminSel[i] = cut[2].functionSelectors[i];
-        adminSel[34] = sel("referrer(address)");
+        // referrer(address) too: one more admin selector, appended here to keep the array literal readable
+        uint256 nAdmin = cut[2].functionSelectors.length;
+        bytes4[] memory adminSel = new bytes4[](nAdmin + 1);
+        for (uint256 i = 0; i < nAdmin; i++) adminSel[i] = cut[2].functionSelectors[i];
+        adminSel[nAdmin] = sel("referrer(address)");
         cut[2].functionSelectors = adminSel;
         bytes memory initData = abi.encodeCall(IbexV2Init.init, (treasury, keeper, satellite, stakingManager, positionManagers));
         IDiamondCut(address(o.diamond)).diamondCut(cut, o.init, initData);
