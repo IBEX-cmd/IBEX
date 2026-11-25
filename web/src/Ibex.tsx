@@ -433,7 +433,7 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
       </div>
       {isOwner && (
         <div className="tankact refrow">
-          <code className="reflink" title="Your referral link: a wallet that opens IBEX through it and makes its first deposit names you as referrer, permanently">{link}</code>
+          <code className="reflink" title="Your referral link: a wallet with no referrer yet that opens IBEX through it and then deposits names you as referrer, permanently">{link}</code>
           <button className="act" onClick={copy}>{copied ? 'copied' : 'copy link'}</button>
         </div>
       )}
