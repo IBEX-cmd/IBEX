@@ -1435,7 +1435,13 @@ export default function Docs({ onHome, scrollTo = null }: {
           instant admin powers are the brakes — pause, removing a pool,
           revoking a keeper, revoking a token allowance — and three small
           knobs: position caps, fee exemptions and clearing a referrer. None
-          of them can stop a withdrawal, and none of them can move funds. The
+          of them can stop a withdrawal, and none of them can move funds.
+          Pausing, or removing a pool, does pause the keeper&apos;s automatic
+          stop-loss sells until it is undone; your own withdrawal is never
+          paused. One switch sits outside the timelock: the zap that stop-loss
+          sells route through is owned by the operator&apos;s wallet, which can
+          turn those routes off at once. That can pause stop-loss sells; it
+          cannot move funds or stop a withdrawal. The
           performance fee (capped at 50% in the contract) and the tuning
           settings — allowed band widths, the price-check and slippage bounds
           — are queued too, so a fee change gets the same hour of notice as
@@ -1465,10 +1471,11 @@ export default function Docs({ onHome, scrollTo = null }: {
           mattered most, an instant brake that could block exits for the notice
           hour, is closed: the timelock contract was replaced the same evening.
           The emergency-unstake path that could strand a position if the gauge
-          refuses is fixed in a new adapter that every pool listed from now on
-          uses; the sixteen gauged pools listed before it keep the old adapter and a
-          runbook guard, because moving a live position between adapters is
-          what would strand it; and a handful of liveness edges remain. The full write-up, including what was checked and
+          refuses is fixed in a new adapter. On V1 the sixteen gauged pools
+          listed before the fix kept the old adapter and a runbook guard, because
+          moving a live position between adapters is what would strand it; every
+          IBEX V2 pool uses the fixed adapter, and V1 is now closed. A handful of
+          liveness edges remain. The full write-up, including what was checked and
           found sound and the short list left open, is{' '}
           <a href="/final_audit_2026-09-07.md" target="_blank" rel="noreferrer">
             final_audit_2026-09-07.md
