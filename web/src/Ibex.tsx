@@ -2534,7 +2534,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           {fmt(p.cumulativeFees1, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}
                         </span>
                         {((p.accrued0 ?? 0n) > 0n || (p.accrued1 ?? 0n) > 0n) && (
-                          <span title="swap fees sitting in the position's NFT, not yet collected: they reach you (minus the performance fee) at a claim, a re-cut or a close">
+                          <span title="swap fees sitting in the position's NFT, not yet collected: they reach you, net of any fee on earnings, at a claim, a re-cut or a close">
                             {' '}· accruing {fmt(p.accrued0 ?? 0n, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} · {fmt(p.accrued1 ?? 0n, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}
                           </span>
                         )}
@@ -2647,7 +2647,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           // realise fees without a rebalance or a close is
                           // the vault's harvest (gate-2 review 2026-09-07)
                           <button className="act" disabled={!!busy}
-                            title="collects the trading fees this position has earned so far, minus the performance fee"
+                            title="collects the trading fees this position has earned so far, net of any fee on earnings"
                             onClick={() => run(`claiming fees #${p.id}`, () => sendTx({
                               ...VAULT2_TARGET, functionName: 'harvest', args: [p.id],
                             }).catch((e) => { if (revertName(e) === 'NoFeesToHarvest') throw new Error('No fees to claim yet.'); throw e }))}>Claim fees</button>
