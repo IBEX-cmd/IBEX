@@ -410,10 +410,12 @@ function useFlowFees(owner?: `0x${string}` | null): [FlowFees | null, () => Prom
  *  sees no fee line). */
 const charged = (f: FlowFees | null, side: 'entryBps' | 'exitBps') => (f && f.known && !f.exempt ? f[side] : 0)
 /** Before a deposit or an add is sent: read the fees again, and stop if the entry fee is not the
- *  one the form was showing. Nothing has been sent at that point. */
+ *  one the form was showing — or if the vault did not answer, since the form keeps its last
+ *  known terms and would not say so (Checker, 2026-11-26). Nothing has been sent at that
+ *  point, and a deposit can always wait; no withdrawal goes through here. */
 async function sameEntryFee(shown: FlowFees | null, reread: () => Promise<FlowFees>) {
   const now = await reread()
-  if (!now.known) return   // no answer: the form already says the fees could not be read, or will
+  if (!now.known) throw new Error('Could not confirm the vault\'s fees just now. Nothing was sent — press again in a moment.')
   const a = charged(shown, 'entryBps'), b = charged(now, 'entryBps')
   if (a !== b) throw new Error(`The vault's entry fee is ${bpsPct(b)}% now — this form was showing ${a ? bpsPct(a) + '%' : 'none'}. Nothing was sent. Check the form, then press again.`)
 }
@@ -1125,7 +1127,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <span className="dim depnote">
           {charged(fees, 'entryBps') > 0 && <>entry fee: {bpsPct(fees!.entryBps)}% of what this deposit takes from your wallet, the rest goes into the pool — whatever the band refunds pays nothing</>}
           {charged(fees, 'entryBps') > 0 && charged(fees, 'exitBps') > 0 && <> · </>}
-          {charged(fees, 'exitBps') > 0 && <>exit fee: {bpsPct(fees!.exitBps)}% of what the position pays out when it closes</>}
+          {charged(fees, 'exitBps') > 0 && <>exit fee: {bpsPct(fees!.exitBps)}% of the principal the position pays out when it closes (earnings are not charged)</>}
         </span>
       )}
       <div className="deprow">
