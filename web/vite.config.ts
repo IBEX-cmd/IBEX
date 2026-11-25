@@ -11,5 +11,11 @@ export default defineConfig(({ mode }) => {
   if (mode !== 'fork' && (env.VITE_DEV_PK || env.VITE_RPC)) {
     throw new Error('VITE_DEV_PK / VITE_RPC are only allowed in --mode fork')
   }
+  // V2 is the only vault and the testnet has no built-in V2 addresses (net.ts): a testnet
+  // build without all three would have no vault at all
+  if (env.VITE_NET === 'testnet' && !(/^0x[0-9a-fA-F]{40}$/.test(env.VITE_VAULT2 || '') &&
+      /^0x[0-9a-fA-F]{40}$/.test(env.VITE_GAS_BANK2 || '') && /^\d+$/.test(env.VITE_VAULT2_BLOCK || ''))) {
+    throw new Error('a testnet build needs VITE_VAULT2, VITE_GAS_BANK2 and VITE_VAULT2_BLOCK')
+  }
   return { plugins: [react()] }
 })

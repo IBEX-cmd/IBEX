@@ -3,14 +3,14 @@ import { formatUnits, keccak256, parseUnits, toBytes, toEventSelector, type Tran
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
-  fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK, GAS_BANK_WRITE_ABI, incomeApr,
-  DEPOSIT_KIND, DEPOSIT_VAULT, GAS_BANK2, V2_ON, VAULT2, VAULT2_ABI, VAULT2_WRITE_ABI, vaultFor,
-  isStockPool, netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT, VAULT_ABI, VAULT_POOLS, VAULT_WRITE_ABI,
+  fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK_WRITE_ABI, incomeApr,
+  DEPOSIT_VAULT, GAS_BANK2, VAULT2, VAULT2_ABI, VAULT2_TARGET, VAULT2_WRITE_ABI,
+  isStockPool, netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, VAULT_POOLS,
   STOP_DEFAULT_BPS, STOP_SLIPPAGE_MAX_BPS, STOP_SLIPPAGE_MIN_BPS,
   STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
   ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
-  type VaultKind, type VaultPool, type VaultPosition,
+  type VaultPool, type VaultPosition,
 } from './vaultdata'
 import { centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
@@ -241,17 +241,15 @@ export const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v
  *  stuck on the first one ("zapping…") hid which prompt the wallet was holding (user, 2026-09-10). */
 type Runner = (label: string, fn: (step: (label: string) => void) => Promise<unknown>) => Promise<boolean>
 
-/** The deposit form writes to whichever vault takes NEW positions (V2 once live). */
-const DEPOSIT_ABI = DEPOSIT_KIND === 'v2' ? VAULT2_WRITE_ABI : VAULT_WRITE_ABI
-/** Per-card state key: V1 NFT ids and V2 position ids are different number
- *  spaces and can collide, so a card is keyed by vault and id together. */
-const pk = (p: VaultPosition) => `${p.kind}:${p.id}`
-/** Whether a position's emissions-or-fees choice is known: always on V1 (there is no
- *  choice there), on V2 only when the stakingEnabled read succeeded (gate 2 2026-09-17). */
-const choiceKnown = (p: VaultPosition) => p.kind === 'v1' || p.stakingEnabled !== undefined
+/** The deposit form writes to the diamond (V1 closed out 2026-11-25). */
+const DEPOSIT_ABI = VAULT2_WRITE_ABI
+/** Per-card state key. Kept as "v2:<id>" (the format from when V1 and V2 cards shared
+ *  the board) because it is also part of the PnL cache key: existing caches stay valid. */
+const pk = (p: VaultPosition) => `v2:${p.id}`
+/** Whether a position's emissions-or-fees choice is known: only when the
+ *  stakingEnabled read succeeded (gate 2 2026-09-17). */
+const choiceKnown = (p: VaultPosition) => p.stakingEnabled !== undefined
 
-/** One gas tank. Each vault meters through its own bank, so with V2 live a
- *  wallet can have two; the label says which. */
 /** One keeper move per shape, as the tank card prices it: a band re-centre, a
  *  three-shell curve re-cut, a bid-ask flank re-cut, a limit settlement — the
  *  form's defaults, from the same model as the form's own cost line (shapes.tsx,
@@ -267,16 +265,16 @@ const fmtMove = (wei: bigint, ethUsd: number | null) => {
   return usd >= 1 ? `$${usd.toFixed(2)}` : `${Math.round(usd * 100)}¢`
 }
 
-function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK, label = 'Keeper gas', baseFee = null, ethUsd = null }: {
+/** The keeper gas tank on the V2 gas bank. */
+function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK2, label = 'Keeper gas', baseFee = null, ethUsd = null }: {
   tank: { balance: bigint; floor: bigint; active: boolean } | null
   owner: `0x${string}`; isOwner: boolean; run: Runner; busy: string
   bank?: `0x${string}`; label?: string
   /** today's basefee and ETH price: with them the V2 card prices one move per shape */
   baseFee?: bigint | null; ethUsd?: number | null
 }) {
-  // V1's actions are ~0.85M gas; a V2 shape re-cut is 4–5M, so the V2 tank starts bigger
-  const isV2 = bank !== GAS_BANK
-  const [amt, setAmt] = useState(isV2 ? '0.01' : '0.002')
+  // a shape re-cut is 4–5M gas, so the suggested top-up is sized for several
+  const [amt, setAmt] = useState('0.01')
   if (!tank) return null
   const bal = Number(formatUnits(tank.balance, 18))
   const floor = Number(formatUnits(tank.floor, 18))
@@ -294,9 +292,9 @@ function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK, label = 'K
       <div className="tankbar"><div className="fill" style={{ width: `${pct}%` }} /></div>
       <div className="tankmeta">
         <span>{bal.toFixed(5)} ETH</span>
-        <span className="dim">floor {floor.toFixed(3)} · charged per action, withdraw any time{isV2 && baseFee == null && ' · a shape re-cut costs about 0.002–0.005 ETH: keep several of those'}</span>
+        <span className="dim">floor {floor.toFixed(3)} · charged per action, withdraw any time{baseFee == null && ' · a shape re-cut costs about 0.002–0.005 ETH: keep several of those'}</span>
       </div>
-      {isV2 && baseFee != null && (
+      {baseFee != null && (
         <div className="tankmoves dim"
           title="What one keeper move charges this tank at today's basefee, per shape: a band re-centre, a three-shell curve re-cut, a bid-ask flank re-cut, a limit-order settlement. From the same model as the deposit form's cost line; a busy block can double it. Keep several moves' worth in the tank.">
           one keeper move at today's gas · {SHAPE_MOVES.map(([name, st, n], i) => (
@@ -445,14 +443,10 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
   )
 }
 
-/** What "Move to V2" hands the deposit form after the V1 withdraw: the amounts
- *  that came back and the band the position had. */
-type MoveSeed = { key: string; poolId: string; account: string; v0: string; v1: string; widthPct: string; delay: number; auto: boolean; comp: boolean }
-
-function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, status, onDone, seed, onPreview, tank2, priceInfo }: {
+function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, status, onDone, onPreview, tank2, priceInfo }: {
   vp: VaultPool; account: `0x${string}`; balances: Balances | null
   recs: PoolRecs | null; recAge: string; expert: boolean; onExpert: (b: boolean) => void
-  run: Runner; busy: string; status: string; onDone: () => void; seed?: MoveSeed | null
+  run: Runner; busy: string; status: string; onDone: () => void
   /** the shape about to be minted, for the pool's chart (null = nothing to draw) */
   onPreview?: (r: ShapeRange[] | null) => void
   /** the V2 gas tank, when V2 takes the deposit: the form says so, and whether it is funded */
@@ -476,7 +470,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // for seventeen hours, 2026-09-17); the second click deposits anyway
   const [tankNudged, setTankNudged] = useState(false)
   const [tankAmt, setTankAmt] = useState('0.01')
-  const needTank = DEPOSIT_KIND === 'v2' && !!tank2 && !tank2.active
+  const needTank = !!tank2 && !tank2.active
   const nudge = () => { if (needTank && !tankNudged) { setTankNudged(true); return true } return false }
   // the referrer, read ONCE per form mount: what the form shows is what every submit
   // path signs, even if another tab stored a different ?ref= meanwhile (gate 2 2026-09-17)
@@ -485,7 +479,6 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const [zapOn, setZapOn] = useState(true)
   const [pool, setPool] = useState<{ tick: number; feePips: number; liquidity: number } | null>(null)
   // shapes (leg D): expert mode only, V2 only; simple mode always mints spot
-  const shapesOn = V2_ON && DEPOSIT_KIND === 'v2'
   const [shape, setShape] = useState<number>(STRATEGY_SPOT)
   const [shells, setShells] = useState(3)
   // limit: the user's side is "sell the base token above the price" or "buy it
@@ -519,31 +512,15 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const stopOn = shape === STRATEGY_LIMIT && sell && stopPrice !== '' && !stopWrong && stopTick !== null
   useEffect(() => { if (!expert) setShape(STRATEGY_SPOT) }, [expert])
 
-  // a move from V1 pre-fills the form with what the withdraw returned and the
-  // band it had; expert mode so the width is visible, zap off so nothing is
-  // swapped — the tokens are already in the right ratio for that band
+  // expert mode fills in its default band once (below)
   const seeded = useRef(false)
-  useEffect(() => {
-    // only this pool's and this wallet's seed: a stale one must not pre-fill
-    // another pool's form with the wrong tokens, or another account's form with
-    // the previous account's withdrawn amounts (reviews 2026-09-09)
-    if (!seed || seed.poolId.toLowerCase() !== vp.poolId.toLowerCase() || seed.account.toLowerCase() !== account.toLowerCase()) return
-    setV0(seed.v0); setV1(seed.v1); setWidthPct(seed.widthPct); setDelay(seed.delay)
-    setAuto(seed.auto); setComp(seed.comp); setProfile(null); setZapOn(false)
-    // the moved band is the user's, not the bare default: the profile
-    // auto-seed below must not replace a 2% / 15 min band with the balanced
-    // recommendation (fork rehearsal 2026-09-09)
-    seeded.current = true
-    onExpert(true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seed?.key])
 
   // the zap needs the live tick to size its swap, the shape preview to place
   // its ranges; refresh it per pool
   useEffect(() => {
     let live = true
     setPool(null)
-    const want = ZAP || (expert && shapesOn)
+    const want = ZAP || expert
     if (want) fetchZapPoolState(vp).then((s) => { if (live) setPool(s) })
     // keep the tick fresh while the form is open, in every mode: the zap plan, the
     // "match" ratio and the "fill both" line all read it, and a 2% band's split
@@ -554,7 +531,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       ? setInterval(() => { fetchZapPoolState(vp).then((s) => { if (live && s) setPool((prev) => prev && prev.tick === s.tick ? prev : s) }) }, 20_000)
       : null
     return () => { live = false; if (iv) clearInterval(iv) }
-  }, [vp, expert, shapesOn])
+  }, [vp, expert])
 
   // both modes start on the balanced recommendation. Simple mode re-selects it
   // whenever no profile is chosen; expert mode is seeded once, and only while
@@ -641,7 +618,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     : (inv ? panicTick <= panicBand[1] + vp.tickSpacing : panicTick >= panicBand[0] - vp.tickSpacing)
       ? `the panic sell must sit below the band — its lower edge is ${fmtShown(panicEdge!)} ${priceLabel(vp)}; ${panicSuggest} would be ${panicPctOk ? Number(panicPct) : 10}% under it`
     : null
-  const panicOn = DEPOSIT_KIND === 'v2' && shape === STRATEGY_SPOT && panicPrice !== '' && !panicWrong && panicTick !== null
+  const panicOn = shape === STRATEGY_SPOT && panicPrice !== '' && !panicWrong && panicTick !== null
   // simple mode keeps a 0.1% floor as a typo guard; expert mode goes down to the
   // vault's own floor (one tick spacing — snapWidth lifts anything smaller to it)
   // NaN (a letter in the field) must read as bad, not slip past both bounds (ultrareview 2026-10-04)
@@ -659,9 +636,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // the shape the diamond would mint at today's tick, for the chart and the text below
   const widthSpacings = Math.max(1, Math.round(effWidth / vp.tickSpacing))
   const preview = useMemo<ShapeRange[] | null>(() => {
-    if (!shapesOn || !expert || !pool || widthTooWide || widthTooNarrow || curveTooWide) return null
+    if (!expert || !pool || widthTooWide || widthTooNarrow || curveTooWide) return null
     return previewRanges(shape, pool.tick, vp.tickSpacing, widthSpacings, shells, contractSell)
-  }, [shapesOn, expert, pool, shape, widthSpacings, shells, contractSell, vp.tickSpacing, widthTooWide, widthTooNarrow, curveTooWide])
+  }, [expert, pool, shape, widthSpacings, shells, contractSell, vp.tickSpacing, widthTooWide, widthTooNarrow, curveTooWide])
   useEffect(() => { onPreview?.(shape === STRATEGY_SPOT ? null : preview) }, [preview, shape, onPreview])
 
   /** "lo – hi" in shown prices, whichever tick is which */
@@ -856,7 +833,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     // A panic sell that is asked for but not armed must stop the deposit, not be dropped in
     // silence (owner, 2026-10-05: a ticked box, a deposit, no stop and no message). Nothing
     // has been sent at this point.
-    if (DEPOSIT_KIND === 'v2' && shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '') && !panicOn) {
+    if (shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '') && !panicOn) {
       throw new Error(`The panic sell is ticked but not set — ${panicWrong ?? (!panicPctOk ? 'its percentage must be 1 to 90' : 'the pool price has not loaded yet; wait a moment')}. Fix it or untick the box, then deposit again. Nothing was sent.`)
     }
     console.info(`deposit mode=${mode} panicOn=${panicOn} panicAuto=${panicAuto} panicPrice=${panicPrice || '(empty)'} panicTick=${panicTick} pct=${panicPct} expert=${expert} shape=${shape}`)
@@ -917,7 +894,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         address: DEPOSIT_VAULT, abi: DEPOSIT_ABI, functionName: 'deposit',
         // the referrer travels only on the first deposit; the vault ignores it after that.
         // Choosing fees on a gauged pool takes the overload with the trailing flag (V2 only)
-        args: (DEPOSIT_KIND === 'v2' && vp.gauged && !stake
+        args: (vp.gauged && !stake
           ? [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, ref, false]
           : [vp.poolId, d0, d1, effWidth, BigInt(delay), auto, comp, deadline, ref]) as never,
       }, sent).catch(plain)
@@ -926,7 +903,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       hash = await sendTx({
         address: DEPOSIT_VAULT, abi: DEPOSIT_ABI, functionName: 'depositSingleSided',
         // choosing fees on a gauged pool takes the overload with the trailing flag (V2 only)
-        args: (DEPOSIT_KIND === 'v2' && vp.gauged && !stake
+        args: (vp.gauged && !stake
           ? [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, plainWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, ref, false]
           : [vp.poolId, tok.addr, d0 > 0n ? d0 : d1, plainWidth, BigInt(delay), mode === 'single' ? false : auto, comp, deadline, ref]) as never,
       }, sent).catch(plain)
@@ -1053,9 +1030,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           {expert ? 'switch to simple mode' : 'switch to expert mode'}
         </button>
       </div>
-      {DEPOSIT_KIND === 'v2' && (
-        // a V1 user with a funded V1 tank would otherwise open a V2 position kept from an
-        // empty V2 tank and never know why the keeper is silent (gate review 2026-09-09)
+      {(
+        // the tank a new position is kept from, and whether it is funded
         <span className={`depnote ${needTank ? 'warn' : 'dim'}`}>
           opens on IBEX V2 · kept from the V2 gas tank
           {tank2 ? (tank2.active
@@ -1233,7 +1209,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       )}
       {expert && (
         <>
-          {shapesOn && (
+          {(
             <div className="shapes">
               {[STRATEGY_SPOT, STRATEGY_CURVE, STRATEGY_BIDASK, STRATEGY_LIMIT].map((st) => (
                 <button key={st} type="button" className={`profile shape ${shape === st ? 'sel' : ''}`}
@@ -1353,7 +1329,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         )}
         <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
       </div>
-      {DEPOSIT_KIND === 'v2' && vp.gauged && (() => {   // every shape: the flag rides on depositShape too
+      {vp.gauged && (() => {   // every shape: the flag rides on depositShape too
         // the numbers behind the choice: this band's measured emissions against the swap
         // fees it would earn out of the gauge, from the same recorder window as the profiles
         const pr = recs ? (!expert && profile ? recs.profiles[profile] : recs.profiles.balanced) : null
@@ -1377,7 +1353,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </div>
         )
       })()}
-      {DEPOSIT_KIND === 'v2' && shape === STRATEGY_SPOT && (
+      {shape === STRATEGY_SPOT && (
         <div className="deprow opts">
           {expert ? (
             <label title={`Optional. If the price falls to this, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price. It needs one more signature after the deposit.`}>
@@ -1506,10 +1482,10 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
       <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
       <button className="act" disabled={bad || !!busy}
         onClick={() => run('saving parameters', () => sendTx({
-          ...vaultFor(p), functionName: 'updateParameters',
+          ...VAULT2_TARGET, functionName: 'updateParameters',
           args: [p.id, BigInt(delay), effWidth, auto, comp],
         }).catch((e) => { if (revertName(e) === 'InvalidShapeWidth') throw new Error(remintRefusal(e)); throw e })).then((ok) => { if (ok) onDone() })}>Save</button>
-      {p.kind === 'v2' && (
+      {(
         // V2's remint: save, then re-mint the band around the current price now.
         // The one thing it costs the user beyond gas is said before the click.
         <button className="act" disabled={bad || !!busy}
@@ -1517,8 +1493,8 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
           onClick={() => run('saving and applying now', async () => {
             const changed = effWidth !== p.widthBps || delay !== p.delaySec || auto !== p.autoSnuggle || comp !== p.autoCompound
             let saved = false
-            if (changed) { await sendTx({ ...vaultFor(p), functionName: 'updateParameters', args: [p.id, BigInt(delay), effWidth, auto, comp] }); saved = true }
-            await sendTx({ ...vaultFor(p), functionName: 'remint', args: [p.id] })
+            if (changed) { await sendTx({ ...VAULT2_TARGET, functionName: 'updateParameters', args: [p.id, BigInt(delay), effWidth, auto, comp] }); saved = true }
+            await sendTx({ ...VAULT2_TARGET, functionName: 'remint', args: [p.id] })
               .catch((e) => {
                 // the save is on chain either way; say so, and that it applies at the next rebalance
                 throw new Error((saved ? 'Settings saved (they apply at the next rebalance). The re-mint was refused: ' : '') + remintRefusal(e))
@@ -1528,9 +1504,7 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
       <span className="dim depnote">
         {p.ranges
           ? `Save alone applies the ${p.strategy === STRATEGY_CURVE ? 'core' : 'flank'} width at the next rebalance (whole tick spacings${p.strategy === STRATEGY_CURVE ? ', the outermost shell under the vault\'s cap' : ''}). Save and apply now re-cuts the whole group around the current price straight away (it counts as a rebalance); what the shape cannot hold is parked in a tail range, only dust comes back to your wallet.`
-          : p.kind === 'v2'
-          ? 'Save alone applies the width at the next rebalance. Save and apply now re-mints the band straight away with the tokens the position holds — the vault never swaps, so a position holding both tokens gets a band centred on the price, and one holding a single token (out of range) gets the whole width on that token\'s side, hugging the price, out of range until it moves back through. It counts as a rebalance; the share of your tokens the new band cannot hold comes back to your wallet.'
-          : 'a new width applies when the position next rebalances; the band you hold keeps its edges until then. To reshape it now, withdraw and deposit again.'}
+          : 'Save alone applies the width at the next rebalance. Save and apply now re-mints the band straight away with the tokens the position holds — the vault never swaps, so a position holding both tokens gets a band centred on the price, and one holding a single token (out of range) gets the whole width on that token\'s side, hugging the price, out of range until it moves back through. It counts as a rebalance; the share of your tokens the new band cannot hold comes back to your wallet.'}
       </span>
     </div>
   )
@@ -1675,7 +1649,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
       `The price moved — this band now needs more ${lacks} than you entered. Close and reopen Add funds to re-price.`)
 
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
-    const target = vaultFor(p)
+    const target = VAULT2_TARGET
     for (const [amt, tok] of [[a0, vp.token0], [a1, vp.token1]] as const) {
       if (amt <= 0n) continue
       const allowance = await client.readContract({
@@ -1747,12 +1721,9 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
 // performanceFeeBps (gate 2 2026-09-17: a hardcoded 0.96 would have gone silently wrong
 // after a queued fee change on either vault). 0.96 stands in only while a read fails.
 const NET_FALLBACK = 0.96
-async function fetchNetOf(): Promise<Record<VaultKind, number>> {
-  const net = async (vault: `0x${string}`) => {
-    try { return 1 - Number(await client.readContract({ address: vault, abi: VAULT_ABI, functionName: 'performanceFeeBps' })) / 10_000 }
-    catch { return NET_FALLBACK }
-  }
-  return { v1: await net(VAULT), v2: V2_ON ? await net(VAULT2!) : NET_FALLBACK }
+async function fetchNetOf(): Promise<number> {
+  try { return 1 - Number(await client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'performanceFeeBps' })) / 10_000 }
+  catch { return NET_FALLBACK }
 }
 
 /** The deposit trace (lineage → original amounts) and the deposit valued at
@@ -1851,8 +1822,8 @@ function loadTrace(p: VaultPosition, vp: VaultPool): Promise<DepositTrace> {
   const key = `${p.owner.toLowerCase()}:${pk(p)}`
   const hit = traceCache.get(key)
   if (hit && Date.now() - hit.at < TRACE_TTL_MS) return hit.t
-  const t = fetchDepositBase(p.id, p.owner, p.poolId, p.kind)
-    .then(async (base) => ({ base, real: base ? await fetchRealPnlInputs(base, vp, p.owner, p.kind).catch(() => null) : null }))
+  const t = fetchDepositBase(p.id, p.owner, p.poolId)
+    .then(async (base) => ({ base, real: base ? await fetchRealPnlInputs(base, vp, p.owner).catch(() => null) : null }))
     .catch(() => ({ base: null, real: null }))
   traceCache.set(key, { at: Date.now(), t })
   // a deposit made a minute ago is not in the box's index yet (it publishes
@@ -1910,11 +1881,11 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net }: {
   useEffect(() => {
     let on = true
     fetchIndexStatus().then((st) => {
-      const g = st?.[p.kind]?.generated
+      const g = st?.v2?.generated
       if (on) setHistAge(typeof g === 'number' ? Math.max(0, Math.floor(Date.now() / 1000 - g)) : null)
     })
     return () => { on = false }
-  }, [p.kind])
+  }, [])
 
   if (trace === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
   const base = trace.base, real = trace.real
@@ -2042,7 +2013,6 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const account = useAccount()
   const [addr, setAddr] = useState(params.get('a') || lsGet('ibex.addr') || '')
   const [positions, setPositions] = useState<VaultPosition[]>([])
-  const [tank, setTank] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
   // F8: wallet balances for EVERY vault pool's tokens, keyed by lowercased
   // address. The forms still receive a per-pool {eth, t0, t1} view (balFor),
   // so this scales to curated pools without touching DepositForm/AddFunds.
@@ -2050,20 +2020,14 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [poolState, setPoolState] = useState<Record<string, PoolState>>({})
   const [recs, setRecs] = useState<BandRecs | null>(null)
   const [upPrice, setUpPrice] = useState<number | null>(null)
-  const [netOf, setNetOf] = useState<Record<VaultKind, number>>({ v1: NET_FALLBACK, v2: NET_FALLBACK })
+  const [netOf, setNetOf] = useState<number>(NET_FALLBACK)
   const [ethUsd, setEthUsd] = useState<number | null>(null)
   const [baseFee, setBaseFee] = useState<bigint | null>(null)
   const [status, setStatus] = useState('')
   const [statusAt, setStatusAt] = useState('')   // the action the status belongs to, so a card can show it in place
   const [busy, setBusy] = useState('')
   const [loading, setLoading] = useState(false)
-  // a "move to V2" seed survives the route change to the pool page (the
-  // dashboard is keyed on the focused pool and remounts there — fork rehearsal
-  // 2026-09-09); sessionStorage so it dies with the tab, never with a reload
-  const [storedSeed] = useState((): MoveSeed | null => {   // read once per mount
-    try { const s = sessionStorage.getItem('ibex.moveSeed'); return s ? JSON.parse(s) as MoveSeed : null } catch { return null }
-  })
-  const [openForm, setOpenForm] = useState<string | null>(storedSeed?.poolId ?? null)
+  const [openForm, setOpenForm] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
   const [confirmW, setConfirmW] = useState<string | null>(null)
@@ -2071,14 +2035,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [stopEdit, setStopEdit] = useState<{ key: string; price: string; slip: string } | null>(null)
   const [pnlOpen, setPnlOpen] = useState<string | null>(null)
   const [tank2, setTank2] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
-  const [moveSeed, setMoveSeedState] = useState<MoveSeed | null>(storedSeed)
   // the deposit form's shape, drawn on the pool's chart before it is signed
   const [preview, setPreview] = useState<ShapeRange[] | null>(null)
   const [rangesOpen, setRangesOpen] = useState<string | null>(null)
-  const setMoveSeed = (s: MoveSeed | null) => {
-    setMoveSeedState(s)
-    try { if (s) sessionStorage.setItem('ibex.moveSeed', JSON.stringify(s)); else sessionStorage.removeItem('ibex.moveSeed') } catch { /* fine */ }
-  }
   const [expert, setExpertState] = useState(lsGet('ibex.mode') === 'expert')
   const setExpert = (b: boolean) => { setExpertState(b); lsSet('ibex.mode', b ? 'expert' : 'normal') }
   // one price chart at a time (2026-09-06): the pool the user is looking at. A
@@ -2145,16 +2104,15 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     let freshPositions: VaultPosition[] = []
     if (valid) {
       try {
-        const [pos, tk, tk2] = await Promise.all([
+        const [pos, tk2] = await Promise.all([
           fetchVaultPositions(addr as `0x${string}`),
-          fetchTank(addr as `0x${string}`),
-          V2_ON ? fetchTank(addr as `0x${string}`, GAS_BANK2!) : Promise.resolve(null),
+          fetchTank(addr as `0x${string}`, GAS_BANK2),
         ])
-        if (fresh()) { setPositions(pos); setTank(tk); setTank2(tk2) }
+        if (fresh()) { setPositions(pos); setTank2(tk2) }
         freshPositions = pos
       } catch (e) { firstErr = e }
     } else if (fresh()) {
-      setPositions([]); setTank(null); setTank2(null)
+      setPositions([]); setTank2(null)
     }
 
     // 2. pool state, only for the pools this view will actually show
@@ -2182,7 +2140,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     fetchUpPrice().then((v) => { if (fresh()) setUpPrice(v) }).catch(() => {})
     fetchNetOf().then((v) => { if (fresh()) setNetOf(v) }).catch(() => {})
     fetchEthPrice().then((v) => { if (fresh()) setEthUsd(v) }).catch(() => {})
-    if (V2_ON) client.getBlock({ blockTag: 'latest' }).then((b) => { if (fresh() && b.baseFeePerGas != null) setBaseFee(b.baseFeePerGas) }).catch(() => {})
+    client.getBlock({ blockTag: 'latest' }).then((b) => { if (fresh() && b.baseFeePerGas != null) setBaseFee(b.baseFeePerGas) }).catch(() => {})
 
     // 3. wallet balances, only for the tokens of rendered pools
     if (account && active.length > 0) {
@@ -2300,14 +2258,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       {busy && <div className="busy">{busy}…</div>}
       {status && <div className="err">{status}</div>}
 
-      {/* with V2 live the V2 tank is the one that matters for new positions; the V1
-          tank stays visible while the wallet still has V1 positions or gas in it */}
-      {valid && V2_ON && <TankCard tank={tank2} owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy}
-                                    bank={GAS_BANK2!} label="Keeper gas · V2" baseFee={baseFee} ethUsd={ethUsd} />}
-      {valid && (!V2_ON || positions.some((p) => p.kind === 'v1') || (tank?.balance ?? 0n) > 0n) && (
-        <TankCard tank={tank} owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy}
-                  label={V2_ON ? 'Keeper gas · V1' : 'Keeper gas'} />
-      )}
+      {valid && <TankCard tank={tank2} owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy}
+                          bank={GAS_BANK2} label="Keeper gas" baseFee={baseFee} ethUsd={ethUsd} />}
       {valid && <ReferralCard owner={addr as `0x${string}`} isOwner={isOwner} />}
       {!valid && (
         <div className="hint">
@@ -2365,7 +2317,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   {vp.gauged && <span className="tag">gauged</span>}
                   {isOwner && (
                     <button className="act newpos" disabled={!!busy}
-                      onClick={() => { setOpenForm(openForm === vp.poolId ? null : vp.poolId); setMoveSeed(null) }}>
+                      onClick={() => { setOpenForm(openForm === vp.poolId ? null : vp.poolId) }}>
                       {openForm === vp.poolId ? 'close' : '+ new position'}
                     </button>
                   )}
@@ -2417,9 +2369,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               {isOwner && openForm === vp.poolId && account && (
                 <DepositForm key={`${vp.poolId}:${account}`} vp={vp} account={account} balances={balFor(vp)}
                   recs={recs?.pools[vp.pool] ?? null} recAge={recAge}
-                  expert={expert} onExpert={setExpert} seed={moveSeed} onPreview={setPreview} tank2={tank2}
+                  expert={expert} onExpert={setExpert} onPreview={setPreview} tank2={tank2}
                   priceInfo={st ? { price, usd1: quoteUsd(vp, price, upPrice, ethUsd), ethUsd, baseFee } : undefined}
-                  run={run} busy={busy} status={status} onDone={() => { setOpenForm(null); setMoveSeed(null) }} />
+                  run={run} busy={busy} status={status} onDone={() => { setOpenForm(null) }} />
               )}
 
               {(!isOwner || mine.length === 0) && openForm !== vp.poolId && recs?.pools[vp.pool] && (
@@ -2448,8 +2400,6 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                     <div className="posrow">
                       <span className="pid">#{String(p.id)}</span>
                       <span className="flags">
-                        {V2_ON && <span className={`chip ${p.kind === 'v2' ? 'on' : ''}`}
-                                        title={p.kind === 'v2' ? 'held by IBEX V2' : 'held by IBEX V1 — new deposits open on V2'}>{p.kind === 'v2' ? 'V2' : 'V1'}</span>}
                         {p.ranges && (
                           // the shape badge: its name and the distribution glyph, so the shape reads in a list
                           <span className="chip shapechip" title={`${shapeName(p.strategy)}: ${SHAPE_BLURB[p.strategy]}`}>
@@ -2475,7 +2425,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         {/* the choice can be UNKNOWN (the read failed): then no chip claims a side and
                             the stake / switch / claim-fees buttons stay hidden, so nothing here can
                             reverse a choice the app cannot see (gate 2 2026-09-17) */}
-                        {vp.gauged && p.kind === 'v2' && (
+                        {vp.gauged && (
                           p.stakingEnabled === false
                             ? <span className="chip" title="the owner chose the pool's swap fees over UP emissions for this position (switchable below)">earning swap fees</span>
                             : p.stakingEnabled === true
@@ -2488,7 +2438,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       </span>
                       <span className="dim">{p.rebalances} rebalance{p.rebalances === 1 ? '' : 's'}</span>
                     </div>
-                    {st && <Range tick={st.tick} p={p} vp={vp} now={nowS} paused={(p.kind === 'v2' ? tank2 : tank)?.active === false} />}
+                    {st && <Range tick={st.tick} p={p} vp={vp} now={nowS} paused={tank2?.active === false} />}
                     {p.ranges && baseFee != null && (() => {
                       // the price of keeping this shape at today's gas (gate review 2026-09-09)
                       const wei = recutCostWei(recutGas(p.strategy, p.ranges.length), baseFee)
@@ -2502,7 +2452,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         </div>
                       )
                     })()}
-                    {p.kind === 'v2' && tank2 && !tank2.active && (
+                    {tank2 && !tank2.active && (
                       <div className="dim readonlynote warn">
                         the V2 gas tank is below its floor: the keeper does not rebalance
                         {isLimit ? ' or settle' : ''} this position until it is topped up (Keeper gas · V2, above)
@@ -2549,7 +2499,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           // of age and a priced position to mean anything
                           const ageDays = (Date.now() / 1000 - p.depositedAt) / 86400
                           if (!upPrice || !usd || ageDays < 1 / 24) return null
-                          const upUsd = Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * netOf[p.kind]
+                          const upUsd = Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * netOf
                           if (upUsd <= 0) return null
                           const apr = (upUsd / usd) / ageDays * 365 * 100   // fmtApr takes a percentage
                           return (
@@ -2563,7 +2513,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             unpriceable pool */}
                         {amt && usd1 != null && (
                           <RealPnlChip p={p} vp={vp} now={v0 + v1} usd1={usd1} ethUsd={ethUsd}
-                            rewardsUsdg={upPrice ? Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * netOf[p.kind] : 0} />
+                            rewardsUsdg={upPrice ? Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * netOf : 0} />
                         )}
                         {' '}
                         <button className="linkbtn" onClick={() => setPnlOpen(pnlOpen === pk(p) ? null : pk(p))}>
@@ -2611,7 +2561,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       </div>
                     )}
                     {pnlOpen === pk(p) && st && (
-                      <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} net={netOf[p.kind]} />
+                      <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} net={netOf} />
                     )}
                     {isOwner && (
                       <div className="posact">
@@ -2619,16 +2569,16 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           <button className="act primaryact" disabled={!!busy}
                             title="the deposit-time stake did not take; this stakes the position in the pool's gauge so it earns emissions"
                             onClick={() => run(`staking #${p.id}`, () => sendTx({
-                              ...vaultFor(p), functionName: 'stakePosition', args: [p.id],
+                              ...VAULT2_TARGET, functionName: 'stakePosition', args: [p.id],
                             }))}>Stake in gauge</button>
                         )}
                         {vp.gauged && p.staked && p.stakingEnabled !== false && (
                           <button className="act" disabled={!!busy}
                             onClick={() => run(`claiming #${p.id}`, () => sendTx({
-                              ...vaultFor(p), functionName: 'claimStakingRewards', args: [p.id],
+                              ...VAULT2_TARGET, functionName: 'claimStakingRewards', args: [p.id],
                             }))}>Claim rewards</button>
                         )}
-                        {vp.gauged && p.kind === 'v2' && choiceKnown(p) && (
+                        {vp.gauged && choiceKnown(p) && (
                           <button className="act ghosted" disabled={!!busy}
                             title={p.stakingEnabled === false
                               ? 'stakes the position in the gauge: from now it earns UP emissions and its swap fees go to the voters'
@@ -2637,20 +2587,20 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'setStaking', args: [p.id, p.stakingEnabled === false],
                             }))}>{p.stakingEnabled === false ? 'Earn UP instead' : 'Earn fees instead'}</button>
                         )}
-                        {(!vp.gauged || (p.kind === 'v2' && p.stakingEnabled === false)) && (
+                        {(!vp.gauged || p.stakingEnabled === false) && (
                           // fee-lane pools have no gauge, so the only way to
                           // realise fees without a rebalance or a close is
                           // the vault's harvest (gate-2 review 2026-09-07)
                           <button className="act" disabled={!!busy}
                             title="collects the trading fees this position has earned so far, minus the performance fee"
                             onClick={() => run(`claiming fees #${p.id}`, () => sendTx({
-                              ...vaultFor(p), functionName: 'harvest', args: [p.id],
+                              ...VAULT2_TARGET, functionName: 'harvest', args: [p.id],
                             }).catch((e) => { if (revertName(e) === 'NoFeesToHarvest') throw new Error('No fees to claim yet.'); throw e }))}>Claim fees</button>
                         )}
                         {!isLimit && (
                           <button className="act" disabled={!!busy}
                             onClick={() => run(`rebalancing #${p.id}`, () => sendTx({
-                              ...vaultFor(p), functionName: 'manualSnuggle', args: [p.id],
+                              ...VAULT2_TARGET, functionName: 'manualSnuggle', args: [p.id],
                             }).catch((e) => { throw new Error(rebalanceRefusal(e)) }))}>Rebalance now</button>
                         )}
                         {!isLimit && (
@@ -2667,49 +2617,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             {adding === pk(p) ? 'close' : 'Add funds'}
                           </button>
                         )}
-                        {V2_ON && p.kind === 'v1' && account && (
-                          // the "move to V2" helper: close on V1, then the deposit form opens
-                          // pre-filled with what came back and the band it had, aimed at V2
-                          <button className="act" disabled={!!busy}
-                            title="withdraws this position from V1 and pre-fills a V2 deposit with what comes back, same band"
-                            onClick={() => run(`moving #${p.id} to V2`, async () => {
-                              // the V1 close is irreversible (unstake, fees realised, NFT burnt): refuse
-                              // before it unless the diamond lists this pool (gate review 2026-09-09)
-                              const pc = await client.readContract({ address: VAULT2!, abi: VAULT2_ABI, functionName: 'approvedPools', args: [vp.poolId] }) as unknown as readonly unknown[]
-                              if (!pc[5]) throw new Error('This pool is not listed on IBEX V2 yet, so the position stays on V1 — nothing was changed.')
-                              let wdRcpt: TransactionReceipt | undefined
-                              const hash = await sendTx({ ...vaultFor(p), functionName: 'withdraw', args: [p.id, false] }, { onReceipt: (r) => { wdRcpt = r } })
-                                .catch((e) => {
-                                  if (revertName(e) === 'MinimumHoldTimeNotMet') throw new Error('Deposited less than a minute ago — withdrawals open one minute after a deposit. Try again shortly.')
-                                  throw e
-                                })
-                              const rcpt = wdRcpt ?? await client.getTransactionReceipt({ hash })   // sendTx's own receipt: a second fetch can miss on a lagging node
-                              // what came back = every token0/token1 transfer INTO the wallet in that
-                              // tx, whoever sent it: the principal comes straight from the pool
-                              // (NFPM.collect pays the owner), only the fee legs pass through the
-                              // vault (review 2026-09-09) — net of anything that left the wallet
-                              let r0 = 0n, r1 = 0n
-                              for (const l of rcpt.logs) {
-                                if (l.topics[0] !== TRANSFER_TOPIC || l.topics.length !== 3) continue
-                                const from = `0x${l.topics[1]!.slice(26)}`.toLowerCase()
-                                const to = `0x${l.topics[2]!.slice(26)}`.toLowerCase()
-                                const sign = to === account.toLowerCase() ? 1n : from === account.toLowerCase() ? -1n : 0n
-                                if (sign === 0n) continue
-                                if (l.address.toLowerCase() === vp.token0.addr.toLowerCase()) r0 += sign * BigInt(l.data)
-                                else if (l.address.toLowerCase() === vp.token1.addr.toLowerCase()) r1 += sign * BigInt(l.data)
-                              }
-                              if (r0 < 0n) r0 = 0n
-                              if (r1 < 0n) r1 = 0n
-                              setMoveSeed({ key: hash, poolId: vp.poolId, account, v0: formatUnits(r0, vp.token0.decimals), v1: formatUnits(r1, vp.token1.decimals),
-                                            widthPct: (p.widthBps / 100).toString(), delay: p.delaySec, auto: p.autoSnuggle, comp: p.autoCompound })
-                              setOpenForm(vp.poolId)
-                              // the pool's section on "my positions" disappears with its last
-                              // position, and the form with it (fork rehearsal 2026-09-09):
-                              // land on the pool page, where the form always exists
-                              location.hash = `#/app/${vp.poolId}`
-                            })}>Move to V2</button>
-                        )}
-                        {(isLimit || p.strategy === STRATEGY_SPOT) && p.kind === 'v2' && (() => {
+                        {(isLimit || p.strategy === STRATEGY_SPOT) && (() => {
                           // a limit order's stop sells the side it holds; a spot band's "panic sell"
                           // sells everything to the quote token once the price has fallen to it
                           const spot = !isLimit
@@ -2730,7 +2638,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                                   setStopEdit({ key: pk(p), price: p.stop ? shownAt(p.stop.tick) : prefill, slip: p.stop ? String(p.stop.slippageBps / 100) : String(STOP_DEFAULT_BPS / 100) })
                                 }}>{p.stop ? `Edit ${word}` : `Set ${word}`}</button>
                               {p.stop && <button className="act ghosted" disabled={!!busy}
-                                onClick={() => run(`removing the ${word} on #${p.id}`, () => sendTx({ ...vaultFor(p), functionName: 'setStop', args: [p.id, 0, 0] }))}>Remove {word}</button>}
+                                onClick={() => run(`removing the ${word} on #${p.id}`, () => sendTx({ ...VAULT2_TARGET, functionName: 'setStop', args: [p.id, 0, 0] }))}>Remove {word}</button>}
                             </>
                           )
                           const t = shownPriceToTick(vp, Number(stopEdit.price.replace(/,/g, '')))
@@ -2756,7 +2664,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               <input value={stopEdit.slip} inputMode="decimal" onChange={(e) => setStopEdit({ ...stopEdit, slip: e.target.value })} />
                               <span className="dim">% under the fair price</span>
                               <button className="act" disabled={!!busy || !ok} title={why ?? ''}
-                                onClick={() => run(`setting the ${word} on #${p.id}`, () => sendTx({ ...vaultFor(p), functionName: 'setStop', args: [p.id, t!, bps] })
+                                onClick={() => run(`setting the ${word} on #${p.id}`, () => sendTx({ ...VAULT2_TARGET, functionName: 'setStop', args: [p.id, t!, bps] })
                                   .catch((e) => { const said = shapeRefusal(e); throw said ? new Error(said) : e })).then(() => setStopEdit(null))}>Save {word}</button>
                               <button className="act ghosted" disabled={!!busy} onClick={() => setStopEdit(null)}>back</button>
                               {why && <span className="dim">{why}</span>}
@@ -2766,7 +2674,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         {confirmW === pk(p)
                           ? <button className="act danger" disabled={!!busy}
                               onClick={() => run(`withdrawing #${p.id}`, () => sendTx({
-                                ...vaultFor(p), functionName: 'withdraw', args: [p.id, false],
+                                ...VAULT2_TARGET, functionName: 'withdraw', args: [p.id, false],
                               }).catch((e) => {
                                 // the one-minute hold after a deposit (a same-block guard) is the
                                 // only refusal a withdraw can hit in normal use
@@ -2805,8 +2713,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       </div>
 
       <footer className="afoot">
-        <a href={`https://robinhoodchain.blockscout.com/address/${VAULT}`} target="_blank" rel="noreferrer">{V2_ON ? 'vault v1' : 'vault'}</a>
-        {V2_ON && <a href={`https://robinhoodchain.blockscout.com/address/${VAULT2}`} target="_blank" rel="noreferrer">vault v2</a>}
+        <a href={`https://robinhoodchain.blockscout.com/address/${VAULT2}`} target="_blank" rel="noreferrer">vault</a>
         <span className="dim">{loading ? 'refreshing…' : 'updates every 20s'}{isOwner ? '' : ' · read-only'}</span>
         <a href="#/docs/terms">© 2026 IBEX</a>
       </footer>

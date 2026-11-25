@@ -14,18 +14,11 @@ import { ContractFunctionExecutionError, ContractFunctionRevertedError, keccak25
  *  misses and the pool renders inactive, instead of a silent wrong-id read. */
 const pid = (preimage: string) => keccak256(toBytes(preimage))
 
-export const VAULT = NET.vault
-export const GAS_BANK = NET.gasBank
-/** IBEX V2 (the diamond) and its own gas bank; null until deployed (net.ts).
- *  While null nothing V2 renders and every write goes to V1 exactly as before. */
-export const VAULT2: `0x${string}` | null = NET.vault2
-export const GAS_BANK2: `0x${string}` | null = NET.gasBank2
+/** IBEX V2 (the diamond) and its gas bank: the only vault since V1 was closed out
+ *  (paused, swept, keeper revoked 2026-11-25). Built in for mainnet (net.ts). */
+export const VAULT2: `0x${string}` = NET.vault2
+export const GAS_BANK2: `0x${string}` = NET.gasBank2
 export const VAULT2_DEPLOY_BLOCK: bigint = NET.vault2DeployBlock
-// the deploy block is part of the switch: the PnL traces read logs from it, and a
-// zero would ask the relay for "before the vault" and get every V2 trace refused
-export const V2_ON = VAULT2 !== null && GAS_BANK2 !== null && VAULT2_DEPLOY_BLOCK > 0n
-
-export type VaultKind = 'v1' | 'v2'
 
 export const VAULT_ABI = [
   { name: 'positions', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }],
@@ -767,11 +760,9 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
 ]
 
 export interface VaultPosition {
-  /** which vault holds it; every write goes to that vault's address and ABI (vaultFor) */
-  kind: VaultKind
-  /** the key every action takes: V1's NFT id, V2's position id */
+  /** the key every action takes: the V2 position id */
   id: bigint
-  /** the range's NFT id (== id on V1) — what the NFPM, the gauge and the PnL trace key off */
+  /** the range's NFT id — what the NFPM and the gauge key off */
   tokenId: bigint
   poolId: `0x${string}`
   owner: `0x${string}`
@@ -847,40 +838,7 @@ export function positionHoldings(p: VaultPosition, tick: number): { amount0: num
  *  failure throws to the caller — a flaky RPC must never masquerade as an
  *  empty account. Cap matches the vault's own 500-per-user limit. */
 export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosition[]> {
-  const [v1, v2] = await Promise.all([fetchV1Positions(who), V2_ON ? fetchV2Positions(who) : Promise.resolve([])])
-  // V2 first: it is where new deposits go once it is live
-  return [...v2, ...v1]
-}
-
-/** The user's position ids on one vault, from its own per-user index. */
-async function enumerateIds(vault: `0x${string}`, who: `0x${string}`): Promise<bigint[]> {
-  const ids: bigint[] = []
-  const CHUNK = 50
-  for (let base = 0; base < 500; base += CHUNK) {
-    const chunk = await client.multicall({
-      contracts: Array.from({ length: CHUNK }, (_, j) => ({
-        address: vault, abi: VAULT_ABI, functionName: 'userPositions', args: [who, BigInt(base + j)],
-      } as const)),
-      allowFailure: true,
-    })
-    let ended = false
-    for (const c of chunk) {
-      if (c.status !== 'success') {
-        // only a contract REVERT is the end of the index. viem wraps every
-        // failure, transport included, in ContractFunctionExecutionError, so
-        // the distinction lives in its cause: a revert carries
-        // ContractFunctionRevertedError, a 429 on every URL an HttpRequestError.
-        // Reading the latter as "no positions" blanked the dashboard (audit
-        // 2026-09-07).
-        const cause = c.error instanceof ContractFunctionExecutionError ? c.error.cause : c.error
-        if (!(cause instanceof ContractFunctionRevertedError)) throw c.error
-        ended = true; break
-      }
-      ids.push(c.result as bigint)
-    }
-    if (ended) break
-  }
-  return ids
+  return fetchV2Positions(who)
 }
 
 /** Liquidity of each range NFT, read on the manager of its venue. tokenIds are
@@ -907,7 +865,7 @@ async function attachPendingUp(positions: VaultPosition[]) {
   await Promise.all(positions.map(async (pos) => {
     const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === pos.poolId.toLowerCase())
     if (!vp) return
-    const vault = pos.kind === 'v2' ? VAULT2! : VAULT
+    const vault = VAULT2
     if (pos.ranges) {
       // a shape: every range is its own stake; the group's UP is their sum and
       // the group counts as staked only when each of them is
@@ -924,35 +882,6 @@ async function attachPendingUp(positions: VaultPosition[]) {
     pos.pendingUp = r ?? 0n
     pos.staked = r !== null
   }))
-}
-
-async function fetchV1Positions(who: `0x${string}`): Promise<VaultPosition[]> {
-  const ids = await enumerateIds(VAULT, who)
-  if (!ids.length) return []
-  const rows = await client.multicall({
-    contracts: ids.map((id) => ({ address: VAULT, abi: VAULT_ABI, functionName: 'positions', args: [id] } as const)),
-    allowFailure: false,
-  })
-  const liq = await fetchLiquidity(rows.map((r, i) => ({ poolId: (r as readonly unknown[])[1] as string, tokenId: ids[i] })))
-  const positions: VaultPosition[] = rows.map((r, i) => {
-    const p = r as readonly unknown[]
-    return {
-      kind: 'v1' as const, id: p[0] as bigint,
-      tokenId: p[0] as bigint, poolId: p[1] as `0x${string}`, owner: p[2] as `0x${string}`,
-      widthBps: Number(p[3]), tickLower: Number(p[4]), tickUpper: Number(p[5]),
-      autoSnuggle: p[6] as boolean, autoCompound: p[7] as boolean,
-      delaySec: Number(p[8]), outOfRangeSince: Number(p[9]), rebalances: Number(p[10]),
-      depositedAt: Number(p[12]),
-      cumulativeFees0: p[13] as bigint, cumulativeFees1: p[14] as bigint,
-      cumulativeRewards: p[15] as bigint,
-      pendingUp: 0n,
-      staked: true,
-      liquidity: liq[i],
-      strategy: STRATEGY_SPOT,
-    }
-  }).reverse()
-  await attachPendingUp(positions)
-  return positions
 }
 
 type V2Range = { tokenId: bigint; lower: number; upper: number; weightBps: number; manager: `0x${string}` }
@@ -978,7 +907,7 @@ function groupBand(strategy: number, ranges: readonly { lower: number; upper: nu
  *  the unit (the ranges ride along for the chart and the per-range list). A
  *  position with no range left (a limit already settled) is not shown. */
 async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
-  const vault = VAULT2!
+  const vault = VAULT2
   const ids = [...(await client.readContract({ address: vault, abi: VAULT2_ABI, functionName: 'userPositions', args: [who] }) as readonly bigint[])]
   if (!ids.length) return []
   const rows = await client.multicall({
@@ -1045,7 +974,7 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
     const [tickLower, tickUpper] = groupBand(p.strategy, ranges)
     const spot = p.strategy === STRATEGY_SPOT
     return {
-      kind: 'v2' as const, id,
+      id,
       tokenId: ranges[0].tokenId, poolId: p.poolId, owner: p.owner,
       widthBps: Number(p.rangeWidthBps), tickLower, tickUpper,
       autoSnuggle: p.autoSnuggle, autoCompound: p.autoCompound,
@@ -1069,20 +998,12 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
   return positions
 }
 
-/** Where a position's writes go. */
-export function vaultFor(p: { kind: VaultKind }): { address: `0x${string}`; abi: typeof VAULT_WRITE_ABI | typeof VAULT2_WRITE_ABI } {
-  return p.kind === 'v2' ? { address: VAULT2!, abi: VAULT2_WRITE_ABI } : { address: VAULT, abi: VAULT_WRITE_ABI }
-}
-/** Where a NEW deposit goes: V2 once it is live, V1 until then. */
-// keyed on the WHOLE switch, not the vault address alone: with the bank or the
-// deploy block missing the app neither reads V2 positions nor funds the V2 tank,
-// and a deposit sent there would vanish from the dashboard (gate review 2026-09-09)
-export const DEPOSIT_VAULT: `0x${string}` = V2_ON ? VAULT2! : VAULT
-export const DEPOSIT_KIND: VaultKind = V2_ON ? 'v2' : 'v1'
+/** Where every position write and every new deposit goes: the diamond. */
+export const DEPOSIT_VAULT: `0x${string}` = VAULT2
 
-/** Gas tank state for a user on one bank (V1's by default; V2 has its own):
- *  balance, floor, and whether keeping is paused. */
-export async function fetchTank(who: `0x${string}`, bank: `0x${string}` = GAS_BANK) {
+/** Gas tank state for a user on the V2 gas bank: balance, floor, and whether
+ *  keeping is paused. */
+export async function fetchTank(who: `0x${string}`, bank: `0x${string}` = GAS_BANK2) {
   const [bal, floor] = await client.multicall({
     contracts: [
       { address: bank, abi: GAS_BANK_ABI, functionName: 'tank', args: [who] },
@@ -1264,6 +1185,8 @@ export const VAULT2_WRITE_ABI = [
   { name: 'setStaking', type: 'function', stateMutability: 'nonpayable',
     inputs: [{ type: 'uint256' }, { type: 'bool' }], outputs: [] },
 ] as const
+/** Where every position write goes: the diamond (V1 is closed out, 2026-11-25). */
+export const VAULT2_TARGET = { address: VAULT2, abi: VAULT2_WRITE_ABI } as const
 
 export const GAS_BANK_WRITE_ABI = [
   { name: 'depositGas', type: 'function', stateMutability: 'payable',
@@ -1285,7 +1208,6 @@ export const ERC20_ABI = [
 
 // ── PnL + recommendations ────────────────────────────────────────────────────
 
-export const VAULT_DEPLOY_BLOCK = 44108035n
 export const UP_USDG_V2 = '0x87086329B677c94dF4dA5DFE9a8DA90C73c535bf' as const
 
 const V2_PAIR_ABI = [
@@ -1316,43 +1238,21 @@ export async function fetchEthPrice(): Promise<number | null> {
   return vp.token0.symbol === 'WETH' ? price : price > 0 ? 1 / price : null
 }
 
-const REBALANCED_EVT = {
-  name: 'SnuggleRebalanced', type: 'event',
-  inputs: [
-    { name: 'oldTokenId', type: 'uint256', indexed: true },
-    { name: 'newTokenId', type: 'uint256', indexed: true },
-    { name: 'owner', type: 'address', indexed: true },
-    { name: 'newTickLower', type: 'int24' }, { name: 'newTickUpper', type: 'int24' },
-    { name: 'protocolFee0', type: 'uint256' }, { name: 'protocolFee1', type: 'uint256' },
-    { name: 'wasManual', type: 'bool' }, { name: 'totalRebalances', type: 'uint32' },
-  ],
-} as const
 
-const CREATED_EVT = {
-  name: 'PositionCreated', type: 'event',
-  inputs: [
-    { name: 'tokenId', type: 'uint256', indexed: true },
-    { name: 'owner', type: 'address', indexed: true },
-    { name: 'poolId', type: 'bytes32', indexed: true },
-    { name: 'tickLower', type: 'int24' }, { name: 'tickUpper', type: 'int24' },
-    { name: 'liquidity', type: 'uint128' }, { name: 'autoSnuggleEnabled', type: 'bool' },
-  ],
-} as const
 
 const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 
 export interface PnlBase {
   amount0: bigint; amount1: bigint
   rootId: bigint; txHash: `0x${string}`; poolId: `0x${string}`
-  /** block of the original deposit, and every tokenId the position has had
-   *  since (current first, original last) — the real-PnL trace keys off both */
+  /** block of the original deposit, and the ids the real-PnL trace keys off
+   *  (a V2 position id never changes, so this is just that id) */
   block: bigint; lineage: bigint[]
 }
 
-/** Trace a live tokenId back through its rebalance lineage to the original
- *  deposit, then read the exact deposited amounts from that transaction's
- *  owner→vault ERC20 transfers. Pure event reads — works for any viewer. */
-const CREATED_TOPIC = '0x122df793e932991c659ba0d9c044844fa40f9e9d8ef31c49a72f20eaf0731064'
+/** Find a position's original deposit from its creation event, then read the
+ *  exact deposited amounts from that transaction's owner→vault ERC20 transfers.
+ *  Pure event reads — works for any viewer. */
 
 /** V2's creation event: the position id is the key and never changes, so the
  *  trace is one log — no lineage walk. */
@@ -1370,34 +1270,18 @@ const CREATED_V2_EVT = {
 const CREATED_V2_TOPIC = '0x1e6ef06fa06eece793902e47d72efe539f3891c9645b389e91d80e51d0e01237'
 
 export async function fetchDepositBase(
-  id: bigint, owner: `0x${string}`, expectPoolId?: `0x${string}`, kind: VaultKind = 'v1',
+  id: bigint, owner: `0x${string}`, expectPoolId?: `0x${string}`,
 ): Promise<PnlBase | null> {
-  const vault = kind === 'v2' ? VAULT2! : VAULT
-  const fromBlock = kind === 'v2' ? VAULT2_DEPLOY_BLOCK : VAULT_DEPLOY_BLOCK
-  let root = id
+  const vault = VAULT2
+  const fromBlock = VAULT2_DEPLOY_BLOCK
+  // a V2 position id survives every rebalance: the trace is the id itself, no NFT lineage
+  const root = id
   const lineage = [id]
-  if (kind === 'v1') {
-    const rebals = await logClient.getLogs({
-      address: vault, event: REBALANCED_EVT, args: { owner },
-      fromBlock, toBlock: 'latest',
-    })
-    const oldByNew = new Map<bigint, bigint>()
-    for (const l of rebals) {
-      if (l.args.newTokenId !== undefined && l.args.oldTokenId !== undefined)
-        oldByNew.set(l.args.newTokenId, l.args.oldTokenId)
-    }
-    for (let i = 0; i < 100000 && oldByNew.has(root); i++) { root = oldByNew.get(root)!; lineage.push(root) }
-  }
-
-  const created = kind === 'v2'
-    ? await logClient.getLogs({ address: vault, event: CREATED_V2_EVT, args: { positionId: root }, fromBlock, toBlock: 'latest' })
-    : await logClient.getLogs({ address: vault, event: CREATED_EVT, args: { tokenId: root }, fromBlock, toBlock: 'latest' })
+  const created = await logClient.getLogs({ address: vault, event: CREATED_V2_EVT, args: { positionId: root }, fromBlock, toBlock: 'latest' })
   if (!created.length) return null
-  const createdTopic = kind === 'v2' ? CREATED_V2_TOPIC : CREATED_TOPIC
+  const createdTopic = CREATED_V2_TOPIC
   const poolId = created[0].args.poolId as `0x${string}`
-  // lineage-poisoning guard: tokenIds are per-NFPM and can collide across
-  // venues, so a walk can jump chains — a root in a different pool than the
-  // queried position means the trace is wrong, not the deposit
+  // a position created in a different pool than the card's means the trace is wrong
   if (expectPoolId && poolId.toLowerCase() !== expectPoolId.toLowerCase()) return null
   const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === poolId.toLowerCase())
   if (!vp) return null
@@ -1583,24 +1467,24 @@ export interface RealPnlInputs {
  *  Cached a minute. The relay serves its last good index for up to a day, so a
  *  panel that sums that history must be able to say it is behind. */
 let indexStatusAt = 0
-let indexStatusP: Promise<Record<VaultKind, { head: number | null; generated: number } | null> | null> | null = null
-export function fetchIndexStatus(): Promise<Record<VaultKind, { head: number | null; generated: number } | null> | null> {
+type IndexHead = { head: number | null; generated: number } | null
+let indexStatusP: Promise<{ v2: IndexHead } | null> | null = null
+export function fetchIndexStatus(): Promise<{ v2: IndexHead } | null> {
   if (!import.meta.env.PROD || IS_TESTNET || typeof location === 'undefined') return Promise.resolve(null)
   if (indexStatusP && Date.now() - indexStatusAt < 60_000) return indexStatusP
   indexStatusAt = Date.now()
   indexStatusP = fetch(`${location.origin}/api/rpc?status=1`, { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
-    .then((j) => (j && typeof j === 'object' ? { v1: j.v1 ?? null, v2: j.v2 ?? null } : null))
+    .then((j) => (j && typeof j === 'object' ? { v2: j.v2 ?? null } : null))
     .catch(() => null)
   return indexStatusP
 }
 
-export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0x${string}`, kind: VaultKind = 'v1'): Promise<RealPnlInputs | null> {
+export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0x${string}`): Promise<RealPnlInputs | null> {
   const HUBS = new Set(['USDG', 'WETH', 'UP'])
-  // each vault meters gas through its own bank; the V2 bank's ActionCharged
-  // names the POSITION id, which is what base.lineage holds for a V2 trace
-  const bank = kind === 'v2' ? GAS_BANK2! : GAS_BANK
-  const fromBlock = kind === 'v2' ? VAULT2_DEPLOY_BLOCK : VAULT_DEPLOY_BLOCK
+  // the V2 bank's ActionCharged names the POSITION id, which is what base.lineage holds
+  const bank = GAS_BANK2
+  const fromBlock = VAULT2_DEPLOY_BLOCK
   const [priceAt, blk, charged] = await Promise.all([
     fetchPoolPriceAt(vp.pool, vp.token0.decimals, vp.token1.decimals, base.block),
     client.getBlock({ blockNumber: base.block }),
@@ -1852,7 +1736,7 @@ const gaugeInfo = new Map<string, { gauge: `0x${string}`; adapter: `0x${string}`
  *  know the position — the deposit-time stake failed (a documented live case)
  *  and it earns nothing until stakePosition() is called. A transport failure
  *  reads as 0n, never as unstaked (audit 2026-09-07). */
-export async function fetchPendingUp(vp: VaultPool, tokenId: bigint, vault: `0x${string}` = VAULT): Promise<bigint | null> {
+export async function fetchPendingUp(vp: VaultPool, tokenId: bigint, vault: `0x${string}` = VAULT2): Promise<bigint | null> {
   if (!vp.gauged || !NET.voter) return 0n
   try {
     // each vault stakes through its own reward adapter, and the gauge's earned()

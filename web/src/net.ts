@@ -12,22 +12,34 @@ export const IS_TESTNET = import.meta.env.VITE_NET === 'testnet'
  *  identifier, not a secret. An env value overrides it. */
 export const WC_PROJECT_ID: string = import.meta.env.VITE_WC_PROJECT_ID ?? 'd22add412ef82a7fee111dd7da9ce7b7'   // Reown project "IBEX", domain-allowlisted to ibex.farm
 
-/** IBEX V2 (the diamond) beside V1. Null until deployed: every V2 surface in the
- *  app is hidden while these are null, so the build is inert. Set at deploy time
- *  (here, with the deploy block) or per build through VITE_VAULT2 / VITE_GAS_BANK2 /
- *  VITE_VAULT2_BLOCK for a preview against a fork. */
+/** IBEX V2 (the diamond): the product's only vault since V1 was closed out (paused, swept
+ *  and its keeper revoked 2026-11-25). Mainnet's addresses are BUILT IN: until then they
+ *  came only from VITE_VAULT2 / VITE_GAS_BANK2 / VITE_VAULT2_BLOCK, and a build missing one
+ *  silently sent every deposit to V1 (Auditor 2026-11-25). Those variables now override
+ *  only in a dev or fork build (a rehearsal against a fork); a production mainnet build
+ *  ignores them. The testnet has no built-in V2: vite.config.ts fails that build without them. */
+const MAINNET_V2 = {
+  vault2: '0xb5f57050a16fa7054fdf59b241f34ac99b713369' as `0x${string}`,
+  gasBank2: '0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341' as `0x${string}`,
+  vault2DeployBlock: 58689789n,
+}
 // static `import.meta.env.VITE_*` reads only: a dynamic `env[k]` makes Vite emit
 // the WHOLE env object into the bundle, stray build-time variables included
 // (review 2026-09-09)
 const addr = (v: string | undefined): `0x${string}` | null =>
   v && /^0x[0-9a-fA-F]{40}$/.test(v) ? (v as `0x${string}`) : null
-const V2 = {
+const envV2 = {
   vault2: addr(import.meta.env.VITE_VAULT2),
   gasBank2: addr(import.meta.env.VITE_GAS_BANK2),
   // validated like the addresses: a stray comma in the env threw at module load
-  // and white-paged the whole site, V1 included (gate review 2026-09-09)
+  // and white-paged the whole site (gate review 2026-09-09)
   vault2DeployBlock: /^\d+$/.test(import.meta.env.VITE_VAULT2_BLOCK || '') ? BigInt(import.meta.env.VITE_VAULT2_BLOCK) : 0n,
 }
+const devOverride = import.meta.env.DEV && envV2.vault2 !== null && envV2.gasBank2 !== null && envV2.vault2DeployBlock > 0n
+const V2 = IS_TESTNET
+  // the testnet build is refused without all three (vite.config.ts), so these are set
+  ? { vault2: envV2.vault2!, gasBank2: envV2.gasBank2!, vault2DeployBlock: envV2.vault2DeployBlock }
+  : devOverride ? { vault2: envV2.vault2!, gasBank2: envV2.gasBank2!, vault2DeployBlock: envV2.vault2DeployBlock } : MAINNET_V2
 
 export const NET = IS_TESTNET ? {
   ...V2,
@@ -35,8 +47,6 @@ export const NET = IS_TESTNET ? {
   name: TESTNET.name,
   rpcs: TESTNET.rpcs as unknown as string[],
   explorer: TESTNET.explorer,
-  vault: TESTNET.vault as `0x${string}`,
-  gasBank: TESTNET.gasBank as `0x${string}`,
   zap: TESTNET.zap as `0x${string}` | null,
   weth: TESTNET.weth as `0x${string}`,
   usdg: TESTNET.usdg as `0x${string}`,
@@ -61,8 +71,6 @@ export const NET = IS_TESTNET ? {
     ? [String(import.meta.env.VITE_RPC)]
     : ['https://robinhood-rpc.publicnode.com', 'https://rpc.mainnet.chain.robinhood.com'],
   explorer: 'https://robinhoodchain.blockscout.com',
-  vault: '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed' as `0x${string}`,
-  gasBank: '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1' as `0x${string}`,
   zap: '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f' as `0x${string}` | null,
   weth: '0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73' as `0x${string}`,
   usdg: '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168' as `0x${string}`,

@@ -31,7 +31,7 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
       <footer className="lfoot">
         <nav className="flinks">
           <a href="#/docs">Docs</a>
-          <a href="https://robinhoodchain.blockscout.com/address/0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed"
+          <a href="https://robinhoodchain.blockscout.com/address/0xb5f57050a16fa7054fdf59b241f34ac99b713369"
             target="_blank" rel="noreferrer">Contracts</a>
           <a href="https://x.com/IBEX_Robinhood" target="_blank" rel="noreferrer">X</a>
           <a href="https://t.me/IBEX_Portal" target="_blank" rel="noreferrer">Telegram</a>

@@ -10,7 +10,7 @@
 // show a referrer what came of it.
 import { isAddress, getAddress, parseAbiItem } from 'viem'
 import { client, logClient, UP_TOKEN } from './chain'
-import { DEPOSIT_VAULT, V2_ON, VAULT, VAULT2, VAULT2_DEPLOY_BLOCK, VAULT_ABI, VAULT_DEPLOY_BLOCK, VAULT_POOLS } from './vaultdata'
+import { VAULT2, VAULT2_DEPLOY_BLOCK, VAULT_ABI, VAULT_POOLS } from './vaultdata'
 
 const REF_KEY = 'ibex.ref'
 
@@ -45,8 +45,6 @@ export function referrerFor(account: `0x${string}` | null | undefined): `0x${str
 export const referralLink = (addr: string) => `${location.origin}/?ref=${addr}#/pools`
 
 const REFERRER_SET = parseAbiItem('event ReferrerSet(address indexed user, address indexed referrer)')
-const CREATED = parseAbiItem('event PositionCreated(uint256 indexed tokenId, address indexed owner, bytes32 indexed poolId, int24 tickLower, int24 tickUpper, uint128 liquidity, bool autoSnuggleEnabled)')
-const REBALANCED = parseAbiItem('event SnuggleRebalanced(uint256 indexed oldTokenId, uint256 indexed newTokenId, address indexed owner, int24 newTickLower, int24 newTickUpper, uint256 protocolFee0, uint256 protocolFee1, bool wasManual, uint32 totalRebalances)')
 // the UP (reward) leg of the fee, paid and logged by the vault's rebalance library
 const FEE_COLLECTED = parseAbiItem('event PerformanceFeeCollected(uint256 indexed tokenId, address indexed token, uint256 feeAmount, uint256 treasuryAmount, uint256 referralAmount)')
 // the trading-fee leg (token0/token1), paid and logged by the StakingManager —
@@ -86,35 +84,18 @@ const chunk = <T,>(xs: T[], n: number) => xs.reduce<T[][]>((acc, x, i) => (i % n
  *  collections on those positions that carried a referral share. */
 export async function fetchReferralStats(addr: `0x${string}`): Promise<ReferralStats> {
   const zero = '0x0000000000000000000000000000000000000000'
-  // each vault keeps its own referrer record (set at the wallet's first deposit on
-  // THAT vault); with V2 live the card reads both — V1's first, then the diamond's
-  // (the diamond answers V1's referrer / fee views) (gate review 2026-09-09).
-  // The share and fee quoted are the DEPOSIT vault's — the one a referred wallet's
-  // first deposit lands on — not V1's for good (gate 2 2026-09-17)
-  const [referredBy1, shareBps, feeBps, referredBy2] = await Promise.all([
-    client.readContract({ address: VAULT, abi: VAULT_ABI, functionName: 'referrer', args: [addr] }) as Promise<`0x${string}`>,
-    client.readContract({ address: DEPOSIT_VAULT, abi: VAULT_ABI, functionName: 'referralFeeBps' }) as Promise<bigint>,
-    client.readContract({ address: DEPOSIT_VAULT, abi: VAULT_ABI, functionName: 'performanceFeeBps' }) as Promise<bigint>,
-    V2_ON ? client.readContract({ address: VAULT2!, abi: VAULT_ABI, functionName: 'referrer', args: [addr] }) as Promise<`0x${string}`> : Promise.resolve(zero as `0x${string}`),
+  // the diamond keeps the referrer record (set at a wallet's first deposit) and answers
+  // the same referrer / fee views V1 did; V1 is closed out (2026-11-25), and until then
+  // its record won over V2's, so a V1 referral named the wrong referrer (Auditor)
+  const [referredByV2, shareBps, feeBps] = await Promise.all([
+    client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'referrer', args: [addr] }) as Promise<`0x${string}`>,
+    client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'referralFeeBps' }) as Promise<bigint>,
+    client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'performanceFeeBps' }) as Promise<bigint>,
   ])
-  const setLogs = await retry(() => logClient.getLogs({ address: VAULT, event: REFERRER_SET, args: { referrer: addr }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' }))
-  const setLogs2 = V2_ON
-    ? await retry(() => logClient.getLogs({ address: VAULT2!, event: REFERRER_SET, args: { referrer: addr }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' }))
-    : []
-  const referred = [...new Set([...setLogs, ...setLogs2].map((l) => getAddress(l.args.user!)))]
-  // payouts from both vaults: V1's positions by NFT lineage, V2's by position id
-  // (the V2 legs were not totalled until 2026-09-17)
-  const referredV1 = [...new Set(setLogs.map((l) => getAddress(l.args.user!)))]
-  const referredV2 = [...new Set(setLogs2.map((l) => getAddress(l.args.user!)))]
-  const paid1 = referredV1.length ? await paidTo(addr, referredV1) : []
-  const paid2 = referredV2.length ? await paidToV2(addr, referredV2) : []
-  const merged = new Map<string, ReferralStats['paid'][number]>()
-  for (const p of [...paid1, ...paid2]) {
-    const k = p.token.toLowerCase(), prev = merged.get(k)
-    merged.set(k, prev ? { ...prev, amount: prev.amount + p.amount } : p)
-  }
-  const paid = [...merged.values()]
-  const referredBy = referredBy1.toLowerCase() !== zero ? getAddress(referredBy1) : referredBy2.toLowerCase() !== zero ? getAddress(referredBy2) : null
+  const setLogs = await retry(() => logClient.getLogs({ address: VAULT2, event: REFERRER_SET, args: { referrer: addr }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' }))
+  const referred = [...new Set(setLogs.map((l) => getAddress(l.args.user!)))]
+  const paid = referred.length ? await paidToV2(addr, referred) : []
+  const referredBy = referredByV2.toLowerCase() !== zero ? getAddress(referredByV2) : null
   return { referredBy, shareBps: Number(shareBps), feeBps: Number(feeBps), referred, paid }
 }
 
@@ -127,29 +108,6 @@ async function retry<T>(fn: () => Promise<T>): Promise<T> {
 
 const POOL_TOKENS: Record<string, [`0x${string}`, `0x${string}`]> = Object.fromEntries(
   VAULT_POOLS.map((p) => [p.poolId.toLowerCase(), [p.token0.addr, p.token1.addr]]))
-
-/** What the vault and the StakingManager actually paid `addr` as referrer for
- *  the positions of `referred`, per token: the UP leg from the vault's
- *  PerformanceFeeCollected, the trading-fee legs from the StakingManager's
- *  ProtocolFeesDistributed (attributed to the pool's token0/token1), minus the
- *  shares each logged as undeliverable. Exported for the dev-page check. */
-export async function paidTo(addr: `0x${string}`, referred: `0x${string}`[]): Promise<ReferralStats['paid']> {
-  const sm = await client.readContract({ address: VAULT, abi: VAULT_ABI, functionName: 'stakingManager' }) as `0x${string}`
-  // every position the referred wallets ever held, with its pool: created ids
-  // carry the pool; a rebalance successor inherits its predecessor's
-  const poolOf = new Map<bigint, string>()
-  const rebal: { block: bigint; idx: number; oldId: bigint; newId: bigint }[] = []
-  for (const owners of chunk(referred, 8)) {   // the relay caps a topic list at 8
-    // one query at a time: the public RPCs behind the relay throttle bursts of log queries per IP
-    const created = await retry(() => logClient.getLogs({ address: VAULT, event: CREATED, args: { owner: owners }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' }))
-    const rebalanced = await retry(() => logClient.getLogs({ address: VAULT, event: REBALANCED, args: { owner: owners }, fromBlock: VAULT_DEPLOY_BLOCK, toBlock: 'latest' }))
-    created.forEach((l) => poolOf.set(l.args.tokenId!, l.args.poolId!.toLowerCase()))
-    rebalanced.forEach((l) => rebal.push({ block: l.blockNumber, idx: l.logIndex, oldId: l.args.oldTokenId!, newId: l.args.newTokenId! }))
-  }
-  rebal.sort((x, y) => (x.block === y.block ? x.idx - y.idx : x.block < y.block ? -1 : 1))
-  for (const r of rebal) { const p = poolOf.get(r.oldId); if (p && !poolOf.has(r.newId)) poolOf.set(r.newId, p) }
-  return paidFrom(VAULT, sm, VAULT_DEPLOY_BLOCK, poolOf, addr)
-}
 
 /** The sum both vaults share once their positions and pools are known (ultrareview
  *  2026-10-04: the two copies differed only in vault, StakingManager and deploy block):
@@ -185,23 +143,22 @@ async function paidFrom(vault: `0x${string}`, sm: `0x${string}`, fromBlock: bigi
   return out
 }
 
-/** The V2 counterpart of paidTo: the referred wallets' positions from the diamond's
- *  PositionCreated (the id never changes), the UP leg from the diamond's
+/** What `addr` was actually paid as referrer for the positions of `referred`, per token:
+ *  their positions from the diamond's PositionCreated (the id never changes), the UP leg from the diamond's
  *  PerformanceFeeCollected and the fee legs from V2's StakingManager, minus the
  *  shares logged as undeliverable. */
 export async function paidToV2(addr: `0x${string}`, referred: `0x${string}`[]): Promise<ReferralStats['paid']> {
-  if (!V2_ON) return []
-  const sm = await client.readContract({ address: VAULT2!, abi: VAULT_ABI, functionName: 'stakingManager' }) as `0x${string}`
+  const sm = await client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'stakingManager' }) as `0x${string}`
   const poolOf = new Map<bigint, string>()
   for (const owners of chunk(referred, 8)) {
-    const created = await retry(() => logClient.getLogs({ address: VAULT2!, event: CREATED2, args: { owner: owners }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' }))
+    const created = await retry(() => logClient.getLogs({ address: VAULT2, event: CREATED2, args: { owner: owners }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' }))
     created.forEach((l) => poolOf.set(l.args.positionId!, l.args.poolId!.toLowerCase()))
   }
-  return paidFrom(VAULT2!, sm, VAULT2_DEPLOY_BLOCK, poolOf, addr)
+  return paidFrom(VAULT2, sm, VAULT2_DEPLOY_BLOCK, poolOf, addr)
 }
 
 /** token0/token1 of a pool the board does not list (delisted since), from the vault */
-async function poolTokens(poolId: string, vault: `0x${string}` = VAULT): Promise<[`0x${string}`, `0x${string}`] | null> {
+async function poolTokens(poolId: string, vault: `0x${string}` = VAULT2): Promise<[`0x${string}`, `0x${string}`] | null> {
   try {
     const cfg = await client.readContract({ address: vault, abi: VAULT_ABI, functionName: 'approvedPools', args: [poolId as `0x${string}`] }) as readonly unknown[]
     const t = [cfg[1], cfg[2]] as [`0x${string}`, `0x${string}`]
