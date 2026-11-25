@@ -122,7 +122,7 @@ export function validLogsRequest(body) {
 // them to Vercel Blob; vault-event queries are answered from that file here,
 // and only the price-window events still travel upstream. The file is public
 // chain data. A copy is served for up to INDEX_HARD_S (a day) — re-fetched once when it is past
-// 30 min, kept when a fetch fails; missing, malformed or older than that -> the upstream, which
+// 30 min, kept when a fetch fails or a new copy is malformed; with no usable copy at all -> the upstream, which
 // has not existed since 2026-10-03, so such a query answers 503 (as every price window does).
 const INDEX_BASE = process.env.LOGS_INDEX_BASE || 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/'
 const INDEX_TTL_MS = 60_000
