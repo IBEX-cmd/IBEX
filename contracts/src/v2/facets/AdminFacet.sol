@@ -98,8 +98,10 @@ contract AdminFacet is Base {
 
     // ---------- config (satellite) ----------
 
+    /// The performance fee was replaced by the entry and exit fees (2026-11): only 0 is
+    /// accepted, so bringing one back takes a new facet through the timelock, not a setting.
     function setPerformanceFee(uint256 newFeeBps) external onlyAdminSatellite {
-        if (newFeeBps > MAX_PROTOCOL_FEE_BPS) revert ConfigOutOfBounds();
+        if (newFeeBps != 0) revert ConfigOutOfBounds();
         emit PerformanceFeeUpdated(s.performanceFeeBps, newFeeBps);
         s.performanceFeeBps = newFeeBps;
     }
@@ -214,6 +216,9 @@ contract AdminFacet is Base {
     function stakingManager() external view returns (address) { return s.stakingManager; }
     function performanceFeeBps() external view returns (uint256) { return s.performanceFeeBps; }
     function referralFeeBps() external view returns (uint256) { return s.referralFeeBps; }
+    /// The entry and exit fees as CHARGED (clamped to the cap, whatever storage holds).
+    function entryFeeBps() external view returns (uint256) { return s.entryFeeBps > MAX_FLOW_FEE_BPS ? MAX_FLOW_FEE_BPS : s.entryFeeBps; }
+    function exitFeeBps() external view returns (uint256) { return s.exitFeeBps > MAX_FLOW_FEE_BPS ? MAX_FLOW_FEE_BPS : s.exitFeeBps; }
     function twapInterval() external view returns (uint32) { return s.twapInterval; }
     function slippageBps() external view returns (uint256) { return s.slippageBps; }
     function rangeWidthBounds() external view returns (uint24, uint24) { return (s.minRangeWidthBps, s.maxRangeWidthBps); }

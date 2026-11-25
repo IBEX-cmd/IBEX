@@ -121,19 +121,27 @@ contract PositionFacet is PositionBase {
         }
         // leg 3: one earnings split for the whole position (performance fee, referral, remainder to owner)
         (total0, total1) = _splitEarnings(positionId, pos, pc, via, rewards, fees0, fees1);
-        // leg 4 per range: principal straight to the owner, tolerant of a frozen leg
+        // leg 4 per range: the principal comes here (each amount is its own collect's return,
+        // never a balance: the diamond holds residuals), then leg 5 pays it out
         uint256[] memory tokenIds = new uint256[](n);
         address[] memory managers = new address[](n);
+        uint256 p0; uint256 p1;
         for (uint256 i = 0; i < n; i++) {
             uint256 tid = pos.ranges[i].tokenId;
             tokenIds[i] = tid; managers[i] = pos.ranges[i].manager;
             (,,,,, uint128 liq) = pc.positionAdapter.getPosition(tid);
             if (liq > 0) {
                 pc.positionAdapter.decreaseLiquidity(tid, liq, 0, 0, block.timestamp + 1 hours);
-                (uint256 a0, uint256 a1) = SnuggleRebalanceLib.collectPrincipalToOwner(pc.positionAdapter, tid, msg.sender);
-                total0 += a0; total1 += a1;
+                (uint256 a0, uint256 a1) = pc.positionAdapter.collect(tid, address(this));
+                p0 += a0; p1 += a1;
             }
         }
+        // leg 5: the exit fee (none for an exempt owner, a paused vault or a removed pool), then
+        // the owner — each token on its own and tolerant of a frozen leg, so one blocked token
+        // never traps the other (what collectPrincipalToOwner's fallback did; the skipped
+        // amount is logged under the POSITION id here)
+        total0 += _payPrincipal(positionId, pc.active, pc.token0, p0);
+        total1 += _payPrincipal(positionId, pc.active, pc.token1, p1);
         // storage before the NFT interactions (CEI)
         _remove(positionId, msg.sender, managers, tokenIds);
         for (uint256 i = 0; i < n; i++) {
@@ -141,6 +149,14 @@ contract PositionFacet is PositionBase {
             else pc.positionAdapter.burn(tokenIds[i]);
         }
         emit PositionWithdrawn(positionId, msg.sender, total0, total1, tokenIds);
+    }
+
+    function _payPrincipal(uint256 positionId, bool poolActive, address token, uint256 amount) internal returns (uint256 net) {
+        net = _exitFee(positionId, msg.sender, poolActive, token, amount);
+        if (net > 0 && !_tryTransfer(token, msg.sender, net)) {
+            emit SnuggleRebalanceLib.PrincipalRemainderSkipped(positionId, token, net);
+            net = 0;
+        }
     }
 
     // ---------- views ----------

@@ -160,10 +160,16 @@ contract V2ScaffoldTest is Test {
         vm.prank(address(0xBEEF));
         vm.expectRevert(Base.NotAdminSatellite.selector);
         admin.setPerformanceFee(400);
+        // the performance fee was replaced by the entry and exit fees: only 0 is accepted
+        vm.expectRevert(Base.ConfigOutOfBounds.selector);
+        admin.setPerformanceFee(1);
+        vm.expectRevert(Base.ConfigOutOfBounds.selector);
+        admin.setPerformanceFee(400);
         vm.expectRevert(Base.ConfigOutOfBounds.selector);
         admin.setPerformanceFee(5001);
-        admin.setPerformanceFee(500);
-        assertEq(admin.performanceFeeBps(), 500);
+        assertEq(admin.performanceFeeBps(), 400, "a refused call moved the fee");
+        admin.setPerformanceFee(0);
+        assertEq(admin.performanceFeeBps(), 0);
         // sentinels skip fields; bounds bite
         admin.setConfig(0, 0, type(uint256).max, 900, type(uint256).max);
         assertEq(admin.twapInterval(), 900);
@@ -236,14 +242,14 @@ contract V2ScaffoldTest is Test {
 
     function test_storage_survivesAFacetCut() public {
         admin.addPoolDirect(UP_ID, pool, t0, t1, fee, ts, posAdp, rewAdp, UP_NFPM);
-        admin.setPerformanceFee(450);
+        admin.setPerformanceFee(0);   // the init wrote 400: 0 is the value that must survive
         // replace the admin facet with a fresh deployment of the same code: state must not move
         address fresh = address(new AdminFacet());
         IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
         bytes4[] memory one = new bytes4[](1); one[0] = V2Deploy.sel("performanceFeeBps()");
         cut[0] = IDiamondCut.FacetCut(fresh, IDiamondCut.FacetCutAction.Replace, one);
         IDiamondCut(address(o.diamond)).diamondCut(cut, address(0), "");
-        assertEq(admin.performanceFeeBps(), 450);
+        assertEq(admin.performanceFeeBps(), 0);
         assertEq(admin.poolIdsCount(), 1);
         assertEq(IDiamondLoupe(address(o.diamond)).facetAddress(one[0]), fresh);
         assertEq(IDiamondLoupe(address(o.diamond)).facetAddresses().length, 5, "two AdminFacet addresses now serve the diamond");
