@@ -335,4 +335,46 @@ contract FlowFeeTest is GroupTest {
         assertEq(pf.positionOwner(id), alice, "still open");
         _clean();
     }
+
+    /// Earnings stay free in a re-mint's leftover. The one moment a centred re-mint compounds:
+    /// the range is out of the gauge (so it earns swap fees), auto-compound is on, and the
+    /// TWAP sits outside the band while spot is inside — remint takes the centred path on
+    /// spot, the compounding keys on the TWAP. What the new band cannot hold comes back to
+    /// the wallet; the part of it the re-mint added from fees must not pay the exit fee.
+    function test_fee_exit_remintLeftover_compoundedEarningsLeaveFree() public {
+        _feesOn(100, 100);
+        vm.prank(alice);
+        uint256 id = pf.deposit(POOL_ID, 0.1 ether, 300e6, 400, 0, true, true, block.timestamp + 600, address(0), false);
+        Position memory p = pf.getPosition(id);
+        require(!rewAdp.isStaked(p.ranges[0].tokenId), "fixture: the range got staked");
+        // sell WETH through the band down to just above its floor: the range earns WETH swap
+        // fees on the way and ends up holding mostly WETH
+        _nudgeBelow(p.ranges[0].lower + 40);
+        int24 spot = _tick();
+        require(spot >= p.ranges[0].lower, "fixture: the price left the band");
+        skip(61);
+        // the TWAP still below the band (30-60 ticks under spot: inside the divergence bound)
+        vm.mockCall(address(posAdp), abi.encodeWithSelector(posAdp.getTWAPTick.selector), abi.encode(int24(p.ranges[0].lower - 20)));
+        uint256 w0 = _bal(WETH, alice); uint256 tw = _bal(WETH, treasury);
+        vm.recordLogs();
+        vm.prank(alice);
+        kf.remint(id);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        vm.clearMockedCalls();
+        // what the re-mint compounded, from the StakingManager's own event
+        uint256 compounded0;
+        bytes32 topic = keccak256("FeesCompounded(uint256,address,uint256,uint256)");
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter == address(sm) && logs[i].topics[0] == topic) (compounded0,) = abi.decode(logs[i].data, (uint256, uint256));
+        }
+        require(compounded0 > 1000, "fixture: no WETH fees were compounded");
+        uint256 fee = _bal(WETH, treasury) - tw;
+        uint256 leftover = _bal(WETH, alice) - w0 + fee;     // what the band could not hold, before the fee
+        require(leftover > compounded0, "fixture: the leftover is all earnings");
+        // 1% of the PRINCIPAL part only; charging the whole leftover would be compounded0/100 more
+        assertApproxEqAbs(fee, (leftover - compounded0) / 100, 1, "the fee is not 1% of the principal part");
+        assertTrue(fee + 5 < leftover / 100, "fixture: cannot tell the two bases apart");
+        assertEq(pf.positionOwner(id), alice, "still open");
+        _clean();
+    }
 }
