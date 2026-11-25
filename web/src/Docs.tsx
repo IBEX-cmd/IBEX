@@ -127,10 +127,11 @@ function ReferralTerms() {
   if (f.perfBps === 0) return (
     <p>
       Referral rewards were paid out of the performance fee. The vault no
-      longer charges one, so referrals pay nothing: the app has stopped
-      offering referral links and no longer names a referrer on a deposit.
-      Referrers recorded earlier stay on chain and have no effect on what
-      anyone pays or earns.
+      longer charges one, so referrals pay nothing and the app has stopped
+      offering referral links. A wallet that arrives through an existing
+      link is still recorded as referred at its first deposit, and the
+      deposit form says so; the record has no effect on what anyone pays
+      or earns.
     </p>
   )
   return (

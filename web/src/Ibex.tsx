@@ -397,7 +397,8 @@ function useFlowFees(owner?: `0x${string}` | null): FlowFees | null {
 }
 const bpsPct = (bps: number) => (bps / 100).toFixed(bps % 100 ? 2 : 0)
 /** Referrals pay out of the performance fee: with that fee at 0 there is nothing to pay, so the
- *  app stops offering links and stops naming a referrer on deposits. Unknown = as before. */
+ *  app stops offering links (the card goes). A deposit through an existing link still names
+ *  its referrer. Unknown = as before. */
 const referralsOff = (f: FlowFees | null) => !!f && f.known && f.perfBps === 0
 
 /** Referrals (2026-09-06): the viewed wallet's link, who referred it (from
@@ -491,10 +492,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const nudge = () => { if (needTank && !tankNudged) { setTankNudged(true); return true } return false }
   // the referrer, read ONCE per form mount: what the form shows is what every submit
   // path signs, even if another tab stored a different ?ref= meanwhile (gate 2 2026-09-17)
-  const linkRef = useMemo(() => referrerFor(account), [account])
-  // the fees this deposit will pay, from the vault; and no referrer once referrals pay nothing
+  const ref = useMemo(() => referrerFor(account), [account])
+  // the fees this deposit will pay, from the vault. The referrer is still named on a first
+  // deposit after referrals stop paying (owner, 2026-11-25): the record is what lets a
+  // partner be rewarded by hand
   const fees = useFlowFees(account)
-  const ref = referralsOff(fees) ? '0x0000000000000000000000000000000000000000' as `0x${string}` : linkRef
   const [profile, setProfile] = useState<string | null>(null)
   const [zapOn, setZapOn] = useState(true)
   const [pool, setPool] = useState<{ tick: number; feePips: number; liquidity: number } | null>(null)
@@ -1086,7 +1088,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {/* the entry fee, from the vault — and never silence when the vault did not answer */}
       {fees && !fees.known && (
         <span className="dim depnote">
-          the vault&apos;s fees could not be read right now — a deposit may carry an entry fee; reload to see it before you sign
+          the vault&apos;s fees could not be read right now — a deposit may carry a fee; reload to see it before you sign
         </span>
       )}
       {fees && fees.entryBps > 0 && (
@@ -1744,7 +1746,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
           : clamped ? `your ${clamped} balance caps this — the rest of the other side comes back`
           : 'keeps the same band — whatever it cannot use comes straight back'}
         {fees && (!fees.known
-          ? <> · the vault&apos;s fees could not be read right now: an add may carry an entry fee</>
+          ? <> · the vault&apos;s fees could not be read right now: an add may carry a fee</>
           : fees.entryBps > 0 && !fees.exempt && <> · entry fee: {bpsPct(fees.entryBps)}% of what goes into the pool</>)}
       </span>
     </div>
@@ -2096,7 +2098,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     fetchExitWaived(poolId).then((w) => setExitWaived((m) => ({ ...m, [poolId]: w })))
   }
   const closeNote = (poolId: `0x${string}`) => {
-    if (ownerFees && !ownerFees.known) return ' · the exit fee could not be read right now'
+    if (ownerFees && !ownerFees.known) return ' · any exit fee could not be read right now'
     if (!exitNote) return ''
     const w = exitWaived[poolId]
     return w === true ? ' · no exit fee: the vault is paused or this pool is delisted'
