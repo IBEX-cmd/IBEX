@@ -1,5 +1,6 @@
 import './docs.css'
 import { useEffect, useState, type ReactNode } from 'react'
+import { client } from './chain'
 import head from './assets/ibex-head-dark.png'
 import wordmark from './assets/ibex-wordmark-dark.png'
 import feather from './assets/feather-dark.png'
@@ -15,6 +16,90 @@ const VAULT2 = '0xb5f57050a16fa7054fdf59b241f34ac99b713369'
 const GAS_BANK2 = '0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341'
 const ADMIN2 = '0x3ef6d78158bbd6f7a2c60c5a16fbbd671430e376'   // IbexAdminSatellite v7
 const scan2 = (a: string) => `https://robin.etherscan.io/address/${a}`
+
+// The vault's code, read live from the diamond's loupe each time the page opens. The loupe lists
+// facet ADDRESSES only, so one function each facet is known to serve names it (facetAddress), and
+// any facet the page does not know (a later cut) is listed too. A static list would go stale after
+// every cut (Auditor 2026-11-25: "read the source" reached only the Diamond shell).
+const FACET_ROLES: [label: string, selector: `0x${string}`, name: string][] = [
+  ['Deposits and withdrawals', '0x38d07436', 'PositionFacet'],                       // withdraw(uint256,bool)
+  ['Adding funds and position settings', '0xe78a432f', 'FundsFacet'],                // increaseLiquidity(...)
+  ['Staking, claims and harvests', '0xddc63262', 'RewardsFacet'],                    // harvest(uint256)
+  ['Shapes, limit orders and stops', '0x40442617', 'StrategyFacet'],                 // setStop(uint256,int24,uint16)
+  ['Keeper rebalances', '0x71dfe00d', 'KeeperFacet'],                                // executeKeeperAction(uint256,uint8)
+  ['Keeper re-cuts, limit closes and stop sells', '0x7bcaa485', 'ShapeKeeperFacet'], // stopPosition(uint256)
+  ['Pools, fees and brakes (admin timelock only)', '0x70897b23', 'AdminFacet'],      // setPerformanceFee(uint256)
+  ['Code upgrades (admin timelock, an hour of notice)', '0x1f931c1c', 'DiamondCutFacet'], // diamondCut(...)
+  ['This list of facets', '0x7a0ed627', 'DiamondLoupeFacet'],                        // facets()
+  ['Ownership', '0x79ba5097', 'OwnershipTwoStepFacet'],                              // acceptOwnership()
+]
+const LOUPE_ABI = [
+  { name: 'facetAddress', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes4' }], outputs: [{ type: 'address' }] },
+  { name: 'facetAddresses', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address[]' }] },
+] as const
+const ZERO = '0x0000000000000000000000000000000000000000'
+type FacetRow = { label: string; name: string; addr: string }
+
+function VaultCode() {
+  const [rows, setRows] = useState<FacetRow[] | 'error' | null>(null)
+  useEffect(() => {
+    let on = true
+    ;(async () => {
+      try {
+        const diamond = VAULT2 as `0x${string}`
+        const res = await client.multicall({
+          contracts: [
+            ...FACET_ROLES.map(([, sel]) => ({ address: diamond, abi: LOUPE_ABI, functionName: 'facetAddress', args: [sel] } as const)),
+            { address: diamond, abi: LOUPE_ABI, functionName: 'facetAddresses' } as const,
+          ],
+          allowFailure: false,
+        })
+        const all = res[res.length - 1] as readonly string[]
+        const named: FacetRow[] = []
+        FACET_ROLES.forEach(([label, , name], i) => {
+          const addr = res[i] as string
+          if (addr.toLowerCase() === ZERO) return                 // a function a later cut removed
+          const same = named.find((r) => r.addr.toLowerCase() === addr.toLowerCase())
+          if (same) { same.label += ' · ' + label; same.name += ' · ' + name } // facets merged by a later cut
+          else named.push({ label, name, addr })
+        })
+        const known = new Set(named.map((r) => r.addr.toLowerCase()))
+        const other = all.filter((a) => !known.has(a.toLowerCase())).map((a) => ({ label: 'Other facet', name: '', addr: a }))
+        if (on) setRows([...named, ...other])
+      } catch {
+        if (on) setRows('error')
+      }
+    })()
+    return () => { on = false }
+  }, [])
+  return (
+    <>
+      <p className="dsmall">
+        The vault is a diamond: the address above holds every position and its
+        storage, while its code lives in separate facets. This list is read from
+        the vault itself each time the page opens, so it is always current.
+      </p>
+      {rows === null && <p className="dsmall">Reading the facets from the vault&hellip;</p>}
+      {rows === 'error' && (
+        <p className="dsmall">
+          The facet list could not be read from the chain just now. Reload the
+          page to try again.
+        </p>
+      )}
+      {Array.isArray(rows) && (
+        <ul className="dlinks">
+          {rows.map((r) => (
+            <li key={r.addr}>
+              <a href={scan2(r.addr)} target="_blank" rel="noreferrer">{r.label}</a>
+              <code>{r.addr}</code>
+              {r.name && <span className="dsmall">{r.name}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
 
 const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
   + 'liquidity-providers/concentrated-liquidity'
@@ -1413,6 +1498,7 @@ export default function Docs({ onHome, scrollTo = null }: {
             <code>{ADMIN2}</code>
             <span className="dsmall">owns and administers the vault; approval-granting calls queue for an hour before they can run</span></li>
         </ul>
+        <VaultCode />
         <p className="dsmall">
           The first version, IBEX V1, closed on 25 November 2026: it is paused, holds no
           positions and has no keeper; withdrawals from it stay open. Its vault{' '}
