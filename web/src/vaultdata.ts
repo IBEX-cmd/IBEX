@@ -59,7 +59,10 @@ export const VAULT_ABI = [
  *  fee from a constant. `known` is false when the chain did not answer — then nothing is claimed
  *  either way. A vault that answers performanceFeeBps but has no entry/exit views is the vault
  *  before the fee cut: both rates are 0. `exempt` is the wallet's own flag (false with no wallet). */
-export interface FlowFees { known: boolean; entryBps: number; exitBps: number; perfBps: number; exempt: boolean }
+export interface FlowFees { known: boolean; entryBps: number; exitBps: number; perfBps: number; exempt: boolean
+  /** set by the app's re-read, never by the chain: these are the last terms the vault gave, and
+   *  the latest re-read failed */
+  unconfirmed?: boolean }
 export async function fetchFlowFees(owner?: `0x${string}` | null): Promise<FlowFees> {
   const none: FlowFees = { known: false, entryBps: 0, exitBps: 0, perfBps: 0, exempt: false }
   try {

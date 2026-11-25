@@ -390,16 +390,17 @@ interface Balances { eth: bigint; t0: bigint; t1: bigint }
 function useFlowFees(owner?: `0x${string}` | null): [FlowFees | null, () => Promise<FlowFees>] {
   const [f, setF] = useState<FlowFees | null>(null)
   // re-read on the dashboard's own 20 s beat: a tab left open across a fee change must not
-  // keep the old terms (Auditor, 2026-11-25). A failed re-read keeps the last real answer.
+  // keep the old terms (Auditor, 2026-11-25). A failed re-read keeps the last real answer,
+  // marked unconfirmed so a close can say so (a deposit is refused outright, sameEntryFee).
   const read = useCallback(async () => {
     const v = await fetchFlowFees(owner)
-    setF((was) => (v.known || !was ? v : was))
+    setF((was) => (v.known || !was ? v : { ...was, unconfirmed: true }))
     return v
   }, [owner])
   useEffect(() => {
     let on = true
     setF(null)
-    const go = () => { fetchFlowFees(owner).then((v) => { if (on) setF((was) => (v.known || !was ? v : was)) }).catch(() => {}) }
+    const go = () => { fetchFlowFees(owner).then((v) => { if (on) setF((was) => (v.known || !was ? v : { ...was, unconfirmed: true })) }).catch(() => {}) }
     go()
     const t = setInterval(go, 20_000)
     return () => { on = false; clearInterval(t) }
@@ -2135,6 +2136,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   }
   const closeNote = (poolId: `0x${string}`) => {
     if (ownerFees && !ownerFees.known) return ' · any exit fee could not be read right now'
+    // the terms below are the last the vault gave; a withdraw is never held back for a re-read
+    if (ownerFees?.unconfirmed) return `${exitNote || ' · no exit fee at the last reading'} — the vault's fees could not be re-read just now`
     if (!exitNote) return ''
     const w = exitWaived[poolId]
     return w === true ? ' · no exit fee: the vault is paused or this pool is delisted'
