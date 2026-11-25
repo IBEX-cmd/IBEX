@@ -99,9 +99,11 @@ const fmtN = (v: number, decimals: number) => v.toFixed(showDecs(decimals))
  *  draws every range (a curve's shells darkest at the core, a bid-ask's two
  *  flanks, a limit's one side; tails faint) and names its state in the
  *  shape's own words. */
-function Range({ tick, p, vp, now, paused = false }: { tick: number; p: VaultPosition; vp: VaultPool; now: number
+function Range({ tick, p, vp, now, paused = false, stopNote = '' }: { tick: number; p: VaultPosition; vp: VaultPool; now: number
   /** the owner's gas tank is below its floor: the keeper leaves this position alone */
-  paused?: boolean }) {
+  paused?: boolean
+  /** what the stop's floor leaves out: the exit fee on the sale's proceeds, if any */
+  stopNote?: string }) {
   const shape = p.ranges?.filter((r) => r.weightBps !== 0)
   const all = p.ranges ?? [{ lower: p.tickLower, upper: p.tickUpper, weightBps: 10_000 }]
   const oLo = Math.min(...all.map((r) => r.lower)), oHi = Math.max(...all.map((r) => r.upper))
@@ -215,7 +217,7 @@ function Range({ tick, p, vp, now, paused = false }: { tick: number; p: VaultPos
             const guardsToken0 = p.stop.sellToken0 ?? !!p.sellSide
             const out = guardsToken0 ? vp.token1.symbol : vp.token0.symbol
             const word = p.strategy === STRATEGY_LIMIT ? 'stop' : 'panic sell'
-            return <span title={`If both the live price and its 5-minute average pass this, the keeper closes the position and sells what it holds to ${out}, never for more than ${p.stop.slippageBps / 100}% under the fair price`}>
+            return <span title={`If both the live price and its 5-minute average pass this, the keeper closes the position and sells what it holds to ${out}, never for more than ${p.stop.slippageBps / 100}% under the fair price${stopNote ? '.' + stopNote : ''}`}>
               {' · '}{word} at {priceAt(p.stop.tick)} → {out} (within {p.stop.slippageBps / 100}%)</span>
           })()}
         </span>
@@ -385,16 +387,41 @@ interface Balances { eth: bigint; t0: bigint; t1: bigint }
 /** New-position form. Fill one side for a single-sided deposit, both for a
  *  classic centered deposit. Approvals run first, in the same click. */
 /** The vault's fees for a wallet, read live (see fetchFlowFees). null until the read lands. */
-function useFlowFees(owner?: `0x${string}` | null): FlowFees | null {
+function useFlowFees(owner?: `0x${string}` | null): [FlowFees | null, () => Promise<FlowFees>] {
   const [f, setF] = useState<FlowFees | null>(null)
+  // re-read on the dashboard's own 20 s beat: a tab left open across a fee change must not
+  // keep the old terms (Auditor, 2026-11-25). A failed re-read keeps the last real answer.
+  const read = useCallback(async () => {
+    const v = await fetchFlowFees(owner)
+    setF((was) => (v.known || !was ? v : was))
+    return v
+  }, [owner])
   useEffect(() => {
     let on = true
     setF(null)
-    fetchFlowFees(owner).then((v) => { if (on) setF(v) }).catch(() => {})
-    return () => { on = false }
+    const go = () => { fetchFlowFees(owner).then((v) => { if (on) setF((was) => (v.known || !was ? v : was)) }).catch(() => {}) }
+    go()
+    const t = setInterval(go, 20_000)
+    return () => { on = false; clearInterval(t) }
   }, [owner])
-  return f
+  return [f, read]
 }
+/** The fee a wallet is charged, as a rate: 0 when exempt (said nowhere: an exempt wallet simply
+ *  sees no fee line). */
+const charged = (f: FlowFees | null, side: 'entryBps' | 'exitBps') => (f && f.known && !f.exempt ? f[side] : 0)
+/** Before a deposit or an add is sent: read the fees again, and stop if the entry fee is not the
+ *  one the form was showing. Nothing has been sent at that point. */
+async function sameEntryFee(shown: FlowFees | null, reread: () => Promise<FlowFees>) {
+  const now = await reread()
+  if (!now.known) return   // no answer: the form already says the fees could not be read, or will
+  const a = charged(shown, 'entryBps'), b = charged(now, 'entryBps')
+  if (a !== b) throw new Error(`The vault's entry fee is ${bpsPct(b)}% now — this form was showing ${a ? bpsPct(a) + '%' : 'none'}. Nothing was sent. Check the form, then press again.`)
+}
+/** What a stop or panic sell leaves out when it promises a floor under the fair price: the exit
+ *  fee comes off the proceeds after it. Empty when the vault charges none. */
+const stopFeeNote = (f: FlowFees | null) =>
+  !f ? '' : !f.known ? ' An exit fee, if the vault charges one, then comes off what the sale pays you.'
+    : charged(f, 'exitBps') > 0 ? ` The ${bpsPct(f.exitBps)}% exit fee then comes off what the sale pays you.` : ''
 const bpsPct = (bps: number) => (bps / 100).toFixed(bps % 100 ? 2 : 0)
 /** Referrals pay out of the performance fee: with that fee at 0 there is nothing to pay, so the
  *  app stops offering links (the card goes). A deposit through an existing link still names
@@ -426,8 +453,10 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
         <span className="lbl">Referrals</span>
         {s && (
           <span className="dim">
-            a referrer receives {(s.shareBps / 100).toFixed(s.shareBps % 100 ? 2 : 0)}% of the referred positions&apos; earnings
-            {s.feeBps > 0 && <> — {Math.round((Math.min(s.shareBps, s.feeBps) / s.feeBps) * 100)}% of the {(s.feeBps / 100).toFixed(0)}% fee</>}, paid in kind to the wallet; the referred earnings are unchanged
+            {s.feeBps > 0
+              ? <>a referrer receives {(Math.min(s.shareBps, s.feeBps) / 100).toFixed(Math.min(s.shareBps, s.feeBps) % 100 ? 2 : 0)}% of the referred positions&apos; earnings
+                  {' '}— {Math.round((Math.min(s.shareBps, s.feeBps) / s.feeBps) * 100)}% of the {(s.feeBps / 100).toFixed(0)}% fee, paid in kind to the wallet; the referred earnings are unchanged</>
+              : <>referrals pay nothing: they were paid out of the performance fee, and the vault charges none</>}
           </span>
         )}
       </div>
@@ -496,7 +525,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // the fees this deposit will pay, from the vault. The referrer is still named on a first
   // deposit after referrals stop paying (owner, 2026-11-25): the record is what lets a
   // partner be rewarded by hand
-  const fees = useFlowFees(account)
+  const [fees, rereadFees] = useFlowFees(account)
   const [profile, setProfile] = useState<string | null>(null)
   const [zapOn, setZapOn] = useState(true)
   const [pool, setPool] = useState<{ tick: number; feePips: number; liquidity: number } | null>(null)
@@ -834,6 +863,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
    *  so refuse before the first signature. A read that fails (an RPC blip) refuses
    *  nothing — the vault's own revert still catches it, as before. */
   const refuseEarly = async (vault: `0x${string}`) => {
+    await sameEntryFee(fees, rereadFees)
     const [paused, pc] = await client.multicall({
       contracts: [
         { address: vault, abi: VAULT_ABI, functionName: 'paused' },
@@ -1091,11 +1121,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           the vault&apos;s fees could not be read right now — a deposit may carry a fee; reload to see it before you sign
         </span>
       )}
-      {fees && fees.entryBps > 0 && (
+      {(charged(fees, 'entryBps') > 0 || charged(fees, 'exitBps') > 0) && (
         <span className="dim depnote">
-          {fees.exempt
-            ? <>entry fee: none — this wallet is fee-exempt</>
-            : <>entry fee: {bpsPct(fees.entryBps)}% of what goes into the pool, taken from this deposit — whatever the band refunds pays nothing</>}
+          {charged(fees, 'entryBps') > 0 && <>entry fee: {bpsPct(fees!.entryBps)}% of what this deposit takes from your wallet, the rest goes into the pool — whatever the band refunds pays nothing</>}
+          {charged(fees, 'entryBps') > 0 && charged(fees, 'exitBps') > 0 && <> · </>}
+          {charged(fees, 'exitBps') > 0 && <>exit fee: {bpsPct(fees!.exitBps)}% of what the position pays out when it closes</>}
         </span>
       )}
       <div className="deprow">
@@ -1283,7 +1313,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 <label className="check"><input type="checkbox" checked={closeOnFill} onChange={(e) => setCloseOnFill(e.target.checked)} /> settle to my wallet when filled</label>
                 {sell && (
                   <>
-                    <label title={`If the price falls to this instead of rising into the order, the keeper closes the order and sells your ${base.symbol} back to ${quote.symbol} (paid from your V2 gas tank). It waits for both the live price and its 5-minute average to be below the stop, and never sells for less than the allowance under the fair price — if the pool cannot absorb the sale within it, the order stays and the keeper tries again each cycle.`}>
+                    <label title={`If the price falls to this instead of rising into the order, the keeper closes the order and sells your ${base.symbol} back to ${quote.symbol} (paid from your V2 gas tank). It waits for both the live price and its 5-minute average to be below the stop, and never sells for less than the allowance under the fair price — if the pool cannot absorb the sale within it, the order stays and the keeper tries again each cycle.${stopFeeNote(fees)}`}>
                       <span>stop: sell back to {quote.symbol} if the price falls to</span>
                       <input value={stopPrice} placeholder="no stop" onChange={(e) => setStopPrice(num(e.target.value))} inputMode="decimal" /></label>
                     {stopPrice !== '' && (
@@ -1322,7 +1352,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               {shape === STRATEGY_LIMIT && <>{sell ? `sells ${base.symbol} as the price rises through the order` : `buys ${base.symbol} with ${quote.symbol} as the price falls through the order`}, earning
                 fees on the way. Never re-centred; {closeOnFill ? 'the keeper settles it to your wallet once fully crossed' : 'cancel it to settle'}{expiryH !== '' && !expiryBad ? `, or after ${expiryH} h` : ''}. </>}
               {shape === STRATEGY_LIMIT && sell && (stopOn
-                ? <>stop: if the price falls to {Number(stopPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(stopPrice)) })} instead (live and on the 5-minute average), the keeper closes the order and sells your {base.symbol} back to {quote.symbol} — never for more than {stopSlip}% under the fair price; if the pool cannot absorb the sale within that, the order stays and the keeper tries again each cycle. </>
+                ? <>stop: if the price falls to {Number(stopPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(stopPrice)) })} instead (live and on the 5-minute average), the keeper closes the order and sells your {base.symbol} back to {quote.symbol} — never for more than {stopSlip}% under the fair price; if the pool cannot absorb the sale within that, the order stays and the keeper tries again each cycle.{stopFeeNote(fees)} </>
                 : <>the stop is optional: a price below today&apos;s at which the keeper gives up on the order and sells your {base.symbol} back to {quote.symbol} — the one case IBEX swaps, because you asked for it. </>)}
               {preview && preview.length > 0 && (
                 <>
@@ -1391,12 +1421,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {shape === STRATEGY_SPOT && (
         <div className="deprow opts">
           {expert ? (
-            <label title={`Optional. If the price falls to this, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price. It needs one more signature after the deposit.`}>
+            <label title={`Optional. If the price falls to this, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price.${stopFeeNote(fees)} It needs one more signature after the deposit.`}>
               <span>panic sell: if the price falls to</span>
               <input value={panicPrice} placeholder="no panic sell" onChange={(e) => { setPanicAuto(false); setPanicPrice(num(e.target.value)) }} inputMode="decimal" /></label>
           ) : (
             <>
-              <label className="check" title={`Optional. If the price falls this far under the band's lower edge, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price. It needs one more signature after the deposit.`}>
+              <label className="check" title={`Optional. If the price falls this far under the band's lower edge, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price.${stopFeeNote(fees)} It needs one more signature after the deposit.`}>
                 <input type="checkbox" checked={panicAuto || panicPrice !== ''} onChange={(e) => { setPanicAuto(e.target.checked); if (!e.target.checked) setPanicPrice('') }} />
                 <span>panic sell if the price falls</span>
               </label>
@@ -1601,7 +1631,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
   const [v0, setV0] = useState('')
   const [v1, setV1] = useState('')
   const [clamped, setClamped] = useState('')
-  const fees = useFlowFees(account)
+  const [fees, rereadFees] = useFlowFees(account)
   const a0 = useMemo(() => { try { return parseUnits(v0 || '0', vp.token0.decimals) } catch { return -1n } }, [v0, vp])
   const a1 = useMemo(() => { try { return parseUnits(v1 || '0', vp.token1.decimals) } catch { return -1n } }, [v1, vp])
 
@@ -1673,6 +1703,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
   }
 
   const submit = () => run(`adding to #${p.id}`, async () => {
+    await sameEntryFee(fees, rereadFees)
     // Re-price against the live pool. The verdict above rests on a snapshot up
     // to 20s old, and a band boundary crossed in that window puts the original
     // unreadable revert straight back.
@@ -1747,7 +1778,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
           : 'keeps the same band — whatever it cannot use comes straight back'}
         {fees && (!fees.known
           ? <> · the vault&apos;s fees could not be read right now: an add may carry a fee</>
-          : fees.entryBps > 0 && !fees.exempt && <> · entry fee: {bpsPct(fees.entryBps)}% of what goes into the pool</>)}
+          : charged(fees, 'entryBps') > 0 && <> · entry fee: {bpsPct(fees.entryBps)}% of what this add takes from your wallet</>)}
       </span>
     </div>
   )
@@ -1979,7 +2010,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net }: {
       </div>
       {rewardsUsdg > 0 && (
         <div className="dim">
-          earned on top: ≈{rewardsUsdg.toFixed(2)} USDG of UP emissions net of fee — income, not part of the holding comparison
+          earned on top: ≈{rewardsUsdg.toFixed(2)} USDG of UP emissions {net < 1 ? 'net of fee' : '(a performance fee charged on them in the past, if any, is not deducted)'} — income, not part of the holding comparison
         </div>
       )}
       {(() => {
@@ -2090,12 +2121,13 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const valid = /^0x[a-fA-F0-9]{40}$/.test(addr)
   const isOwner = !!account && valid && addr.toLowerCase() === account.toLowerCase()
   // the viewed wallet's fees: the exit fee on its close buttons, and whether referrals still pay
-  const ownerFees = useFlowFees(valid ? addr as `0x${string}` : null)
-  const exitNote = ownerFees && ownerFees.exitBps > 0 && !ownerFees.exempt ? ` · ${bpsPct(ownerFees.exitBps)}% exit fee` : ''
+  const [ownerFees, rereadOwnerFees] = useFlowFees(valid ? addr as `0x${string}` : null)
+  const exitNote = charged(ownerFees, 'exitBps') > 0 ? ` · ${bpsPct(ownerFees!.exitBps)}% exit fee` : ''
   // the vault waives the exit fee while it is paused or the pool is delisted: asked when a close
   // is opened, per pool (true = waived, false = charged, null = the chain did not answer)
   const [exitWaived, setExitWaived] = useState<Record<string, boolean | null>>({})
   const askExitWaived = (poolId: `0x${string}`) => {
+    rereadOwnerFees().catch(() => {})   // a close opened on a stale tab reads the fee again first
     if (!exitNote) return
     fetchExitWaived(poolId).then((w) => setExitWaived((m) => ({ ...m, [poolId]: w })))
   }
@@ -2497,7 +2529,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       </span>
                       <span className="dim">{p.rebalances} rebalance{p.rebalances === 1 ? '' : 's'}</span>
                     </div>
-                    {st && <Range tick={st.tick} p={p} vp={vp} now={nowS} paused={tank2?.active === false} />}
+                    {st && <Range tick={st.tick} p={p} vp={vp} now={nowS} paused={tank2?.active === false} stopNote={stopFeeNote(ownerFees)} />}
                     {p.ranges && baseFee != null && (() => {
                       // the price of keeping this shape at today's gas (gate review 2026-09-09)
                       const wei = recutCostWei(recutGas(p.strategy, p.ranges.length), baseFee)
@@ -2562,7 +2594,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           if (upUsd <= 0) return null
                           const apr = (upUsd / usd) / ageDays * 365 * 100   // fmtApr takes a percentage
                           return (
-                            <span title={`${fmtUsd(upUsd)} of UP net of fee in ${ageDays < 2 ? `${Math.round(ageDays * 24)}h` : `${ageDays.toFixed(1)}d`}, on today's ${fmtUsd(usd)} — annualised. Emissions only; swap fees are collected at rebalances.`}>
+                            <span title={`${fmtUsd(upUsd)} of UP ${netOf < 1 ? 'net of fee' : '(a performance fee charged in the past, if any, is not deducted)'} in ${ageDays < 2 ? `${Math.round(ageDays * 24)}h` : `${ageDays.toFixed(1)}d`}, on today's ${fmtUsd(usd)} — annualised. Emissions only; swap fees are collected at rebalances.`}>
                               {' '}· ≈{fmtApr(apr)} APR
                             </span>
                           )
@@ -2728,7 +2760,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                                   .catch((e) => { const said = shapeRefusal(e); throw said ? new Error(said) : e })).then(() => setStopEdit(null))}>Save {word}</button>
                               <button className="act ghosted" disabled={!!busy} onClick={() => setStopEdit(null)}>back</button>
                               {why && <span className="dim">{why}</span>}
-                              {exitNote && <span className="dim">the {bpsPct(ownerFees!.exitBps)}% exit fee comes off what the sale pays you, after the allowance above</span>}
+                              {stopFeeNote(ownerFees) && <span className="dim">{stopFeeNote(ownerFees).trim()}</span>}
                             </span>
                           )
                         })()}

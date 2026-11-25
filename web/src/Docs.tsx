@@ -46,7 +46,15 @@ type FacetRow = { label: string; name: string; addr: string }
  *  queued upgrade executes: whichever the vault answers is the one shown. */
 function useVaultFees(): FlowFees | null {
   const [f, setF] = useState<FlowFees | null>(null)
-  useEffect(() => { let on = true; fetchFlowFees(null).then((v) => { if (on) setF(v) }); return () => { on = false } }, [])
+  // re-read every 20 s (a page left open across a fee change must not keep the old terms);
+  // a failed re-read keeps the last real answer
+  useEffect(() => {
+    let on = true
+    const go = () => { fetchFlowFees(null).then((v) => { if (on) setF((was) => (v.known || !was ? v : was)) }) }
+    go()
+    const t = setInterval(go, 20_000)
+    return () => { on = false; clearInterval(t) }
+  }, [])
   return f
 }
 const pct = (bps: number) => (bps / 100).toFixed(bps % 100 ? 2 : 0)
@@ -86,9 +94,10 @@ function FeeTerms() {
       </p>
       <p>
         <strong>The entry fee.</strong> When you deposit or add funds, {pct(f.entryBps)}% of
-        what actually goes into the pool is taken from your deposit. Whatever
-        the band cannot use comes straight back to you and pays nothing. A
-        deposit whose fee cannot be paid does not go through at all.
+        what the deposit takes from your wallet is the fee and the rest goes
+        into the pool. Whatever the band cannot use comes straight back to you
+        and pays nothing. A deposit whose fee cannot be paid does not go
+        through at all.
       </p>
       <p>
         <strong>The exit fee.</strong> When your position pays out — your own
