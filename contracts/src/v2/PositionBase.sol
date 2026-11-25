@@ -154,6 +154,64 @@ abstract contract PositionBase is Base {
         s.totalPositions--;
     }
 
+    // ---------- the entry and exit fees ----------
+
+    /// The exit fee on `amount` of principal on its way to `owner`: paid to the treasury, the
+    /// rest returned for the caller to pay out. Nothing is charged to a fee-exempt owner, nor
+    /// while the vault is paused or the position's pool is not active (an exit the operator
+    /// caused). The treasury leg never reverts: a fee it cannot receive stays with the owner
+    /// (FlowFeeForgone), so no exit depends on it. EVERY caller pays the owner AFTER this
+    /// call — a caller that starved the fee leg of gas starves its own payout too.
+    function _exitFee(uint256 positionId, address owner, bool poolActive, address token, uint256 amount)
+        internal returns (uint256 net)
+    {
+        net = amount;
+        if (amount == 0 || s.feeExempt[owner] || s.paused || !poolActive) return net;
+        uint256 bps = s.exitFeeBps;
+        if (bps > MAX_FLOW_FEE_BPS) bps = MAX_FLOW_FEE_BPS;
+        uint256 fee = amount * bps / BPS;
+        if (fee == 0) return net;
+        if (_tryTransfer(token, s.treasury, fee)) {
+            net = amount - fee;
+            emit FlowFeeCollected(positionId, owner, token, true, fee);
+        } else {
+            emit FlowFeeForgone(positionId, token, fee);
+        }
+    }
+
+    /// The entry fee's rate for `owner`, clamped (0 when exempt).
+    function _entryBps(address owner) internal view returns (uint256 bps) {
+        if (s.feeExempt[owner]) return 0;
+        bps = s.entryFeeBps;
+        if (bps > MAX_FLOW_FEE_BPS) bps = MAX_FLOW_FEE_BPS;
+    }
+
+    /// What to hold back from `actual` before offering the rest to a mint.
+    function _entryReserve(uint256 actual, uint256 bps) internal pure returns (uint256) {
+        return actual * bps / BPS;
+    }
+
+    /// The entry fee on what the pool actually took: 1% of `used + fee`, never more than what
+    /// is left of `actual` (both divisions floor, so the unclamped figure can pass the reserve
+    /// by a wei when the mint takes the whole offer). STRICT: a deposit whose fee cannot be
+    /// paid reverts and the depositor keeps everything.
+    function _entryFee(uint256 positionId, address owner, address token, uint256 actual, uint256 used, uint256 bps)
+        internal returns (uint256 fee)
+    {
+        if (bps == 0 || used == 0) return 0;
+        fee = used * bps / (BPS - bps);
+        if (fee > actual - used) fee = actual - used;
+        if (fee == 0) return 0;
+        IERC20(token).safeTransfer(s.treasury, fee);
+        emit FlowFeeCollected(positionId, owner, token, false, fee);
+    }
+
+    /// A transfer that never reverts (SnuggleRebalanceLib._tryTransfer, V35-01 decoding).
+    function _tryTransfer(address token, address to, uint256 amount) internal returns (bool) {
+        (bool ok, bytes memory data) = token.call(abi.encodeWithSelector(IERC20.transfer.selector, to, amount));
+        return ok && (data.length == 0 || (data.length >= 32 && abi.decode(data, (uint256)) != 0));
+    }
+
     function _transferIn(address token, uint256 amount) internal returns (uint256 actual) {
         if (amount == 0) return 0;
         uint256 before = IERC20(token).balanceOf(address(this));

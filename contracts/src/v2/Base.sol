@@ -16,6 +16,9 @@ abstract contract Base {
     uint32 internal constant MIN_TWAP_INTERVAL = 5 minutes;
     uint32 internal constant MAX_TWAP_INTERVAL = 1 hours;
     uint256 internal constant MIN_POSITION_HOLD_TIME = 1 minutes;
+    /// The most the entry or the exit fee can ever be, whatever storage holds: enforced where the
+    /// fee is charged (PositionBase), not only where it is set.
+    uint256 internal constant MAX_FLOW_FEE_BPS = 100;        // 1%
 
     error NotAdminSatellite();
     error NotAuthorized();
@@ -52,6 +55,10 @@ abstract contract Base {
     event FeeExemptUpdated(address indexed user, bool exempt);
     event ReferrerCleared(address indexed user, address indexed oldReferrer);
     event PausedSet(bool paused);
+    /// The 1% on the way in (isExit false) or out (true), paid to the treasury in `token`.
+    event FlowFeeCollected(uint256 indexed positionId, address indexed owner, address indexed token, bool isExit, uint256 fee);
+    /// An exit's fee the treasury could not receive: left with the owner, never held back.
+    event FlowFeeForgone(uint256 indexed positionId, address indexed token, uint256 amount);
 
     modifier onlyOwner() {
         LibDiamond.enforceIsContractOwner();

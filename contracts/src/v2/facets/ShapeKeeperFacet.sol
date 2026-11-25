@@ -132,6 +132,10 @@ contract ShapeKeeperFacet is PositionBase {
         (dust0, dust1, count) = _mintTails(positionId, pos, pc, dust0, dust1, c, newIds);
         // best effort, as the spot library's remainders: a frozen owner (a blocklisted
         // stable) must not make the group un-keepable over a wei of dust (gate review)
+        // the dust is principal leaving for the wallet (a group never compounds: its earnings
+        // were paid out in the unwind), so it pays the exit fee; the re-mint itself is free
+        dust0 = _exitFee(positionId, pos.owner, pc.active, pc.token0, dust0);
+        dust1 = _exitFee(positionId, pos.owner, pc.active, pc.token1, dust1);
         if (dust0 > 0 && !_tryTransfer(pc.token0, pos.owner, dust0)) emit DustSkipped(positionId, pc.token0, dust0);
         if (dust1 > 0 && !_tryTransfer(pc.token1, pos.owner, dust1)) emit DustSkipped(positionId, pc.token1, dust1);
         assembly { mstore(newIds, count) }   // trim to the ranges actually minted
@@ -139,12 +143,6 @@ contract ShapeKeeperFacet is PositionBase {
         pos.totalRebalances += 1;
         pos.lastRebalanceTime = uint32(block.timestamp);
         emit ShapeRebalanced(positionId, pos.owner, oldIds, newIds, isManual, pos.totalRebalances);
-    }
-
-    /// A transfer that never reverts (SnuggleRebalanceLib._tryTransfer, V35-01 decoding).
-    function _tryTransfer(address token, address to, uint256 amount) internal returns (bool) {
-        (bool ok, bytes memory data) = token.call(abi.encodeWithSelector(IERC20.transfer.selector, to, amount));
-        return ok && (data.length == 0 || (data.length >= 32 && abi.decode(data, (uint256)) != 0));
     }
 
     /// TWAP and spot, bounded against each other as the spot library bounds them.
@@ -396,10 +394,15 @@ contract ShapeKeeperFacet is PositionBase {
         (,,,,, uint128 liq) = pc.positionAdapter.getPosition(tid);
         if (liq > 0) {
             pc.positionAdapter.decreaseLiquidity(tid, liq, 0, 0, block.timestamp + 1 hours);
-            // STRICT collect to the owner: the keeper chose this moment, not the owner, so a
-            // frozen leg must fail the close (the order stays, the owner withdraws when they
-            // can receive) rather than park the principal in the diamond (gate review)
-            (uint256 a0, uint256 a1) = pc.positionAdapter.collect(tid, owner);
+            // the principal comes here first for the exit fee, then goes to the owner STRICTLY:
+            // the keeper chose this moment, not the owner, so a frozen leg must fail the close
+            // (the order stays, the owner withdraws when they can receive) rather than park
+            // the principal in the diamond (gate review)
+            (uint256 a0, uint256 a1) = pc.positionAdapter.collect(tid, address(this));
+            a0 = _exitFee(positionId, owner, pc.active, pc.token0, a0);
+            a1 = _exitFee(positionId, owner, pc.active, pc.token1, a1);
+            if (a0 > 0) IERC20(pc.token0).safeTransfer(owner, a0);
+            if (a1 > 0) IERC20(pc.token1).safeTransfer(owner, a1);
             total0 += a0; total1 += a1;
         }
         uint256[] memory ids = new uint256[](1); ids[0] = tid;
@@ -466,13 +469,17 @@ contract ShapeKeeperFacet is PositionBase {
         uint256[] memory ids = new uint256[](1); ids[0] = tid;
         address[] memory mgrs = new address[](1); mgrs[0] = rs.manager;
         _remove(positionId, owner, mgrs, ids);   // storage before the transfers and the NFT interaction (CEI)
-        if (other + got > 0) IERC20(tokenOut).safeTransfer(owner, other + got);
-        if (kept > 0) IERC20(tokenIn).safeTransfer(owner, kept);
+        // the exit fee on what the owner is paid, each token; PositionStopped keeps the sale's
+        // own figures (before the fee), PositionWithdrawn reports what reached the owner
+        uint256 outNet = _exitFee(positionId, owner, pc.active, tokenOut, other + got);
+        uint256 keptNet = _exitFee(positionId, owner, pc.active, tokenIn, kept);
+        if (outNet > 0) IERC20(tokenOut).safeTransfer(owner, outNet);
+        if (keptNet > 0) IERC20(tokenIn).safeTransfer(owner, keptNet);
         pc.positionAdapter.burn(tid);
         // `kept` is the zap's whole balance of the held token after the sale: a stray donation to
         // the zap would make it exceed amountIn, and the sold figure must not underflow on that
         emit PositionStopped(positionId, owner, tokenIn, kept < amountIn ? amountIn - kept : 0, got, kept, other);
-        emit PositionWithdrawn(positionId, owner, sell ? kept : other + got, sell ? other + got : kept, ids);
+        emit PositionWithdrawn(positionId, owner, sell ? keptNet : outNet, sell ? outNet : keptNet, ids);
     }
 
     /// The price has moved away from the order past the stop: below it for a sell (whose

@@ -122,6 +122,10 @@ struct AppStorage {
     mapping(uint256 => Stop) stops;                     // position id -> its stop, if any
     address zap;                                         // IbexZap: the stateless swapper the stop sells through
     mapping(address => ZapRoute) zapRoutes;              // position adapter -> router and kind
+    // ---- entry / exit fees (2026-11; appended). Written only by a cut's init (satellite v7 can
+    // queue no new setter); every read goes through Base's clamp, so no init can charge above the cap.
+    uint16 entryFeeBps;                                  // of what a deposit or add-funds puts into the pool
+    uint16 exitFeeBps;                                   // of the principal an exit pays out
 }
 
 library LibAppStorage {
