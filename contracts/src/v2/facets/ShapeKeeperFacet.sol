@@ -398,7 +398,7 @@ contract ShapeKeeperFacet is PositionBase {
             // the keeper chose this moment, not the owner, so a frozen leg must fail the close
             // (the order stays, the owner withdraws when they can receive) rather than park
             // the principal in the diamond (gate review)
-            (uint256 a0, uint256 a1) = pc.positionAdapter.collect(tid, address(this));
+            (uint256 a0, uint256 a1) = _collectHere(pc, tid);
             a0 = _exitFee(positionId, owner, pc.active, pc.token0, a0);
             a1 = _exitFee(positionId, owner, pc.active, pc.token1, a1);
             if (a0 > 0) IERC20(pc.token0).safeTransfer(owner, a0);

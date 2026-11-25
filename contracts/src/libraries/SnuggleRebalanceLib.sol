@@ -151,6 +151,14 @@ library SnuggleRebalanceLib {
         uint128 updatedCumulativeFees1;
         uint128 updatedCumulativeRewards;
         bool skipped;
+        // executeRemint only (2026-11, the exit fee): what the centred band could not hold is
+        // NOT paid by the library any more — it is reported here, held by the caller, which
+        // takes the exit fee on the principal part and pays the owner. `compounded` is what
+        // the re-mint added from fees, so the caller can leave that much of the leftover free.
+        uint256 leftover0;
+        uint256 leftover1;
+        uint256 compounded0;
+        uint256 compounded1;
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -179,6 +187,8 @@ library SnuggleRebalanceLib {
         int24 tickLower;
         int24 tickUpper;
         uint128 liquidity;
+        uint256 amount0Used;   // what the mint took (the rest was refunded): the entry fee's base
+        uint256 amount1Used;
     }
 
     /// @notice Execute deposit mint — tick calculation + adapter mint + refund
@@ -229,6 +239,8 @@ library SnuggleRebalanceLib {
         );
         result.tickLower = tickLower;
         result.tickUpper = tickUpper;
+        result.amount0Used = amount0Used;
+        result.amount1Used = amount1Used;
 
         // Refund unused tokens to depositor
         if (ctx.actualAmount0 > amount0Used) {
@@ -406,11 +418,14 @@ library SnuggleRebalanceLib {
             address(this), block.timestamp + 1 hours
         );
 
-        // the side the centred band could not hold goes back to the owner. Not
-        // best-effort: this can be principal, so a frozen owner reverts the remint
-        // (they can still withdraw) rather than leaving it in the vault
-        if (remainingAmount0 > amount0Used) IERC20(ctx.token0).safeTransfer(ctx.posOwner, remainingAmount0 - amount0Used);
-        if (remainingAmount1 > amount1Used) IERC20(ctx.token1).safeTransfer(ctx.posOwner, remainingAmount1 - amount1Used);
+        // the side the centred band could not hold goes back to the owner — by the CALLER
+        // (the vault this runs in), which holds it now: it can be principal, so it pays the
+        // exit fee there, and the caller's transfer is strict (a frozen owner reverts the
+        // remint; they can still withdraw) rather than leaving it in the vault
+        result.leftover0 = remainingAmount0 - amount0Used;
+        result.leftover1 = remainingAmount1 - amount1Used;
+        result.compounded0 = compound0;
+        result.compounded1 = compound1;
 
         ctx.adapter.burn(tokenId);
     }

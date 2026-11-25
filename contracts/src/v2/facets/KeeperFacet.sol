@@ -26,6 +26,8 @@ import "../../StakingManager.sol";
 ///         together they pass the 24 KB facet limit) and are reached by a self-call,
 ///         gated on the diamond being the caller, inside this facet's reentrancy guard.
 contract KeeperFacet is PositionBase {
+    using SafeERC20 for IERC20;
+
     uint64 internal constant MIN_OOR_TRACKING_INTERVAL = 5 minutes;
 
     error AlreadyTracking();
@@ -207,7 +209,21 @@ contract KeeperFacet is PositionBase {
         pos.outOfRangeSince = 0;
         pos.totalRebalances += 1;
         pos.lastRebalanceTime = uint32(block.timestamp);
+        // a re-mint's leftover (the library reports it and leaves it here; a snuggle's
+        // dust it still pays itself): storage is settled, now the fee and the owner
+        _payLeftover(positionId, pos.owner, pc.active, pc.token0, res.leftover0, res.compounded0);
+        _payLeftover(positionId, pos.owner, pc.active, pc.token1, res.leftover1, res.compounded1);
         emit SnuggleRebalanced(positionId, pos.owner, oldTid, res.newTokenId, res.newTickLower, res.newTickUpper,
             res.perfFee0, res.perfFee1, isManual, pos.totalRebalances);
+    }
+
+    /// What a centred re-mint could not put back in the band, on its way to the owner's
+    /// wallet. The part the re-mint added from fees is earnings and leaves free (the leftover
+    /// counts as earnings first); the rest is principal leaving the pool and pays the exit
+    /// fee. STRICT: this can be principal, so a frozen owner reverts the remint.
+    function _payLeftover(uint256 positionId, address owner, bool poolActive, address token, uint256 left, uint256 compounded) internal {
+        if (left == 0) return;
+        uint256 free = left < compounded ? left : compounded;
+        IERC20(token).safeTransfer(owner, free + _exitFee(positionId, owner, poolActive, token, left - free));
     }
 }

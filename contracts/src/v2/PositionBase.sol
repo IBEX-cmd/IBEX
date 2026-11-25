@@ -156,6 +156,18 @@ abstract contract PositionBase is Base {
 
     // ---------- the entry and exit fees ----------
 
+    /// Collect a range's owed tokens to the diamond and return what ARRIVED: the balance
+    /// delta around this one call, never the collect's own figures (a token that takes a
+    /// cut in transfer would otherwise be paid out from other positions' residuals) and
+    /// never a whole balance (the diamond holds residuals).
+    function _collectHere(PoolConfig memory pc, uint256 tokenId) internal returns (uint256 got0, uint256 got1) {
+        uint256 b0 = IERC20(pc.token0).balanceOf(address(this));
+        uint256 b1 = IERC20(pc.token1).balanceOf(address(this));
+        pc.positionAdapter.collect(tokenId, address(this));
+        got0 = IERC20(pc.token0).balanceOf(address(this)) - b0;
+        got1 = IERC20(pc.token1).balanceOf(address(this)) - b1;
+    }
+
     /// The exit fee on `amount` of principal on its way to `owner`: paid to the treasury, the
     /// rest returned for the caller to pay out. Nothing is charged to a fee-exempt owner, nor
     /// while the vault is paused or the position's pool is not active (an exit the operator

@@ -121,8 +121,8 @@ contract PositionFacet is PositionBase {
         }
         // leg 3: one earnings split for the whole position (performance fee, referral, remainder to owner)
         (total0, total1) = _splitEarnings(positionId, pos, pc, via, rewards, fees0, fees1);
-        // leg 4 per range: the principal comes here (each amount is its own collect's return,
-        // never a balance: the diamond holds residuals), then leg 5 pays it out
+        // leg 4 per range: the principal comes here (each amount is what that one collect
+        // delivered, see _collectHere), then leg 5 pays it out
         uint256[] memory tokenIds = new uint256[](n);
         address[] memory managers = new address[](n);
         uint256 p0; uint256 p1;
@@ -132,7 +132,7 @@ contract PositionFacet is PositionBase {
             (,,,,, uint128 liq) = pc.positionAdapter.getPosition(tid);
             if (liq > 0) {
                 pc.positionAdapter.decreaseLiquidity(tid, liq, 0, 0, block.timestamp + 1 hours);
-                (uint256 a0, uint256 a1) = pc.positionAdapter.collect(tid, address(this));
+                (uint256 a0, uint256 a1) = _collectHere(pc, tid);
                 p0 += a0; p1 += a1;
             }
         }
