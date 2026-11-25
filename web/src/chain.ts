@@ -33,13 +33,25 @@ export const client = createPublicClient({
 // ~10 history queries drew 429s at random (2026-09-06). Relay unconfigured or
 // throttled -> it answers 503/429 and the fallback moves on to the public pair.
 // Dev has no relay (Vite would answer index.html), so it starts at the publics.
+const PUBLIC_LOG_RPCS = [...NET.rpcs].sort((a, b) => +a.includes('publicnode') - +b.includes('publicnode'))
 const LOG_RPCS = [
   ...(import.meta.env.PROD && !IS_TESTNET && typeof location !== 'undefined' ? [`${location.origin}/api/rpc`] : []),
-  ...[...NET.rpcs].sort((a, b) => +a.includes('publicnode') - +b.includes('publicnode')),
+  ...PUBLIC_LOG_RPCS,
 ]
 export const logClient = createPublicClient({
   chain: robinhoodChain,
   transport: fallback(LOG_RPCS.map((u) => http(u)), { rank: false }),
+})
+
+// Price windows (Swap, Sync) skip the relay. The relay can answer only vault events, from the
+// box's index; price windows it could serve only from an upstream, which it has not had since
+// 2026-10-03 — so each window paid a 503 round trip and a console error before the fallback
+// reached the official RPC (three per dashboard load, Verify 2026-11-25). The official RPC sees
+// the same price-window load as before. If the relay gets an upstream back (LOGS_RPC_URL),
+// point these at logClient again.
+export const priceLogClient = createPublicClient({
+  chain: robinhoodChain,
+  transport: fallback(PUBLIC_LOG_RPCS.map((u) => http(u)), { rank: false }),
 })
 
 export const UP_TOKEN = NET.upToken

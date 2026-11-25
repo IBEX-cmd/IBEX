@@ -1,7 +1,7 @@
 // IBEX product layer — vault-side config, ABIs and read helpers.
 // The ops dashboard (App.tsx) reads engine data; this reads the product:
 // user positions inside the vault, their gas tank, and pool metadata.
-import { client, logClient, POOL_ABI, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, WETH, USDG } from './chain'
+import { client, logClient, POOL_ABI, priceLogClient, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, WETH, USDG } from './chain'
 import { IS_TESTNET, NET, TESTNET_POOL } from './net'
 
 import { ContractFunctionExecutionError, ContractFunctionRevertedError, keccak256, toBytes } from 'viem'
@@ -1392,7 +1392,7 @@ export async function fetchPoolPriceAt(
   if (idx && !idx.stale) return idx.price
   for (const span of LOOKBACK) {
     try {
-      const logs = await logClient.getLogs({
+      const logs = await priceLogClient.getLogs({
         address: pool, event: SWAP_V3_EVT, fromBlock: block > span ? block - span : 0n, toBlock: block,
       })
       if (logs.length) {
@@ -1437,7 +1437,7 @@ export async function fetchHubUsdAt(symbol: string, block: bigint): Promise<numb
     }
     for (const span of LOOKBACK) {
       try {
-        const logs = await logClient.getLogs({
+        const logs = await priceLogClient.getLogs({
           address: UP_USDG_V2, event: SYNC_V2_EVT, fromBlock: block > span ? block - span : 0n, toBlock: block,
         })
         if (logs.length) {
