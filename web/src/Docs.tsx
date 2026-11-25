@@ -14,7 +14,6 @@ const ADMIN = '0x0D82A65fB3436Cb9692D777452e102788ffA8c68'   // IbexAdminSatelli
 const VAULT2 = '0xb5f57050a16fa7054fdf59b241f34ac99b713369'
 const GAS_BANK2 = '0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341'
 const ADMIN2 = '0x3ef6d78158bbd6f7a2c60c5a16fbbd671430e376'   // IbexAdminSatellite v7
-const scan = (a: string) => `https://robinhoodchain.blockscout.com/address/${a}`
 const scan2 = (a: string) => `https://robin.etherscan.io/address/${a}`
 
 const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
@@ -1408,7 +1407,7 @@ export default function Docs({ onHome, scrollTo = null }: {
             <span className="dsmall">holds every position; deposits go here</span></li>
           <li><a href={scan2(GAS_BANK2)} target="_blank" rel="noreferrer">Gas meter</a>
             <code>{GAS_BANK2}</code></li>
-          <li><a href={scan(ZAP)} target="_blank" rel="noreferrer">Zap</a>
+          <li><a href={scan2(ZAP)} target="_blank" rel="noreferrer">Zap</a>
             <code>{ZAP}</code></li>
           <li><a href={scan2(ADMIN2)} target="_blank" rel="noreferrer">Admin timelock</a>
             <code>{ADMIN2}</code>
@@ -1417,11 +1416,11 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p className="dsmall">
           The first version, IBEX V1, closed on 25 November 2026: it is paused, holds no
           positions and has no keeper; withdrawals from it stay open. Its vault{' '}
-          <a href={scan(VAULT)} target="_blank" rel="noreferrer"><code>{VAULT}</code></a>, gas
+          <a href={scan2(VAULT)} target="_blank" rel="noreferrer"><code>{VAULT}</code></a>, gas
           meter{' '}
-          <a href={scan(GAS_BANK)} target="_blank" rel="noreferrer"><code>{GAS_BANK}</code></a>{' '}
+          <a href={scan2(GAS_BANK)} target="_blank" rel="noreferrer"><code>{GAS_BANK}</code></a>{' '}
           and admin timelock{' '}
-          <a href={scan(ADMIN)} target="_blank" rel="noreferrer"><code>{ADMIN}</code></a>.
+          <a href={scan2(ADMIN)} target="_blank" rel="noreferrer"><code>{ADMIN}</code></a>.
         </p>
         <p className="dsmall">
           Chain 4663. Read the source on the explorer before you deposit.

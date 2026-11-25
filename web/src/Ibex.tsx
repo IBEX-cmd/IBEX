@@ -2713,7 +2713,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       </div>
 
       <footer className="afoot">
-        <a href={`https://robinhoodchain.blockscout.com/address/${VAULT2}`} target="_blank" rel="noreferrer">vault</a>
+        <a href={`https://robin.etherscan.io/address/${VAULT2}`} target="_blank" rel="noreferrer">vault</a>
         <span className="dim">{loading ? 'refreshing…' : 'updates every 20s'}{isOwner ? '' : ' · read-only'}</span>
         <a href="#/docs/terms">© 2026 IBEX</a>
       </footer>
