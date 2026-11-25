@@ -2,14 +2,12 @@
 // build (package.json), so a loosened regex or allowlist cannot ship unnoticed
 // (gate-2 review 2026-09-07). `node api/rpc.test.mjs`
 import assert from 'node:assert/strict'
-// the V2 contracts join the vault set through the Vercel env; the module reads it at
-// load, so it is set here first — a stand-in diamond, and a malformed entry that must
-// be dropped, never widened (gate review 2026-09-09)
-const DIAMOND = '0xcbbe2a5c3a22be749d5ddf24e9534f98951983e2'
-process.env.V2_CONTRACTS = ` ${DIAMOND.toUpperCase()} , not-an-address, 0x1234`
+// the vault contracts are built in since V1 was closed out (2026-11-25): the diamond, its
+// gas bank and its StakingManager; V1's are refused
 const { default: handler, validLogsRequest, upstreamBody, upstream, filterIndexed, pathOf, validIndexLog } = await import('./rpc.js')
 
-const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
+const VAULT = '0xb5F57050A16fa7054fDf59B241F34ac99B713369'   // the diamond, mixed case on purpose
+const V1_VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const POOL = '0xEbc250ae14467403029D4943CA4ad4B53B511f34'
 const CREATED = '0x122df793e932991c659ba0d9c044844fa40f9e9d8ef31c49a72f20eaf0731064'
 const SWAP = '0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67'
@@ -18,13 +16,14 @@ const req = (filter, extra = {}) => ({ jsonrpc: '2.0', id: 1, method: 'eth_getLo
 
 // the dashboard's own shapes pass
 assert.equal(validLogsRequest(req({ address: VAULT, topics: [CREATED, null, ['0x' + '11'.repeat(32)]], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
-// V2's events are dashboard events, but only on a vault contract (the diamond
-// joins the set through V2_CONTRACTS at deploy time; here the V1 address stands in)
+// V2's events are dashboard events, but only on a vault contract
 const CREATED_V2 = '0x1e6ef06fa06eece793902e47d72efe539f3891c9645b389e91d80e51d0e01237'
 assert.equal(validLogsRequest(req({ address: VAULT, topics: [CREATED_V2, ['0x' + '00'.repeat(31) + '01']], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
 assert.match(validLogsRequest(req({ address: POOL, topics: [CREATED_V2], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
-// ...and on the diamond admitted through the env (case-insensitive), while the malformed entries stay out
-assert.equal(validLogsRequest(req({ address: DIAMOND, topics: [CREATED_V2], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
+// ...on the gas bank and StakingManager too, and never on the closed-out V1 vault
+assert.equal(validLogsRequest(req({ address: '0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341', topics: [CREATED_V2], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
+assert.equal(validLogsRequest(req({ address: '0x00420e992448522b2ae617b7cfe172314c5c5d88', topics: [CREATED_V2], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
+assert.match(validLogsRequest(req({ address: V1_VAULT, topics: [CREATED_V2], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
 assert.match(validLogsRequest(req({ address: '0x0000000000000000000000000000000000001234', topics: [CREATED_V2], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
 assert.equal(validLogsRequest(req({ address: POOL, topics: [SWAP], fromBlock: '0x3000000', toBlock: '0x30dbba0' })), null) // 900_000 span
 // refusals
@@ -66,7 +65,7 @@ assert.deepEqual(pick({ address: VAULT, topics: [T1, B], fromBlock: '0x0' }), [2
 assert.deepEqual(pick({ address: VAULT, topics: [T1, [A, B]], fromBlock: '0x65', toBlock: '0xc8' }), [200])
 assert.deepEqual(pick({ address: VAULT, topics: [null, A], fromBlock: '0x0', toBlock: 'latest' }), [100, 300])
 assert.deepEqual(pick({ address: VAULT.toUpperCase().replace('0X', '0x'), topics: [T1.toUpperCase().replace('0X', '0x')], fromBlock: '0x0' }), [100, 200])
-console.log(`rpc.test: ${cases.length + 11} accept/reject cases ok`)
+console.log(`rpc.test: ${cases.length + 13} accept/reject cases ok`)
 
 // gate 2 (2026-09-17): the alias guard and the per-entry index check
 for (const [u, want] of [['/api/rpc', '/api/rpc'], ['/api/rpc?x=1', '/api/rpc'], ['/api/rpc/', '/api/rpc/'], ['/api/rpc.js', '/api/rpc.js'], ['/api/RPC', '/api/RPC'], [undefined, '/']]) {
@@ -88,7 +87,7 @@ console.log('pathOf / validIndexLog: ok')
                     data: '0x', blockNumber: '0x2a110c4', logIndex: '0x0', transactionHash: '0x' + 'a'.repeat(64) }
   const realFetch = globalThis.fetch
   globalThis.fetch = async (url) => {
-    assert.ok(String(url).includes('logs_v1.json'), 'the handler fetched something other than the index: ' + url)
+    assert.ok(String(url).includes('logs_v2.json'), 'the handler fetched something other than the V2 index: ' + url)
     return new Response(JSON.stringify({ generated: Math.floor(Date.now() / 1000), head: 1000, contracts: [VAULT.toLowerCase()], logs: [indexed] }),
                         { status: 200, headers: { 'content-type': 'application/json' } })
   }

@@ -61,17 +61,14 @@ const PRICE_TOPICS = new Set([
   '0xcf2aa50876cdfbb541206f89af0ee78d44a2abf8d328e37fa4917f982149848a', // Sync
 ])
 const MAX_PRICE_SPAN = 900_000
-const V1_CONTRACTS = new Set([
-  '0xa5d95af71bba66b1f3b31db657b5fa76f9c5f8ed', // vault proxy
-  '0x78f6e54bd2bd433ac13ac7eb55e7321a34c68fa1', // IbexGasBank (ActionCharged)
-  '0xe1eb68a9203928d4cf88ac4be03ee894d0e6ddb8', // StakingManager (ProtocolFeesDistributed, ReferralPaymentRedirected)
-])
+// IBEX V2, the only vault since V1 was closed out on chain (2026-11-25). Built in: these
+// used to arrive only through V2_CONTRACTS on Vercel, beside a hardcoded V1 set, so a
+// missing or mistyped entry turned every V2 event query into a 400 while V1's still
+// worked (Auditor 2026-11-25). The V1 contracts are no longer served.
 const VAULT_CONTRACTS = new Set([
-  ...V1_CONTRACTS,
-  // IBEX V2 once deployed: the diamond, its gas bank and its StakingManager, from
-  // the Vercel env (V2_CONTRACTS, comma-separated) so no redeploy is needed to
-  // admit them; malformed entries are dropped, never widened
-  ...String(process.env.V2_CONTRACTS || '').split(',').map((s) => s.trim().toLowerCase()).filter((s) => /^0x[0-9a-f]{40}$/.test(s)),
+  '0xb5f57050a16fa7054fdf59b241f34ac99b713369', // the diamond
+  '0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341', // IbexGasBankV2 (ActionCharged)
+  '0x00420e992448522b2ae617b7cfe172314c5c5d88', // StakingManager V2 (ProtocolFeesDistributed, ReferralPaymentRedirected)
 ])
 // a budget for the whole instance, so cost scales with instance count and
 // not with the number of IPs an abuser can bring
@@ -241,10 +238,9 @@ export default async function handler(req, res) {
   // complete (sixth pass 2026-09-17, M3). Public chain metadata, cheap: the
   // cached files only.
   if (req.method === 'GET' && new URL(String(req.url || ''), 'http://x').searchParams.has('status')) {
-    const [v1, v2] = await Promise.all([indexFile('v1'), indexFile('v2')])
+    const v2 = await indexFile('v2')
     res.setHeader('cache-control', 'no-store')
     return res.status(200).json({
-      v1: v1 ? { head: v1.head ?? null, generated: v1.generated } : null,
       v2: v2 ? { head: v2.head ?? null, generated: v2.generated } : null,
     })
   }
@@ -260,10 +256,9 @@ export default async function handler(req, res) {
   if (bad) return res.status(400).json({ error: bad })
   const f = body.params[0]
   if (!PRICE_TOPICS.has(f.topics[0].toLowerCase())) {
-    const kind = V1_CONTRACTS.has(f.address.toLowerCase()) ? 'v1' : 'v2'
-    const idx = await indexFile(kind)
-    // only for contracts the file names: a contract admitted through the env but
-    // not yet indexed must go upstream, not get an empty answer (review 2026-09-11)
+    const idx = await indexFile('v2')
+    // only for contracts the file names: a contract in the allowlist but not yet
+    // indexed must go upstream, not get an empty answer (review 2026-09-11)
     if (idx && idx.contracts.includes(f.address.toLowerCase())) {
       res.setHeader('cache-control', 'no-store')
       res.setHeader('x-ibex-source', 'index')
