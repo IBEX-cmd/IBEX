@@ -138,9 +138,9 @@ function ReferralTerms() {
     <>
       <p>
         Your dashboard carries a referral link of the form{' '}
-        <code>ibex.farm/?ref=0x…</code>. A wallet that opens IBEX through it
-        and then makes its first deposit names you as its referrer. The vault
-        records that once, at that first deposit, and it cannot be changed
+        <code>ibex.farm/?ref=0x…</code>. A wallet with no referrer yet that
+        opens IBEX through it and then deposits names you as its referrer. The
+        vault records that once, at that deposit, and it cannot be changed
         afterwards, by you or by them; a wallet cannot refer itself, and the
         admin can clear a referrer to correct a mistake.
       </p>
@@ -157,8 +157,8 @@ function ReferralTerms() {
         The dashboard shows what the vault has recorded: who referred a wallet,
         how many wallets it referred, and what it has been paid, per token.
         The only thing held outside the chain is the address from the last
-        referral link a browser opened, kept there until that browser&apos;s
-        wallet makes its first deposit; a newer link replaces an older one.
+        referral link a browser opened, kept in that browser and passed along
+        with its deposits; a newer link replaces an older one.
       </p>
     </>
   )
