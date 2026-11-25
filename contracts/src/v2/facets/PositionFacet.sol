@@ -79,12 +79,19 @@ contract PositionFacet is PositionBase {
         SnuggleLogic.validateParameters(rangeWidthBps, rebalanceDelay,
             SnuggleLogic.ValidationBounds(s.minRangeWidthBps, s.maxRangeWidthBps));
         _setReferrer(msg.sender, ref);
-        uint256 actual0 = _transferIn(pc.token0, amount0Desired);
-        uint256 actual1 = _transferIn(pc.token1, amount1Desired);
+        // the entry fee: hold back the rate's share of each token, offer the rest to the mint
+        // (the library refunds what the mint leaves of the OFFER), then take the fee on what
+        // the pool actually took out of the held-back part and hand the rest of it back
+        uint256 bps = _entryBps(msg.sender);
+        uint256 held0 = _transferIn(pc.token0, amount0Desired);
+        uint256 held1 = _transferIn(pc.token1, amount1Desired);
+        uint256 offer0 = held0 - _entryReserve(held0, bps);
+        uint256 offer1 = held1 - _entryReserve(held1, bps);
+        held0 -= offer0; held1 -= offer1;
         SnuggleRebalanceLib.MintResult memory r = SnuggleRebalanceLib.executeMint(
             SnuggleRebalanceLib.MintContext({
                 pool: pc.pool, token0: pc.token0, token1: pc.token1, fee: pc.fee, tickSpacing: pc.tickSpacing,
-                adapter: pc.positionAdapter, actualAmount0: actual0, actualAmount1: actual1,
+                adapter: pc.positionAdapter, actualAmount0: offer0, actualAmount1: offer1,
                 rangeWidthBps: rangeWidthBps, singleSided: singleSided,
                 twapInterval: s.twapInterval, slippageBps: s.slippageBps
             }), deadline);
@@ -95,6 +102,10 @@ contract PositionFacet is PositionBase {
         _addRange(positionId, mgr, r.tokenId, r.tickLower, r.tickUpper, 10_000);
         // stake sits in the manager's try/catch, as in V1: a failed stake never fails the deposit
         _stakeFor(positionId, pc, mgr, r.tokenId);
+        held0 -= _entryFee(positionId, msg.sender, pc.token0, r.amount0Used, held0, bps);
+        held1 -= _entryFee(positionId, msg.sender, pc.token1, r.amount1Used, held1, bps);
+        if (held0 > 0) IERC20(pc.token0).safeTransfer(msg.sender, held0);
+        if (held1 > 0) IERC20(pc.token1).safeTransfer(msg.sender, held1);
         emit PositionCreated(positionId, msg.sender, poolId, Strategy.Spot, r.tokenId, r.tickLower, r.tickUpper, r.liquidity, autoSnuggleEnabled);
     }
 

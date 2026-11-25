@@ -74,15 +74,23 @@ contract FundsFacet is PositionBase {
             }));
         uint256 have0 = _pullExact(pc.token0, amount0Desired);
         uint256 have1 = _pullExact(pc.token1, amount1Desired);
-        if (have0 > 0) IERC20(pc.token0).forceApprove(nfpm, have0);
-        if (have1 > 0) IERC20(pc.token1).forceApprove(nfpm, have1);
+        // adding funds is an entry: the rate's share of each token is held back from the
+        // offer, the fee is taken on what the range actually took, the rest goes back
+        uint256 bps = _entryBps(msg.sender);
+        uint256 offer0 = have0 - _entryReserve(have0, bps);
+        uint256 offer1 = have1 - _entryReserve(have1, bps);
+        if (offer0 > 0) IERC20(pc.token0).forceApprove(nfpm, offer0);
+        if (offer1 > 0) IERC20(pc.token1).forceApprove(nfpm, offer1);
         uint256 used0; uint256 used1;
         (liquidity, used0, used1) = INFPMIncreaseV2(nfpm).increaseLiquidity(INFPMIncreaseV2.IncreaseLiquidityParams({
-            tokenId: tid, amount0Desired: have0, amount1Desired: have1, amount0Min: 0, amount1Min: 0, deadline: deadline }));
-        if (have0 > 0) IERC20(pc.token0).forceApprove(nfpm, 0);
-        if (have1 > 0) IERC20(pc.token1).forceApprove(nfpm, 0);
-        if (have0 > used0) IERC20(pc.token0).safeTransfer(msg.sender, have0 - used0);
-        if (have1 > used1) IERC20(pc.token1).safeTransfer(msg.sender, have1 - used1);
+            tokenId: tid, amount0Desired: offer0, amount1Desired: offer1, amount0Min: 0, amount1Min: 0, deadline: deadline }));
+        if (offer0 > 0) IERC20(pc.token0).forceApprove(nfpm, 0);
+        if (offer1 > 0) IERC20(pc.token1).forceApprove(nfpm, 0);
+        have0 -= used0; have1 -= used1;
+        have0 -= _entryFee(positionId, msg.sender, pc.token0, used0, have0, bps);
+        have1 -= _entryFee(positionId, msg.sender, pc.token1, used1, have1, bps);
+        if (have0 > 0) IERC20(pc.token0).safeTransfer(msg.sender, have0);
+        if (have1 > 0) IERC20(pc.token1).safeTransfer(msg.sender, have1);
         if (wasStaked) {
             sm.tryStake(tid, pc.rewardAdapter, pc.positionAdapter, pc.pool);
             if (!pc.rewardAdapter.isStaked(tid)) revert RestakeFailed();

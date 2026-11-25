@@ -203,16 +203,17 @@ abstract contract PositionBase is Base {
         return actual * bps / BPS;
     }
 
-    /// The entry fee on what the pool actually took: 1% of `used + fee`, never more than what
-    /// is left of `actual` (both divisions floor, so the unclamped figure can pass the reserve
-    /// by a wei when the mint takes the whole offer). STRICT: a deposit whose fee cannot be
-    /// paid reverts and the depositor keeps everything.
-    function _entryFee(uint256 positionId, address owner, address token, uint256 actual, uint256 used, uint256 bps)
+    /// The entry fee on what the pool actually took: 1% of `used + fee`, never more than
+    /// `cap` — what the caller still holds of the depositor's tokens after the mint (both
+    /// divisions floor, so the unclamped figure can pass the reserve by a wei when the mint
+    /// takes the whole offer). The caller refunds `cap - fee`. STRICT: a deposit whose fee
+    /// cannot be paid reverts and the depositor keeps everything.
+    function _entryFee(uint256 positionId, address owner, address token, uint256 used, uint256 cap, uint256 bps)
         internal returns (uint256 fee)
     {
         if (bps == 0 || used == 0) return 0;
         fee = used * bps / (BPS - bps);
-        if (fee > actual - used) fee = actual - used;
+        if (fee > cap) fee = cap;
         if (fee == 0) return 0;
         IERC20(token).safeTransfer(s.treasury, fee);
         emit FlowFeeCollected(positionId, owner, token, false, fee);

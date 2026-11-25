@@ -190,11 +190,16 @@ contract StrategyFacet is PositionBase {
         pos.sellSide = p.strategy == Strategy.Limit && p.side == LibShapes.Side.Sell;
         if (!stake) pos.noStake = true;    // before the mints: _stakeFor reads it per range
 
-        (uint256 used0, uint256 used1, uint256[] memory tokenIds) = _mintAll(positionId, p, pc, ranges, actual0, actual1);
-
-        // what the shape could not hold goes straight back (the deposit path's refund)
-        if (actual0 > used0) IERC20(pc.token0).safeTransfer(msg.sender, actual0 - used0);
-        if (actual1 > used1) IERC20(pc.token1).safeTransfer(msg.sender, actual1 - used1);
+        // the entry fee: the rate's share of each token is held back from the mints, the fee is
+        // taken on what the ranges actually took, and everything else goes straight back
+        uint256 bps = _entryBps(msg.sender);
+        (uint256 used0, uint256 used1, uint256[] memory tokenIds) = _mintAll(positionId, p, pc, ranges,
+            actual0 - _entryReserve(actual0, bps), actual1 - _entryReserve(actual1, bps));
+        actual0 -= used0; actual1 -= used1;
+        actual0 -= _entryFee(positionId, msg.sender, pc.token0, used0, actual0, bps);
+        actual1 -= _entryFee(positionId, msg.sender, pc.token1, used1, actual1, bps);
+        if (actual0 > 0) IERC20(pc.token0).safeTransfer(msg.sender, actual0);
+        if (actual1 > 0) IERC20(pc.token1).safeTransfer(msg.sender, actual1);
 
         emit ShapeCreated(positionId, msg.sender, p.poolId, p.strategy, p.widthSpacings, p.shells, p.side,
             p.closeOnFill, p.expiry, tokenIds, used0, used1);
