@@ -2131,14 +2131,16 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [exitWaived, setExitWaived] = useState<Record<string, boolean | null>>({})
   const askExitWaived = (poolId: `0x${string}`) => {
     rereadOwnerFees().catch(() => {})   // a close opened on a stale tab reads the fee again first
-    if (!exitNote) return
-    // ask afresh each time a close is opened: an earlier answer is dropped, not shown meanwhile
+    // ask afresh each time a close is opened: an earlier answer is dropped first, whoever's
+    // close this is (the record is per pool), so it is never shown for another moment or wallet
     setExitWaived((m) => { const n = { ...m }; delete n[poolId]; return n })
+    if (!exitNote) return   // no fee to waive: nothing to ask
     fetchExitWaived(poolId).then((w) => setExitWaived((m) => ({ ...m, [poolId]: w })))
   }
   const closeNote = (poolId: `0x${string}`) => {
     if (ownerFees && !ownerFees.known) return ' · any exit fee could not be read right now'
-    const w = exitWaived[poolId]
+    // the waiver matters only where a fee would be charged: with none, no reason is given
+    const w = exitNote ? exitWaived[poolId] : undefined
     // the chain's own answer that the fee is waived comes first: it holds whatever the rate
     // is, and a failed fee re-read must not put a fee on a free withdrawal (Checker, 2026-11-26)
     if (w === true) return ' · no exit fee: the vault is paused or this pool is delisted'
