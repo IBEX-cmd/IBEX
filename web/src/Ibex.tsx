@@ -2132,17 +2132,20 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const askExitWaived = (poolId: `0x${string}`) => {
     rereadOwnerFees().catch(() => {})   // a close opened on a stale tab reads the fee again first
     if (!exitNote) return
+    // ask afresh each time a close is opened: an earlier answer is dropped, not shown meanwhile
+    setExitWaived((m) => { const n = { ...m }; delete n[poolId]; return n })
     fetchExitWaived(poolId).then((w) => setExitWaived((m) => ({ ...m, [poolId]: w })))
   }
   const closeNote = (poolId: `0x${string}`) => {
     if (ownerFees && !ownerFees.known) return ' · any exit fee could not be read right now'
-    // the terms below are the last the vault gave; a withdraw is never held back for a re-read
-    if (ownerFees?.unconfirmed) return `${exitNote || ' · no exit fee at the last reading'} — the vault's fees could not be re-read just now`
-    if (!exitNote) return ''
     const w = exitWaived[poolId]
-    return w === true ? ' · no exit fee: the vault is paused or this pool is delisted'
-      : w === false ? exitNote
-      : `${exitNote} (none while the vault is paused or the pool is delisted)`
+    // the chain's own answer that the fee is waived comes first: it holds whatever the rate
+    // is, and a failed fee re-read must not put a fee on a free withdrawal (Checker, 2026-11-26)
+    if (w === true) return ' · no exit fee: the vault is paused or this pool is delisted'
+    // otherwise the terms are the last the vault gave; a withdraw is never held back for a re-read
+    const stale = ownerFees?.unconfirmed ? ' — the vault\'s fees could not be re-read just now' : ''
+    if (!exitNote) return stale ? ` · no exit fee at the last reading${stale}` : ''
+    return (w === false ? exitNote : `${exitNote} (none while the vault is paused or the pool is delisted)`) + stale
   }
   // The dashboard is personal (decision 2026-08-31): plain #/app shows only
   // pools where the viewed address holds positions — discovery lives on the
