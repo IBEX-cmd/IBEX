@@ -103,7 +103,7 @@ contract CutFlowFees is Script {
                 "the fee views are already on the diamond: this cut has run");
     }
 
-    function run() external {
+    function run() external virtual {
         address diamond = vm.envAddress("DIAMOND");
         address satellite = vm.envAddress("SATELLITE");
         address lib = vm.envOr("LIB", address(0));
@@ -166,7 +166,8 @@ contract CutFlowFees is Script {
         console2.log("  shapeKeeper ", n.shapeKeeper);
         console2.log("  rewards     ", n.rewards);
         console2.log("  FlowFeeInit ", n.init);
-        console2.log("queue this on the satellite (cast send SATELLITE 'queue(address,bytes)' DIAMOND DATA), then execute after 1 h:");
+        console2.log("these addresses are the SIMULATION's: before queueing, run CheckFlowFeesCut with DATA set to the bytes below");
+        console2.log("(it proves each address holds its facet's code on chain). Only then: satellite.queue(DIAMOND, DATA), execute after 1 h:");
         console2.logBytes(data);
     }
 
@@ -225,5 +226,67 @@ contract CutFlowFees is Script {
             require(f0 * 10_000 <= (o0 + f0) * exitBps + 10_000 && f1 * 10_000 <= (o1 + f1) * exitBps + 10_000, "exit fee above the rate");
             require(exitBps == 0 || f0 + f1 > 0, "a non-exempt exit paid no fee");
         }
+    }
+}
+
+/// The pre-queue check, read-only: nothing is broadcast and no key is needed. The calldata
+/// CutFlowFees prints names the addresses its SIMULATION deployed to; if the broadcast was cut
+/// short and re-run, those addresses can hold OTHER facets' code, and a cut queued with them
+/// would route selectors to the wrong contracts for at least an hour. This decodes DATA and
+/// proves, on chain, that every address in it holds exactly the build's code for its role
+/// (linked to LIB), that the init is FlowFeeInit with the expected rates, and that DATA applies
+/// to the live diamond with every check of the rehearsal. Run it again right before execute.
+///
+///   DIAMOND=0xb5f5… SATELLITE=0x3ef6… LIB=<the new library> ENTRY_BPS=100 EXIT_BPS=100 DATA=0x1f931c1c… \
+///   forge script script/CutFlowFees.s.sol:CheckFlowFeesCut --rpc-url $RPC --fork-block-number $(cast block-number --rpc-url $RPC) \
+///     --libraries src/libraries/SnuggleRebalanceLib.sol:SnuggleRebalanceLib:$LIB
+contract CheckFlowFeesCut is CutFlowFees {
+    function _same(address a, string memory artifact, string memory name) internal view {
+        require(a.code.length > 0, string.concat(name, ": no code at the address in DATA"));
+        require(keccak256(a.code) == keccak256(vm.getDeployedCode(artifact)), string.concat(name, ": the code on chain is not this build's"));
+    }
+
+    function run() external override {
+        address diamond = vm.envAddress("DIAMOND");
+        address satellite = vm.envAddress("SATELLITE");
+        address lib = vm.envAddress("LIB");
+        uint16 entryBps = uint16(vm.envUint("ENTRY_BPS"));
+        uint16 exitBps = uint16(vm.envUint("EXIT_BPS"));
+        bytes memory data = vm.envBytes("DATA");
+        require(block.chainid == 4663, "not Robinhood Chain (4663)");
+        require(block.timestamp + 1 hours > vm.unixTime() / 1000, "simulating at the pinned fork block: pass --fork-block-number $(cast block-number)");
+        require(!vm.isContext(VmSafe.ForgeContext.ScriptBroadcast), "this check never broadcasts");
+        require(AdminFacet(diamond).adminSatellite() == satellite, "SATELLITE is not the diamond's satellite");
+        {
+            bytes memory onchain = lib.code;
+            require(onchain.length > 0, "LIB has no code");
+            require(_maskedHash(onchain, lib) == keccak256(vm.getDeployedCode("SnuggleRebalanceLib.sol:SnuggleRebalanceLib")),
+                    "LIB bytecode != compiled SnuggleRebalanceLib");
+        }
+        require(data.length > 4 && bytes4(data) == IDiamondCut.diamondCut.selector, "DATA is not a diamondCut call");
+        bytes memory args = new bytes(data.length - 4);
+        for (uint256 i = 0; i < args.length; i++) args[i] = data[i + 4];
+        (IDiamondCut.FacetCut[] memory cut, address init, bytes memory initData) = abi.decode(args, (IDiamondCut.FacetCut[], address, bytes));
+
+        // the shape CutFlowFees builds: seven Replaces in this order, then the Add on the admin facet
+        (Old memory o, bytes4[][7] memory live, bytes4[] memory added) = _liveSets(diamond);
+        require(cut.length == 8, "DATA does not carry eight facet cuts");
+        string[7] memory art = ["AdminFacet.sol:AdminFacet", "PositionFacet.sol:PositionFacet", "FundsFacet.sol:FundsFacet",
+            "StrategyFacet.sol:StrategyFacet", "KeeperFacet.sol:KeeperFacet", "ShapeKeeperFacet.sol:ShapeKeeperFacet", "RewardsFacet.sol:RewardsFacet"];
+        for (uint256 i = 0; i < 7; i++) {
+            require(cut[i].action == IDiamondCut.FacetCutAction.Replace, "a Replace was expected");
+            require(keccak256(abi.encode(cut[i].functionSelectors)) == keccak256(abi.encode(live[i])), string.concat(art[i], ": selectors are not the live set"));
+            _same(cut[i].facetAddress, art[i], art[i]);
+        }
+        require(cut[7].action == IDiamondCut.FacetCutAction.Add && cut[7].facetAddress == cut[0].facetAddress
+             && keccak256(abi.encode(cut[7].functionSelectors)) == keccak256(abi.encode(added)), "the Add is not the two fee views on the admin facet");
+        _same(init, "FlowFeeInit.sol:FlowFeeInit", "FlowFeeInit");
+        require(keccak256(initData) == keccak256(abi.encodeCall(FlowFeeInit.init, (entryBps, exitBps))), "the init call is not init(ENTRY_BPS, EXIT_BPS)");
+
+        _simulate(diamond, satellite, o, cut, init, initData, entryBps, exitBps);
+        console2.log("DATA checked at block", block.number);
+        console2.log("every address holds its facet's code, linked to LIB; the cut applies; safe to queue (or execute) THIS data:");
+        console2.logBytes32(keccak256(abi.encode(diamond, data)));
+        console2.log("(the line above is the satellite's queue id for it: keccak256(abi.encode(DIAMOND, DATA)))");
     }
 }
