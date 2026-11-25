@@ -8,8 +8,9 @@ const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
 const ZAP = '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f'
 const ADMIN = '0x0D82A65fB3436Cb9692D777452e102788ffA8c68'   // IbexAdminSatellite v6 (2026-09-07)
-// IBEX V2 (2026-09-09): the diamond takes every new deposit, meters through its own
-// gas bank and is owned by satellite v7 (gate 2 2026-09-17: the list named V1 only)
+// V1's three (VAULT, GAS_BANK, ADMIN) are listed as closed since 2026-11-25. IBEX V2
+// (2026-09-09): the diamond holds every position, meters through its own gas bank and
+// is owned by satellite v7.
 const VAULT2 = '0xb5f57050a16fa7054fdf59b241f34ac99b713369'
 const GAS_BANK2 = '0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341'
 const ADMIN2 = '0x3ef6d78158bbd6f7a2c60c5a16fbbd671430e376'   // IbexAdminSatellite v7
@@ -601,9 +602,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           the performance fee on whatever fees were collected, so the vault never
           does it as a side effect of a settings change. The card shows both
           numbers when they differ: the band as minted, and the width the next
-          rebalance will use. To reshape it now, withdraw and deposit again (on
-          IBEX V2, once it opens, &ldquo;Save and apply now&rdquo; re-mints the band
-          around the current price in one go).
+          rebalance will use. To reshape it now, &ldquo;Save and apply now&rdquo;
+          re-mints the band around the current price in one go.
         </p>
 
         <h2 id="snuggle">Not a rebalancer</h2>
@@ -1043,8 +1043,8 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="shapes">Shapes (IBEX V2)</h2>
         <p>
-          IBEX V2 is live (deployed 2026-09-09): new deposits open on it, V1 positions
-          keep running where they are. A shape is a position made of more than one
+          IBEX V2 (deployed 2026-09-09) holds every position; the first version, V1,
+          is closed (see Contracts). A shape is a position made of more than one
           range, minted and kept as a group with a fixed share of the money in each.
           V2 offers three of them beside the plain band, under expert mode: a curve, a
           bid-ask and a limit order. This section is what each one is, what it is for,
@@ -1403,23 +1403,26 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="contracts">Contracts</h2>
         <ul className="dlinks">
-          <li><a href={scan(VAULT)} target="_blank" rel="noreferrer">Vault</a>
-            <code>{VAULT}</code></li>
-          <li><a href={scan(GAS_BANK)} target="_blank" rel="noreferrer">Gas meter</a>
-            <code>{GAS_BANK}</code></li>
+          <li><a href={scan2(VAULT2)} target="_blank" rel="noreferrer">Vault (IBEX V2)</a>
+            <code>{VAULT2}</code>
+            <span className="dsmall">holds every position; deposits go here</span></li>
+          <li><a href={scan2(GAS_BANK2)} target="_blank" rel="noreferrer">Gas meter</a>
+            <code>{GAS_BANK2}</code></li>
           <li><a href={scan(ZAP)} target="_blank" rel="noreferrer">Zap</a>
             <code>{ZAP}</code></li>
-          <li><a href={scan(ADMIN)} target="_blank" rel="noreferrer">Admin timelock</a>
-            <code>{ADMIN}</code></li>
-          <li><a href={scan2(VAULT2)} target="_blank" rel="noreferrer">IBEX V2</a>
-            <code>{VAULT2}</code>
-            <span className="dsmall">holds every V2 position; new deposits go here</span></li>
-          <li><a href={scan2(GAS_BANK2)} target="_blank" rel="noreferrer">Gas meter V2</a>
-            <code>{GAS_BANK2}</code></li>
-          <li><a href={scan2(ADMIN2)} target="_blank" rel="noreferrer">Admin timelock V2</a>
+          <li><a href={scan2(ADMIN2)} target="_blank" rel="noreferrer">Admin timelock</a>
             <code>{ADMIN2}</code>
-            <span className="dsmall">owns and administers IBEX V2; approval-granting calls queue for an hour before they can run</span></li>
+            <span className="dsmall">owns and administers the vault; approval-granting calls queue for an hour before they can run</span></li>
         </ul>
+        <p className="dsmall">
+          The first version, IBEX V1, closed on 25 November 2026: it is paused, holds no
+          positions and has no keeper; withdrawals from it stay open. Its vault{' '}
+          <a href={scan(VAULT)} target="_blank" rel="noreferrer"><code>{VAULT}</code></a>, gas
+          meter{' '}
+          <a href={scan(GAS_BANK)} target="_blank" rel="noreferrer"><code>{GAS_BANK}</code></a>{' '}
+          and admin timelock{' '}
+          <a href={scan(ADMIN)} target="_blank" rel="noreferrer"><code>{ADMIN}</code></a>.
+        </p>
         <p className="dsmall">
           Chain 4663. Read the source on the explorer before you deposit.
         </p>
