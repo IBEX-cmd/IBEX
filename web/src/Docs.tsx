@@ -129,9 +129,9 @@ function ReferralTerms() {
       Referral rewards were paid out of the performance fee. The vault no
       longer charges one, so referrals pay nothing and the app has stopped
       offering referral links. A wallet that arrives through an existing
-      link is still recorded as referred at its first deposit, and the
-      deposit form says so; the record has no effect on what anyone pays
-      or earns.
+      link and has no referrer yet is still recorded as referred when it
+      deposits, and the deposit form says so; the record has no effect on
+      what anyone pays or earns.
     </p>
   )
   return (

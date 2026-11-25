@@ -452,7 +452,7 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
                   ))}</>}
             </span>
             <span className="dim" title={s.referredBy ?? undefined}>
-              {s.referredBy ? `referred by ${short(s.referredBy)}` : 'no referrer on this wallet · set once, at its first deposit'}
+              {s.referredBy ? `referred by ${short(s.referredBy)}` : 'no referrer on this wallet · set once, by a deposit made through a referral link'}
             </span>
           </>
         )}
@@ -1758,13 +1758,13 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
  *  back through the rebalance lineage — no server, pure event reads. */
 // the cumulative counters accrue gross; the net share is read from each vault's own
 // performanceFeeBps (gate 2 2026-09-17: a hardcoded 0.96 would have gone silently wrong
-// after a queued fee change on either vault). While the read is in flight or fails, no fee is
-// assumed (1.0): a constant 4% would understate every figure once the performance fee is 0
-// (Checker, 2026-11-25); until then a failed read shows earnings before the fee, not after.
-const NET_FALLBACK = 1
-async function fetchNetOf(): Promise<number> {
+// after a queued fee change on either vault). No constant stands in for it: until the vault
+// answers, the figures built on it are not shown, and a failed refresh keeps the last answer
+// (Checker, 2026-11-25: a fallback of 0.96 understated them once the fee is 0, 1.0 overstated
+// them while it is 4%, and either way the page said "net" without the chain's word).
+async function fetchNetOf(): Promise<number | null> {
   try { return 1 - Number(await client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'performanceFeeBps' })) / 10_000 }
-  catch { return NET_FALLBACK }
+  catch { return null }
 }
 
 /** The deposit trace (lineage → original amounts) and the deposit valued at
@@ -2061,7 +2061,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const [poolState, setPoolState] = useState<Record<string, PoolState>>({})
   const [recs, setRecs] = useState<BandRecs | null>(null)
   const [upPrice, setUpPrice] = useState<number | null>(null)
-  const [netOf, setNetOf] = useState<number>(NET_FALLBACK)
+  const [netOf, setNetOf] = useState<number | null>(null)
   const [ethUsd, setEthUsd] = useState<number | null>(null)
   const [baseFee, setBaseFee] = useState<bigint | null>(null)
   const [status, setStatus] = useState('')
@@ -2197,7 +2197,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       } catch (e) { firstErr ??= e }
     }
     fetchUpPrice().then((v) => { if (fresh()) setUpPrice(v) }).catch(() => {})
-    fetchNetOf().then((v) => { if (fresh()) setNetOf(v) }).catch(() => {})
+    fetchNetOf().then((v) => { if (fresh() && v != null) setNetOf(v) }).catch(() => {})
     fetchEthPrice().then((v) => { if (fresh()) setEthUsd(v) }).catch(() => {})
     client.getBlock({ blockTag: 'latest' }).then((b) => { if (fresh() && b.baseFeePerGas != null) setBaseFee(b.baseFeePerGas) }).catch(() => {})
 
@@ -2557,7 +2557,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           // position's current value — a fact, not a model; needs an hour
                           // of age and a priced position to mean anything
                           const ageDays = (Date.now() / 1000 - p.depositedAt) / 86400
-                          if (!upPrice || !usd || ageDays < 1 / 24) return null
+                          if (!upPrice || !usd || netOf == null || ageDays < 1 / 24) return null
                           const upUsd = Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * netOf
                           if (upUsd <= 0) return null
                           const apr = (upUsd / usd) / ageDays * 365 * 100   // fmtApr takes a percentage
@@ -2570,7 +2570,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         {/* only where a dollar figure is possible: the trace behind it is a
                             handful of full-history log reads, not worth running for an
                             unpriceable pool */}
-                        {amt && usd1 != null && (
+                        {amt && usd1 != null && netOf != null && (
                           <RealPnlChip p={p} vp={vp} now={v0 + v1} usd1={usd1} ethUsd={ethUsd}
                             rewardsUsdg={upPrice ? Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * netOf : 0} />
                         )}
@@ -2619,8 +2619,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         })}
                       </div>
                     )}
-                    {pnlOpen === pk(p) && st && (
-                      <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} net={netOf} />
+                    {pnlOpen === pk(p) && st && (netOf != null
+                      ? <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} net={netOf} />
+                      : <div className="dim">reading the vault&apos;s fee on earnings — the PnL shows once it answers</div>
                     )}
                     {isOwner && (
                       <div className="posact">
