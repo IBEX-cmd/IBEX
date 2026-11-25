@@ -2129,7 +2129,10 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   // the vault waives the exit fee while it is paused or the pool is delisted: asked when a close
   // is opened, per pool (true = waived, false = charged, null = the chain did not answer)
   const [exitWaived, setExitWaived] = useState<Record<string, boolean | null>>({})
+  // the pool of the close that is open, so its waiver answer can be asked again while it stays open
+  const [closePool, setClosePool] = useState<`0x${string}` | null>(null)
   const askExitWaived = (poolId: `0x${string}`) => {
+    setClosePool(poolId)
     rereadOwnerFees().catch(() => {})   // a close opened on a stale tab reads the fee again first
     // ask afresh each time a close is opened: an earlier answer is dropped first, whoever's
     // close this is (the record is per pool), so it is never shown for another moment or wallet
@@ -2137,6 +2140,17 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     if (!exitNote) return   // no fee to waive: nothing to ask
     fetchExitWaived(poolId).then((w) => setExitWaived((m) => ({ ...m, [poolId]: w })))
   }
+  // while a confirm stays open, ask the waiver again on the 20 s beat: an unpause in that
+  // time must not leave "no exit fee" on a withdrawal the vault will charge (Auditor, 2026-11-25).
+  // A failed re-ask (null) replaces the answer, so the label falls back to the hedged one.
+  useEffect(() => {
+    if (!confirmW || !closePool || !exitNote) return
+    let on = true
+    const t = setInterval(() => {
+      fetchExitWaived(closePool).then((w) => { if (on) setExitWaived((m) => ({ ...m, [closePool]: w })) })
+    }, 20_000)
+    return () => { on = false; clearInterval(t) }
+  }, [confirmW, closePool, exitNote])
   const closeNote = (poolId: `0x${string}`) => {
     if (ownerFees && !ownerFees.known) return ' · any exit fee could not be read right now'
     // the waiver matters only where a fee would be charged: with none, no reason is given
