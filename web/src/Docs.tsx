@@ -1,6 +1,7 @@
 import './docs.css'
 import { useEffect, useState, type ReactNode } from 'react'
 import { client } from './chain'
+import { fetchFlowFees, type FlowFees } from './vaultdata'
 import head from './assets/ibex-head-dark.png'
 import wordmark from './assets/ibex-wordmark-dark.png'
 import feather from './assets/feather-dark.png'
@@ -39,6 +40,126 @@ const LOUPE_ABI = [
 ] as const
 const ZERO = '0x0000000000000000000000000000000000000000'
 type FacetRow = { label: string; name: string; addr: string }
+
+/** The vault's fees as it charges them now (fetchFlowFees: read from the vault, never a constant).
+ *  The page carries both sets of terms because the switch happens on chain, at the moment a
+ *  queued upgrade executes: whichever the vault answers is the one shown. */
+function useVaultFees(): FlowFees | null {
+  const [f, setF] = useState<FlowFees | null>(null)
+  useEffect(() => { let on = true; fetchFlowFees(null).then((v) => { if (on) setF(v) }); return () => { on = false } }, [])
+  return f
+}
+const pct = (bps: number) => (bps / 100).toFixed(bps % 100 ? 2 : 0)
+
+function FeeTerms() {
+  const f = useVaultFees()
+  if (!f) return <p className="dim">Reading the vault&apos;s fees…</p>
+  if (!f.known) return <p className="dim">The vault&apos;s fees could not be read right now. Reload to try again; the deposit form shows the fee before you sign.</p>
+  if (f.entryBps === 0 && f.exitBps === 0 && f.perfBps > 0) return (
+    <>
+      <p>
+        A <strong>{pct(f.perfBps)}% performance fee</strong> on earnings only — trading fees
+        and emissions — never on principal. No deposit fee, no withdrawal fee,
+        no management fee, nothing charged for claiming.
+      </p>
+      <p>
+        <strong>When it is taken.</strong> Only at the moment earnings are
+        collected, and from those earnings: when the keeper moves a band or
+        re-cuts a shape, when you claim rewards, when you add funds to a band,
+        and when a position is closed, withdrawn or a limit order is settled.
+        Nothing is charged by the day or the month, and nothing is charged
+        while fees and emissions sit uncollected in the pool or the gauge —
+        which is also why the card&apos;s earned figure moves in steps. With
+        compounding on, the fee comes off before the rest is folded back in. A
+        quarter of it goes to your referrer if you have one; the rest to the
+        treasury.
+      </p>
+    </>
+  )
+  return (
+    <>
+      <p>
+        <strong>{pct(f.entryBps)}% on the way in, {pct(f.exitBps)}% on the way out.</strong>{' '}
+        What your position earns in between — trading fees and emissions — is
+        yours in full{f.perfBps > 0 ? <>, less a {pct(f.perfBps)}% performance fee on those earnings</> : <>: there is no performance fee</>}.
+        No management fee, and nothing charged for claiming.
+      </p>
+      <p>
+        <strong>The entry fee.</strong> When you deposit or add funds, {pct(f.entryBps)}% of
+        what actually goes into the pool is taken from your deposit. Whatever
+        the band cannot use comes straight back to you and pays nothing. A
+        deposit whose fee cannot be paid does not go through at all.
+      </p>
+      <p>
+        <strong>The exit fee.</strong> When your position pays out — your own
+        withdrawal, a limit order settling on fill or expiry, or a stop-loss
+        sale — {pct(f.exitBps)}% of the principal it pays is taken first, and the rest goes to
+        your wallet. For a stop-loss sale that is {pct(f.exitBps)}% of what the sale
+        produced, after the slippage allowance you set. Earnings paid at the
+        same moment are not charged.
+      </p>
+      <p>
+        <strong>Moving a band is free.</strong> A rebalance pays neither fee:
+        the funds stay in the pool. The one exception is what a re-mint cannot
+        put back: if you re-centre a band yourself and part of it returns to
+        your wallet, that part has left the pool and pays the exit fee (anything
+        in it that came from compounded earnings does not). The same applies to
+        the small remainder a curve or bid-ask re-cut hands back.
+      </p>
+      <p>
+        <strong>No exit fee in an incident.</strong> While the vault is paused,
+        or after your pool has been delisted, withdrawing is free.
+      </p>
+      <p>
+        <strong>The limit.</strong> The contract cannot charge more than 1% on
+        either side, whatever its settings say; the rates can only be changed
+        through the one-hour timelock. The fees go to the treasury.
+      </p>
+    </>
+  )
+}
+
+function ReferralTerms() {
+  const f = useVaultFees()
+  if (!f) return <p className="dim">Reading the vault&apos;s fees…</p>
+  if (f.known && f.perfBps === 0) return (
+    <p>
+      Referral rewards were paid out of the performance fee. The vault no
+      longer charges one, so referrals pay nothing: the app has stopped
+      offering referral links and no longer names a referrer on a deposit.
+      Referrers recorded earlier stay on chain and have no effect on what
+      anyone pays or earns.
+    </p>
+  )
+  return (
+    <>
+      <p>
+        Your dashboard carries a referral link of the form{' '}
+        <code>ibex.farm/?ref=0x…</code>. A wallet that opens IBEX through it
+        and then makes its first deposit names you as its referrer. The vault
+        records that once, at that first deposit, and it cannot be changed
+        afterwards, by you or by them; a wallet cannot refer itself, and the
+        admin can clear a referrer to correct a mistake.
+      </p>
+      <p>
+        From then on, whenever the vault collects the performance fee on one
+        of their positions, it pays a share to your wallet at the same moment,
+        in the same token, out of the protocol&apos;s fee. The share is 1% of
+        the position&apos;s earnings, a quarter of the 4% fee, so the referred
+        wallet earns exactly what it would have earned without a referrer. The
+        payment is best effort: if your wallet cannot receive that token, the
+        share goes to the treasury instead and nothing else is affected.
+      </p>
+      <p>
+        The dashboard shows what the vault has recorded: who referred a wallet,
+        how many wallets it referred, and what it has been paid, per token.
+        The only thing held outside the chain is the address from the last
+        referral link a browser opened, kept there until that browser&apos;s
+        wallet makes its first deposit; a newer link replaces an older one.
+      </p>
+    </>
+  )
+}
 
 function VaultCode() {
   const [rows, setRows] = useState<FacetRow[] | 'error' | null>(null)
@@ -682,8 +803,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           <strong>Editing a live position&apos;s width does not move it.</strong>
           The band you hold is a minted range with fixed edges; the width you
           save is the instruction for the next re-mint. Moving liquidity means
-          collecting, burning, minting and restaking, which costs gas and takes
-          the performance fee on whatever fees were collected, so the vault never
+          collecting, burning, minting and restaking, which costs gas and settles
+          whatever the position has earned so far, so the vault never
           does it as a side effect of a settings change. The card shows both
           numbers when they differ: the band as minted, and the width the next
           rebalance will use. To reshape it now, &ldquo;Save and apply now&rdquo;
@@ -832,10 +953,10 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           The vault collects emissions as part of ordinary keeping, at each
           rebalance and whenever you claim. They are paid to your wallet in UP,
-          net of the 4% performance fee, whatever your auto-compound setting:
-          emissions are handled apart from trading fees and are never re-added
-          as liquidity. Auto-compound acts on trading fees, which the same fee
-          applies to.
+          net of any fee on earnings (see <Jump to="fees">Fees</Jump>), whatever your
+          auto-compound setting: emissions are handled apart from trading fees and are
+          never re-added as liquidity. Auto-compound acts on trading fees, on the same
+          terms.
         </p>
 
         <h2 id="deposit">Ways to get in</h2>
@@ -1109,7 +1230,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           instead. On a fee-lane pool, with no gauge, trading fees accrue to
           the position. With auto-compound on, the fees collected at each rebalance
           in the token the new band is minted with are folded back in, net of
-          the performance fee, so the position grows itself; the fees in the
+          any fee on earnings, so the position grows itself; the fees in the
           other token are paid to your wallet at that same rebalance, since a
           single-sided band cannot hold them. Nothing compounds between
           rebalances, and the card&apos;s <i>earned</i> figures are what has
@@ -1338,23 +1459,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
 
         <h2 id="fees">Fees</h2>
-        <p>
-          A <strong>4% performance fee</strong> on earnings only — trading fees
-          and emissions — never on principal. No deposit fee, no withdrawal fee,
-          no management fee, nothing charged for claiming.
-        </p>
-        <p>
-          <strong>When it is taken.</strong> Only at the moment earnings are
-          collected, and from those earnings: when the keeper moves a band or
-          re-cuts a shape, when you claim rewards, when you add funds to a band,
-          and when a position is closed, withdrawn or a limit order is settled.
-          Nothing is charged by the day or the month, and nothing is charged
-          while fees and emissions sit uncollected in the pool or the gauge —
-          which is also why the card&apos;s earned figure moves in steps. With
-          compounding on, the fee comes off before the rest is folded back in. A
-          quarter of it goes to your referrer if you have one; the rest to the
-          treasury.
-        </p>
+        <FeeTerms />
         <p>
           <strong>Emissions or fees.</strong> On a gauged up. pool a staked position earns UP
           emissions and hands its swap fees to the gauge&apos;s voters; an unstaked one keeps the
@@ -1363,8 +1468,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           position card at any time. The form shows both sides in the recorder&apos;s own numbers for
           the band you picked, so the choice is a comparison, not a guess. Switching to fees takes
           the position out of the gauge at once and pays the UP earned so far; switching back
-          stakes it again. Either way the keeper keeps the band the same and the performance fee
-          applies to whichever income the position earns.
+          stakes it again. Either way the keeper keeps the band the same and the same fees
+          apply to whichever income the position earns.
         </p>
         <p>
           A band move does not swap, so it pays no fee to the pool — see{' '}
@@ -1373,30 +1478,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
 
         <h2 id="referrals">Referrals</h2>
-        <p>
-          Your dashboard carries a referral link of the form{' '}
-          <code>ibex.farm/?ref=0x…</code>. A wallet that opens IBEX through it
-          and then makes its first deposit names you as its referrer. The vault
-          records that once, at that first deposit, and it cannot be changed
-          afterwards, by you or by them; a wallet cannot refer itself, and the
-          admin can clear a referrer to correct a mistake.
-        </p>
-        <p>
-          From then on, whenever the vault collects the performance fee on one
-          of their positions, it pays a share to your wallet at the same moment,
-          in the same token, out of the protocol&apos;s fee. The share is 1% of
-          the position&apos;s earnings, a quarter of the 4% fee, so the referred
-          wallet earns exactly what it would have earned without a referrer. The
-          payment is best effort: if your wallet cannot receive that token, the
-          share goes to the treasury instead and nothing else is affected.
-        </p>
-        <p>
-          The dashboard shows what the vault has recorded: who referred a wallet,
-          how many wallets it referred, and what it has been paid, per token.
-          The only thing held outside the chain is the address from the last
-          referral link a browser opened, kept there until that browser&apos;s
-          wallet makes its first deposit; a newer link replaces an older one.
-        </p>
+        <ReferralTerms />
 
         <h2 id="risk">What this does not protect you from</h2>
         <p>
@@ -1527,7 +1609,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           sells route through is owned by the operator&apos;s wallet, which can
           turn those routes off at once. That can pause stop-loss sells; it
           cannot move funds or stop a withdrawal. The
-          performance fee (capped at 50% in the contract) and the tuning
+          fee rates and the tuning
           settings — allowed band widths, the price-check and slippage bounds
           — are queued too, so a fee change gets the same hour of notice as
           everything else. The September 2026 review found one brake that

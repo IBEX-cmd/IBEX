@@ -11,6 +11,7 @@ import {
   ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
+  fetchFlowFees, type FlowFees,
 } from './vaultdata'
 import { centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
@@ -383,6 +384,22 @@ interface Balances { eth: bigint; t0: bigint; t1: bigint }
 
 /** New-position form. Fill one side for a single-sided deposit, both for a
  *  classic centered deposit. Approvals run first, in the same click. */
+/** The vault's fees for a wallet, read live (see fetchFlowFees). null until the read lands. */
+function useFlowFees(owner?: `0x${string}` | null): FlowFees | null {
+  const [f, setF] = useState<FlowFees | null>(null)
+  useEffect(() => {
+    let on = true
+    setF(null)
+    fetchFlowFees(owner).then((v) => { if (on) setF(v) }).catch(() => {})
+    return () => { on = false }
+  }, [owner])
+  return f
+}
+const bpsPct = (bps: number) => (bps / 100).toFixed(bps % 100 ? 2 : 0)
+/** Referrals pay out of the performance fee: with that fee at 0 there is nothing to pay, so the
+ *  app stops offering links and stops naming a referrer on deposits. Unknown = as before. */
+const referralsOff = (f: FlowFees | null) => !!f && f.known && f.perfBps === 0
+
 /** Referrals (2026-09-06): the viewed wallet's link, who referred it (from
  *  the vault itself), the wallets whose first deposit named it, and what the
  *  vault has paid it as referrer, per token. Read-only — the only write is the
@@ -474,7 +491,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const nudge = () => { if (needTank && !tankNudged) { setTankNudged(true); return true } return false }
   // the referrer, read ONCE per form mount: what the form shows is what every submit
   // path signs, even if another tab stored a different ?ref= meanwhile (gate 2 2026-09-17)
-  const ref = useMemo(() => referrerFor(account), [account])
+  const linkRef = useMemo(() => referrerFor(account), [account])
+  // the fees this deposit will pay, from the vault; and no referrer once referrals pay nothing
+  const fees = useFlowFees(account)
+  const ref = referralsOff(fees) ? '0x0000000000000000000000000000000000000000' as `0x${string}` : linkRef
   const [profile, setProfile] = useState<string | null>(null)
   const [zapOn, setZapOn] = useState(true)
   const [pool, setPool] = useState<{ tick: number; feePips: number; liquidity: number } | null>(null)
@@ -1063,6 +1083,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           referral link: this deposit names {ref.slice(0, 6)}…{ref.slice(-4)} as your referrer, if this wallet has none yet — permanent, and it does not change what you earn
         </span>
       )}
+      {fees && fees.entryBps > 0 && (
+        <span className="dim depnote">
+          {fees.exempt
+            ? <>entry fee: none — this wallet is fee-exempt</>
+            : <>entry fee: {bpsPct(fees.entryBps)}% of what goes into the pool, taken from this deposit — whatever the band refunds pays nothing</>}
+        </span>
+      )}
       <div className="deprow">
         {(() => {
           // a limit order takes one token: the one the contract's side puts in
@@ -1566,6 +1593,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
   const [v0, setV0] = useState('')
   const [v1, setV1] = useState('')
   const [clamped, setClamped] = useState('')
+  const fees = useFlowFees(account)
   const a0 = useMemo(() => { try { return parseUnits(v0 || '0', vp.token0.decimals) } catch { return -1n } }, [v0, vp])
   const a1 = useMemo(() => { try { return parseUnits(v1 || '0', vp.token1.decimals) } catch { return -1n } }, [v1, vp])
 
@@ -1709,6 +1737,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
           : short ? `add some ${short} too — at this price the band cannot mint without it`
           : clamped ? `your ${clamped} balance caps this — the rest of the other side comes back`
           : 'keeps the same band — whatever it cannot use comes straight back'}
+        {fees && fees.entryBps > 0 && !fees.exempt && <> · entry fee: {bpsPct(fees.entryBps)}% of what goes into the pool</>}
       </span>
     </div>
   )
@@ -2048,6 +2077,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
 
   const valid = /^0x[a-fA-F0-9]{40}$/.test(addr)
   const isOwner = !!account && valid && addr.toLowerCase() === account.toLowerCase()
+  // the viewed wallet's fees: the exit fee on its close buttons, and whether referrals still pay
+  const ownerFees = useFlowFees(valid ? addr as `0x${string}` : null)
+  const exitNote = ownerFees && ownerFees.exitBps > 0 && !ownerFees.exempt ? ` · ${bpsPct(ownerFees.exitBps)}% exit fee` : ''
   // The dashboard is personal (decision 2026-08-31): plain #/app shows only
   // pools where the viewed address holds positions — discovery lives on the
   // board. A board click (#/app/<poolId>) focuses one pool regardless, so a
@@ -2260,7 +2292,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
 
       {valid && <TankCard tank={tank2} owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy}
                           bank={GAS_BANK2} label="Keeper gas" baseFee={baseFee} ethUsd={ethUsd} />}
-      {valid && <ReferralCard owner={addr as `0x${string}`} isOwner={isOwner} />}
+      {valid && !referralsOff(ownerFees) && <ReferralCard owner={addr as `0x${string}`} isOwner={isOwner} />}
       {!valid && (
         <div className="hint">
           Connect your wallet — or enter any address to watch it read-only.
@@ -2668,6 +2700,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                                   .catch((e) => { const said = shapeRefusal(e); throw said ? new Error(said) : e })).then(() => setStopEdit(null))}>Save {word}</button>
                               <button className="act ghosted" disabled={!!busy} onClick={() => setStopEdit(null)}>back</button>
                               {why && <span className="dim">{why}</span>}
+                              {exitNote && <span className="dim">the {bpsPct(ownerFees!.exitBps)}% exit fee comes off what the sale pays you, after the allowance above</span>}
                             </span>
                           )
                         })()}
@@ -2680,7 +2713,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                                 // only refusal a withdraw can hit in normal use
                                 if (revertName(e) === 'MinimumHoldTimeNotMet') throw new Error('Deposited less than a minute ago — withdrawals open one minute after a deposit. Try again shortly.')
                                 throw e
-                              })).then(() => setConfirmW(null))}>{isLimit ? 'Confirm cancel — settles what it holds to your wallet' : 'Confirm withdraw — closes position'}</button>
+                              })).then(() => setConfirmW(null))}>{(isLimit ? 'Confirm cancel — settles what it holds to your wallet' : 'Confirm withdraw — closes position') + exitNote}</button>
                           : <button className="act ghosted" disabled={!!busy}
                               onClick={() => setConfirmW(pk(p))}>{isLimit ? 'Cancel order' : 'Close position'}</button>}
                       </div>

@@ -49,7 +49,40 @@ export const VAULT_ABI = [
   { name: 'stakingManager', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
   { name: 'twapInterval', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint32' }] },
   { name: 'paused', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] },
+  // the entry and exit fees (2026-11): both views arrive with the fee cut; before it the calls revert
+  { name: 'entryFeeBps', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'exitFeeBps', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'feeExempt', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'bool' }] },
 ] as const
+
+/** The vault's fees as it charges them NOW, read from the vault itself: the app never states a
+ *  fee from a constant. `known` is false when the chain did not answer — then nothing is claimed
+ *  either way. A vault that answers performanceFeeBps but has no entry/exit views is the vault
+ *  before the fee cut: both rates are 0. `exempt` is the wallet's own flag (false with no wallet). */
+export interface FlowFees { known: boolean; entryBps: number; exitBps: number; perfBps: number; exempt: boolean }
+export async function fetchFlowFees(owner?: `0x${string}` | null): Promise<FlowFees> {
+  const none: FlowFees = { known: false, entryBps: 0, exitBps: 0, perfBps: 0, exempt: false }
+  try {
+    const t = { address: VAULT2, abi: VAULT_ABI } as const
+    const res = await client.multicall({
+      contracts: [
+        { ...t, functionName: 'performanceFeeBps' },
+        { ...t, functionName: 'entryFeeBps' },
+        { ...t, functionName: 'exitFeeBps' },
+        { ...t, functionName: 'feeExempt', args: [owner ?? '0x0000000000000000000000000000000000000000'] },
+      ],
+      allowFailure: true,
+    })
+    if (res[0].status !== 'success') return none
+    return {
+      known: true,
+      perfBps: Number(res[0].result),
+      entryBps: res[1].status === 'success' ? Number(res[1].result) : 0,
+      exitBps: res[2].status === 'success' ? Number(res[2].result) : 0,
+      exempt: !!owner && res[3].status === 'success' && res[3].result === true,
+    }
+  } catch { return none }
+}
 
 export const GAS_BANK_ABI = [
   { name: 'tank', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] },
