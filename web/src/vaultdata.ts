@@ -84,6 +84,21 @@ export async function fetchFlowFees(owner?: `0x${string}` | null): Promise<FlowF
   } catch { return none }
 }
 
+/** Does the vault waive the exit fee for this pool right now? It does while it is paused or
+ *  the pool is not active (PositionBase._exitFee). null when the chain did not answer. */
+export async function fetchExitWaived(poolId: `0x${string}`): Promise<boolean | null> {
+  try {
+    const [paused, pc] = await client.multicall({
+      contracts: [
+        { address: VAULT2, abi: VAULT_ABI, functionName: 'paused' },
+        { address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [poolId] },
+      ],
+      allowFailure: false,
+    })
+    return paused === true || pc[5] === false
+  } catch { return null }
+}
+
 export const GAS_BANK_ABI = [
   { name: 'tank', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] },
   { name: 'MIN_TANK_WEI', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },

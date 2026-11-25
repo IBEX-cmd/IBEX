@@ -54,7 +54,7 @@ const pct = (bps: number) => (bps / 100).toFixed(bps % 100 ? 2 : 0)
 function FeeTerms() {
   const f = useVaultFees()
   if (!f) return <p className="dim">Reading the vault&apos;s fees…</p>
-  if (!f.known) return <p className="dim">The vault&apos;s fees could not be read right now. Reload to try again; the deposit form shows the fee before you sign.</p>
+  if (!f.known) return <p className="dim">The vault&apos;s fees could not be read right now, so none are stated here. Reload to try again.</p>
   if (f.entryBps === 0 && f.exitBps === 0 && f.perfBps > 0) return (
     <>
       <p>
@@ -122,7 +122,9 @@ function FeeTerms() {
 function ReferralTerms() {
   const f = useVaultFees()
   if (!f) return <p className="dim">Reading the vault&apos;s fees…</p>
-  if (f.known && f.perfBps === 0) return (
+  // the terms below state a fee and a share: never without the vault's own answer
+  if (!f.known) return <p className="dim">The vault&apos;s fees could not be read right now, so the referral terms are not stated here. Reload to try again.</p>
+  if (f.perfBps === 0) return (
     <p>
       Referral rewards were paid out of the performance fee. The vault no
       longer charges one, so referrals pay nothing: the app has stopped

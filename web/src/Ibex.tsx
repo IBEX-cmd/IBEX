@@ -11,7 +11,7 @@ import {
   ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
-  fetchFlowFees, type FlowFees,
+  fetchExitWaived, fetchFlowFees, type FlowFees,
 } from './vaultdata'
 import { centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
@@ -1083,6 +1083,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           referral link: this deposit names {ref.slice(0, 6)}…{ref.slice(-4)} as your referrer, if this wallet has none yet — permanent, and it does not change what you earn
         </span>
       )}
+      {/* the entry fee, from the vault — and never silence when the vault did not answer */}
+      {fees && !fees.known && (
+        <span className="dim depnote">
+          the vault&apos;s fees could not be read right now — a deposit may carry an entry fee; reload to see it before you sign
+        </span>
+      )}
       {fees && fees.entryBps > 0 && (
         <span className="dim depnote">
           {fees.exempt
@@ -1737,7 +1743,9 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
           : short ? `add some ${short} too — at this price the band cannot mint without it`
           : clamped ? `your ${clamped} balance caps this — the rest of the other side comes back`
           : 'keeps the same band — whatever it cannot use comes straight back'}
-        {fees && fees.entryBps > 0 && !fees.exempt && <> · entry fee: {bpsPct(fees.entryBps)}% of what goes into the pool</>}
+        {fees && (!fees.known
+          ? <> · the vault&apos;s fees could not be read right now: an add may carry an entry fee</>
+          : fees.entryBps > 0 && !fees.exempt && <> · entry fee: {bpsPct(fees.entryBps)}% of what goes into the pool</>)}
       </span>
     </div>
   )
@@ -2080,6 +2088,21 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   // the viewed wallet's fees: the exit fee on its close buttons, and whether referrals still pay
   const ownerFees = useFlowFees(valid ? addr as `0x${string}` : null)
   const exitNote = ownerFees && ownerFees.exitBps > 0 && !ownerFees.exempt ? ` · ${bpsPct(ownerFees.exitBps)}% exit fee` : ''
+  // the vault waives the exit fee while it is paused or the pool is delisted: asked when a close
+  // is opened, per pool (true = waived, false = charged, null = the chain did not answer)
+  const [exitWaived, setExitWaived] = useState<Record<string, boolean | null>>({})
+  const askExitWaived = (poolId: `0x${string}`) => {
+    if (!exitNote) return
+    fetchExitWaived(poolId).then((w) => setExitWaived((m) => ({ ...m, [poolId]: w })))
+  }
+  const closeNote = (poolId: `0x${string}`) => {
+    if (ownerFees && !ownerFees.known) return ' · the exit fee could not be read right now'
+    if (!exitNote) return ''
+    const w = exitWaived[poolId]
+    return w === true ? ' · no exit fee: the vault is paused or this pool is delisted'
+      : w === false ? exitNote
+      : `${exitNote} (none while the vault is paused or the pool is delisted)`
+  }
   // The dashboard is personal (decision 2026-08-31): plain #/app shows only
   // pools where the viewed address holds positions — discovery lives on the
   // board. A board click (#/app/<poolId>) focuses one pool regardless, so a
@@ -2713,9 +2736,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                                 // only refusal a withdraw can hit in normal use
                                 if (revertName(e) === 'MinimumHoldTimeNotMet') throw new Error('Deposited less than a minute ago — withdrawals open one minute after a deposit. Try again shortly.')
                                 throw e
-                              })).then(() => setConfirmW(null))}>{(isLimit ? 'Confirm cancel — settles what it holds to your wallet' : 'Confirm withdraw — closes position') + exitNote}</button>
+                              })).then(() => setConfirmW(null))}>{(isLimit ? 'Confirm cancel — settles what it holds to your wallet' : 'Confirm withdraw — closes position') + closeNote(vp.poolId)}</button>
                           : <button className="act ghosted" disabled={!!busy}
-                              onClick={() => setConfirmW(pk(p))}>{isLimit ? 'Cancel order' : 'Close position'}</button>}
+                              onClick={() => { setConfirmW(pk(p)); askExitWaived(vp.poolId) }}>{isLimit ? 'Cancel order' : 'Close position'}</button>}
                       </div>
                     )}
                     {/* the outcome of a card's own action, on the card: the page-level line sits at
