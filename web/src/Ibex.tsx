@@ -1758,8 +1758,10 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
  *  back through the rebalance lineage — no server, pure event reads. */
 // the cumulative counters accrue gross; the net share is read from each vault's own
 // performanceFeeBps (gate 2 2026-09-17: a hardcoded 0.96 would have gone silently wrong
-// after a queued fee change on either vault). 0.96 stands in only while a read fails.
-const NET_FALLBACK = 0.96
+// after a queued fee change on either vault). While the read is in flight or fails, no fee is
+// assumed (1.0): a constant 4% would understate every figure once the performance fee is 0
+// (Checker, 2026-11-25); until then a failed read shows earnings before the fee, not after.
+const NET_FALLBACK = 1
 async function fetchNetOf(): Promise<number> {
   try { return 1 - Number(await client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'performanceFeeBps' })) / 10_000 }
   catch { return NET_FALLBACK }
