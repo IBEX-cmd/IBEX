@@ -2037,7 +2037,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
               {gasUsd != null
                 ? <> − keeper gas {fmtUsd(gasUsd)} <span title="every charge summed and priced at today's ETH price, not at the price on the day it was paid">(at today&apos;s ETH price)</span></>
                 : <> (keeper gas {Number(formatUnits(real.gasWei, 18)).toFixed(5)} ETH, unpriced)</>}
-              {exitBps > 0 && <> · closing pays the {bpsPct(exitBps)}% exit fee on principal, not deducted here</>}
+              {exitBps > 0 && <> · closing pays the {bpsPct(exitBps)}% exit fee on principal (none while the vault is paused or the pool is delisted), not deducted here</>}
             </span>
           </div>
         )
@@ -2051,7 +2051,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
         return (
           <div className="dim">
             IBEX fees paid by this position so far: {entry && <>entry {entry}</>}{entry && exit && ' · '}{exit && <>exit {exit}</>}
-            {entry && <> — the entry fee is part of the deposit figure above, so it is not subtracted again</>}
+            {entry && <> — the opening deposit&apos;s entry fee is part of the deposit figure above, so it is not subtracted again</>}
           </div>
         )
       })()}
