@@ -1482,8 +1482,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           position card at any time. The form shows both sides in the recorder&apos;s own numbers for
           the band you picked, so the choice is a comparison, not a guess. Switching to fees takes
           the position out of the gauge at once and pays the UP earned so far; switching back
-          stakes it again. Either way the keeper keeps the band the same and the same fees
-          apply to whichever income the position earns.
+          stakes it again. Either way the keeper keeps the band the same, and what IBEX
+          charges does not depend on which income the position earns.
         </p>
         <p>
           A band move does not swap, so it pays no fee to the pool — see{' '}
