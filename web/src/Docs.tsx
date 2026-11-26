@@ -1189,7 +1189,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           collects what is owed and returns both tokens to your wallet.
         </p>
         <p>
-          One habit worth having: there is no notice period and no exit fee,
+          One habit worth having: there is no notice period,
           and the only lock is one minute after a deposit (a guard against
           same-block games). If a pair starts trending hard in one direction, closing is a
           legitimate and often correct response — see{' '}
