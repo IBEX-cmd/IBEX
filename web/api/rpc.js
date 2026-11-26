@@ -46,6 +46,9 @@ const TOPICS = new Set([
   // IBEX V2 (the diamond): same names, different shapes — the position id leads
   '0x1e6ef06fa06eece793902e47d72efe539f3891c9645b389e91d80e51d0e01237', // PositionCreated (V2)
   '0xd09e9af93a5888750fc32a89d11de4f2e7cb13f654a0090dbd479dfdcc512bcb', // SnuggleRebalanced (V2)
+  // the entry and exit fees (diamondCut #6, 2026-11-26)
+  '0x1d3ceb7e40ff981fa1cdd4d1cfbc8ea8e73721919aa5438ad97db14cca9cb351', // FlowFeeCollected
+  '0x3ea6f2436def401388da79c7c1654cf94ef6c402aeddc7bb1239f56411d6c909', // FlowFeeForgone
 ])
 const EARLIEST_BLOCK = 43_000_000
 const MAX_BODY = 8192

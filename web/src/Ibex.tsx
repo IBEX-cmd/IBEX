@@ -1940,7 +1940,7 @@ function RealPnlChip({ p, vp, now, usd1, rewardsUsdg, ethUsd }: {
   )
 }
 
-function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net }: {
+function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
   p: VaultPosition; vp: VaultPool; tick: number; upPrice: number | null
   /** 1 − this vault's performance fee */
   net: number
@@ -1948,6 +1948,8 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net }: {
   usd1: number | null
   /** dollars per ETH, prices the keeper gas in the real-PnL line */
   ethUsd: number | null
+  /** the exit fee this owner would pay on closing, bps; 0 when none (exempt, not charged, not read) */
+  exitBps: number
 }) {
   const trace = useDepositTrace(p, vp)
   const pending = p.pendingUp   // read with the position on every refresh cycle
@@ -2035,7 +2037,21 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net }: {
               {gasUsd != null
                 ? <> − keeper gas {fmtUsd(gasUsd)} <span title="every charge summed and priced at today's ETH price, not at the price on the day it was paid">(at today&apos;s ETH price)</span></>
                 : <> (keeper gas {Number(formatUnits(real.gasWei, 18)).toFixed(5)} ETH, unpriced)</>}
+              {exitBps > 0 && <> · closing pays the {bpsPct(exitBps)}% exit fee on principal, not deducted here</>}
             </span>
+          </div>
+        )
+      })()}
+      {(() => {
+        const ff = trace.real?.flowFees
+        if (!ff) return null
+        const legs = (a: bigint, b: bigint) => [a > 0n && `${fmt(a, vp.token0.decimals, 6)} ${vp.token0.symbol}`, b > 0n && `${fmt(b, vp.token1.decimals, 6)} ${vp.token1.symbol}`].filter(Boolean).join(' + ')
+        const entry = legs(ff.entry0, ff.entry1), exit = legs(ff.exit0, ff.exit1)
+        if (!entry && !exit) return null
+        return (
+          <div className="dim">
+            IBEX fees paid by this position so far: {entry && <>entry {entry}</>}{entry && exit && ' · '}{exit && <>exit {exit}</>}
+            {entry && <> — the entry fee is part of the deposit figure above, so it is not subtracted again</>}
           </div>
         )
       })()}
@@ -2677,7 +2693,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       </div>
                     )}
                     {pnlOpen === pk(p) && st && (netOf != null
-                      ? <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} net={netOf} />
+                      ? <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} net={netOf} exitBps={charged(ownerFees, 'exitBps')} />
                       : <div className="dim">reading the vault&apos;s fee on earnings — the PnL shows once it answers</div>
                     )}
                     {isOwner && (

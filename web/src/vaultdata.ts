@@ -1389,6 +1389,14 @@ const ACTION_CHARGED_EVT = {
     { name: 'charge', type: 'uint256' },
   ],
 } as const
+/** The vault's entry and exit fees as charged (diamondCut #6, 2026-11-26): one event per token. */
+const FLOW_FEE_EVT = {
+  name: 'FlowFeeCollected', type: 'event',
+  inputs: [
+    { name: 'positionId', type: 'uint256', indexed: true }, { name: 'owner', type: 'address', indexed: true },
+    { name: 'token', type: 'address', indexed: true }, { name: 'isExit', type: 'bool' }, { name: 'fee', type: 'uint256' },
+  ],
+} as const
 /** Search windows for "the last trade at or before block B": a busy pool answers
  *  in the first, a quiet one may need a day (~860k blocks). The public RPC caps
  *  a query at 10k logs, so a window that errors is simply skipped — a pool that
@@ -1508,6 +1516,10 @@ export interface RealPnlInputs {
   depositTs: number
   /** keeper gas charged to the tank for this position and every tokenId before it, wei */
   gasWei: bigint
+  /** IBEX's entry and exit fees this position has paid so far, per pool token, raw units; null when
+   *  that read failed. Information only: the deposit base already contains the entry fee, and an
+   *  exit fee on a live position is on funds that left it, so neither is subtracted again. */
+  flowFees: { entry0: bigint; entry1: bigint; exit0: bigint; exit1: bigint } | null
 }
 
 /** The deposit valued at its own moment, plus the keeper gas it has cost since.
@@ -1536,7 +1548,7 @@ export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0
   // the V2 bank's ActionCharged names the POSITION id, which is what base.lineage holds
   const bank = GAS_BANK2
   const fromBlock = VAULT2_DEPLOY_BLOCK
-  const [priceAt, blk, charged] = await Promise.all([
+  const [priceAt, blk, charged, feeLogs] = await Promise.all([
     fetchPoolPriceAt(vp.pool, vp.token0.decimals, vp.token1.decimals, base.block),
     client.getBlock({ blockNumber: base.block }),
     // one owner's charges since deploy — capped at 24 a day by the gas bank, so
@@ -1545,6 +1557,10 @@ export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0
     // never a partial sum
     logClient.getLogs({
       address: bank, event: ACTION_CHARGED_EVT, args: { posOwner: owner },
+      fromBlock, toBlock: 'latest',
+    }).catch(() => null),
+    logClient.getLogs({
+      address: VAULT2, event: FLOW_FEE_EVT, args: { owner },
       fromBlock, toBlock: 'latest',
     }).catch(() => null),
   ])
@@ -1561,7 +1577,18 @@ export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0
   const heldAt = (Number(base.amount0) / d0) * priceAt + Number(base.amount1) / d1
   const ids = new Set(base.lineage.map(String))
   const gasWei = charged.reduce((s, l) => ids.has(String(l.args.tokenId)) ? s + (l.args.charge ?? 0n) : s, 0n)
-  return { depositUsd: heldAt * usd1, depositTs: Number(blk.timestamp), gasWei }
+  let flowFees: RealPnlInputs['flowFees'] = null
+  if (feeLogs !== null) {
+    flowFees = { entry0: 0n, entry1: 0n, exit0: 0n, exit1: 0n }
+    const t0 = vp.token0.addr.toLowerCase(), t1 = vp.token1.addr.toLowerCase()
+    for (const l of feeLogs) {
+      if (!ids.has(String(l.args.positionId))) continue
+      const tok = (l.args.token ?? '').toLowerCase(), fee = l.args.fee ?? 0n
+      const side = tok === t0 ? '0' : tok === t1 ? '1' : null
+      if (side) flowFees[`${l.args.isExit ? 'exit' : 'entry'}${side}`] += fee
+    }
+  }
+  return { depositUsd: heldAt * usd1, depositTs: Number(blk.timestamp), gasWei, flowFees }
 }
 
 export interface BandProfile {

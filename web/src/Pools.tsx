@@ -238,7 +238,7 @@ export default function Pools({ onOpen, onHome }: {
                     through the path the position took. */}
                 {bal && netPctDay(bal) != null && (
                   <span className={fmtNetDay(netPctDay(bal)!).startsWith('-') ? 'neg' : ''}
-                    title={`What a $${recs?.size_usd ?? 1000} position at the ${balName} band netted per day over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days: emissions on gauged pools, swap fees on fee-lane pools, minus impermanent loss with its rebalances included, against holding the same tokens (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas is not in it (see the pool's dashboard). A daily rate over a short window — the ranking figure, not a forecast.`}>
+                    title={`What a $${recs?.size_usd ?? 1000} position at the ${balName} band netted per day over the recorded ${recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'} days: emissions on gauged pools, swap fees on fee-lane pools, minus impermanent loss with its rebalances included, against holding the same tokens (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas and IBEX's entry and exit fees are not in it (see the pool's dashboard and Docs › Fees). A daily rate over a short window — the ranking figure, not a forecast.`}>
                     <em>{fmtNetDay(netPctDay(bal)!)}</em>/day net of IL
                   </span>
                 )}

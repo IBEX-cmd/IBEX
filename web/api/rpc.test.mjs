@@ -26,6 +26,13 @@ assert.equal(validLogsRequest(req({ address: '0x00420e992448522b2ae617b7cfe17231
 assert.match(validLogsRequest(req({ address: V1_VAULT, topics: [CREATED_V2], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
 assert.match(validLogsRequest(req({ address: '0x0000000000000000000000000000000000001234', topics: [CREATED_V2], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
 assert.equal(validLogsRequest(req({ address: POOL, topics: [SWAP], fromBlock: '0x3000000', toBlock: '0x30dbba0' })), null) // 900_000 span
+// the entry and exit fee events (diamondCut #6): served for the vault contracts, by owner or position, and nowhere else
+const FLOW_FEE = '0x1d3ceb7e40ff981fa1cdd4d1cfbc8ea8e73721919aa5438ad97db14cca9cb351'
+const FLOW_FORGONE = '0x3ea6f2436def401388da79c7c1654cf94ef6c402aeddc7bb1239f56411d6c909'
+assert.equal(validLogsRequest(req({ address: VAULT, topics: [FLOW_FEE, null, '0x' + '00'.repeat(12) + 'b4'.repeat(20)], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
+assert.equal(validLogsRequest(req({ address: VAULT, topics: [FLOW_FORGONE, '0x' + '00'.repeat(31) + '04'], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
+assert.match(validLogsRequest(req({ address: POOL, topics: [FLOW_FEE], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
+assert.match(validLogsRequest(req({ address: V1_VAULT, topics: [FLOW_FORGONE], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
 // refusals
 const cases = [
   [req({ address: POOL, topics: [SWAP], fromBlock: '0x3000000', toBlock: 'latest' }), /toBlock/],

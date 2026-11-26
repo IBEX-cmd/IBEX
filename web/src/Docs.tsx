@@ -805,7 +805,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           negative number means the band finished behind holding over that
           window, which happens. Keeper gas is not in it: that is a fixed cost
           per rebalance, the same whatever your size, and sits on the
-          pool&apos;s dashboard as dollars per day.
+          pool&apos;s dashboard as dollars per day. IBEX&apos;s entry and exit fees are not in
+          it either: each is charged once, on the way in and on the way out
+          (see <Jump to="fees">Fees</Jump>).
         </p>
         <p>
           If you would rather set width yourself, expert mode exposes the raw
@@ -1186,7 +1188,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           of waiting for the delay. <strong>Claim rewards</strong> pays out
           accrued emissions on a gauged pool, whatever the compounding setting.{' '}
           <strong>Close position</strong> withdraws everything, unstakes,
-          collects what is owed and returns both tokens to your wallet.
+          collects what is owed and returns both tokens to your wallet, less the exit fee
+          (see <Jump to="fees">Fees</Jump>).
         </p>
         <p>
           One habit worth having: there is no notice period,
