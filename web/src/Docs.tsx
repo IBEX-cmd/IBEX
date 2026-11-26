@@ -1390,7 +1390,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           that order because you asked for it in advance. You set the stop with the order or later from the
           card, with an allowance of 0.1% to 10% under the fair price (the five-minute
           average, or the live price when that pays more): the sale never goes
-          through for less. If the pool cannot absorb the sale within your allowance,
+          through for less. The exit fee then comes off what the sale pays you
+          (see <Jump to="fees">Fees</Jump>). If the pool cannot absorb the sale within your allowance,
           nothing happens and the keeper tries again every cycle; the card keeps
           showing the stop, and you can widen the allowance or cancel. A stop cannot
           be set where the price already is.
@@ -1406,7 +1407,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           by default, 1 to 90); expert mode takes any price below the band. The same rules apply: it waits for
           the live price and its five-minute average, it never sells for more than the
           allowance under the fair price, and on a pool too thin to absorb the sale it
-          waits and tries again.
+          waits and tries again. As with any stop, the exit fee then comes off what
+          the sale pays you.
         </p>
 
         <h3>Choosing</h3>
