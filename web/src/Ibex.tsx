@@ -428,8 +428,9 @@ const stopFeeNote = (f: FlowFees | null) =>
 const bpsPct = (bps: number) => (bps / 100).toFixed(bps % 100 ? 2 : 0)
 /** Referrals pay out of the performance fee: with that fee at 0 there is nothing to pay, so the
  *  app stops offering links (the card goes). A deposit through an existing link still names
- *  its referrer. Unknown = as before. */
-const referralsOff = (f: FlowFees | null) => !!f && f.known && f.perfBps === 0
+ *  its referrer. Not read yet, or unreadable = no card either: since the performance fee went to
+ *  0 (2026-11-26) the card must not flash a link while the fees load (Verify, 44f5e62). */
+const referralsOff = (f: FlowFees | null) => !(f && f.known && f.perfBps > 0)
 
 /** Referrals (2026-09-06): the viewed wallet's link, who referred it (from
  *  the vault itself), the wallets whose first deposit named it, and what the
@@ -1444,7 +1445,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             {panicWrong ? panicWrong
               // ticked with a percentage that is not 1–90: nothing is armed, and the line says so
               : !expert && panicAuto && !panicPctOk ? <span className="warn">enter 1 to 90 — no panic sell is set until then</span>
-              : panicOn ? <>sells everything back to {quote.symbol} once the price (live and its 5-minute average) is below {Number(panicPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(panicPrice)) })}, within {STOP_DEFAULT_BPS / 100}% of the fair price — the one swap IBEX makes, because you asked for it. If the pool cannot absorb the sale, it waits and tries again each cycle. One more signature after the deposit.</>
+              : panicOn ? <>sells everything back to {quote.symbol} once the price (live and its 5-minute average) is below {Number(panicPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(panicPrice)) })}, within {STOP_DEFAULT_BPS / 100}% of the fair price — the one swap IBEX makes, because you asked for it. If the pool cannot absorb the sale, it waits and tries again each cycle.{stopFeeNote(fees)} One more signature after the deposit.</>
               : expert ? <>optional: a price below the band at which the keeper gives up and sells everything back to {quote.symbol}.
                   {panicEdge != null && <> The band's lower edge is ≈{fmtShown(panicEdge)} {priceLabel(vp)} today;{' '}
                     <button type="button" className="linkish" onClick={() => { setPanicAuto(false); setPanicPrice(panicSuggestRaw!) }}>use {panicSuggest}</button> ({panicPctOk ? Number(panicPct) : 10}% under it).</>}</>
