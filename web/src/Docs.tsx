@@ -989,8 +989,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           while it waits: as price moves into your band, your token is sold into
           the other one, gradually, at progressively better prices, and you
           collect fees on every trade that does it. If price never reaches you,
-          nothing is converted and you can withdraw exactly what you put in,
-          minus nothing.
+          nothing is converted and what you withdraw is still the token you
+          brought.
         </p>
         <p>
           It is a genuinely useful primitive. Want to accumulate WETH with USDG
@@ -1363,8 +1363,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <FigLimit />
         <p>
-          <strong>What it is for.</strong> A take-profit or a buy-the-dip that pays
-          you instead of charging you: a sell placed at the price you would have
+          <strong>What it is for.</strong> A take-profit or a buy-the-dip that earns
+          trading fees while it waits: a sell placed at the price you would have
           sold at anyway, a buy placed where you wanted to buy. Width is the spread
           of prices the order fills across; a wider order fills over a bigger move
           and earns for longer, a narrower one fills nearer a single price.
@@ -1564,7 +1564,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           Positions belong to the address that opened them. The keeper is
           authorised to rebalance and to claim — nothing more. It cannot
           withdraw, cannot send funds anywhere else, and cannot be redirected.
-          You can withdraw in full at any time without asking anyone, and the gas
+          You can withdraw your whole position at any time without asking anyone, and the gas
           tank is withdrawable on the same terms.
         </p>
         <p>
