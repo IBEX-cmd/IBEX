@@ -33,6 +33,10 @@ assert.equal(validLogsRequest(req({ address: VAULT, topics: [FLOW_FEE, null, '0x
 assert.equal(validLogsRequest(req({ address: VAULT, topics: [FLOW_FORGONE, '0x' + '00'.repeat(31) + '04'], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
 assert.match(validLogsRequest(req({ address: POOL, topics: [FLOW_FEE], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
 assert.match(validLogsRequest(req({ address: V1_VAULT, topics: [FLOW_FORGONE], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
+// add-funds (the PnL panel's deposit base): by position, on the vault contracts only
+const INCREASED = '0x9e9a73d0881dbbcc661766c64b169297ed2246c3ab95759242ab87e6f333acd3'
+assert.equal(validLogsRequest(req({ address: VAULT, topics: [INCREASED, '0x' + '00'.repeat(31) + '04'], fromBlock: '0x2a12e83', toBlock: 'latest' })), null)
+assert.match(validLogsRequest(req({ address: POOL, topics: [INCREASED], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
 // refusals
 const cases = [
   [req({ address: POOL, topics: [SWAP], fromBlock: '0x3000000', toBlock: 'latest' }), /toBlock/],

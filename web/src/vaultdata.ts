@@ -1294,7 +1294,11 @@ export async function fetchEthPrice(): Promise<number | null> {
 const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 
 export interface PnlBase {
+  /** everything the owner has put in: the opening deposit plus every add-funds, as it left the
+   *  wallet (so each entry fee is inside) */
   amount0: bigint; amount1: bigint
+  /** the same, one entry per transaction, the opening deposit first: each is valued at its own block */
+  parts: { block: bigint; amount0: bigint; amount1: bigint }[]
   rootId: bigint; txHash: `0x${string}`; poolId: `0x${string}`
   /** block of the original deposit, and the ids the real-PnL trace keys off
    *  (a V2 position id never changes, so this is just that id) */
@@ -1319,6 +1323,16 @@ const CREATED_V2_EVT = {
   ],
 } as const
 const CREATED_V2_TOPIC = '0x1e6ef06fa06eece793902e47d72efe539f3891c9645b389e91d80e51d0e01237'
+/** An add-funds (FundsFacet). `used0/1` is what went into the pool; the base adds the entry fee
+ *  charged on it, so it counts what left the wallet, like the opening deposit. */
+const INCREASED_EVT = {
+  name: 'LiquidityIncreased', type: 'event',
+  inputs: [
+    { name: 'positionId', type: 'uint256', indexed: true }, { name: 'owner', type: 'address', indexed: true },
+    { name: 'liquidity', type: 'uint128' }, { name: 'used0', type: 'uint256' }, { name: 'used1', type: 'uint256' },
+  ],
+} as const
+const FLOW_FEE_TOPIC = '0x1d3ceb7e40ff981fa1cdd4d1cfbc8ea8e73721919aa5438ad97db14cca9cb351'   // FlowFeeCollected
 
 export async function fetchDepositBase(
   id: bigint, owner: `0x${string}`, expectPoolId?: `0x${string}`,
@@ -1362,8 +1376,41 @@ export async function fetchDepositBase(
     else if (l.address.toLowerCase() === vp.token1.addr.toLowerCase()) amount1 += sign * amt
   }
   if (amount0 < 0n || amount1 < 0n) return null
-  return { amount0, amount1, rootId: root, txHash: created[0].transactionHash, poolId,
-    block: created[0].blockNumber, lineage }
+  const parts = [{ block: created[0].blockNumber, amount0, amount1 }]
+
+  // every add-funds since. What one took from the wallet is what went into the pool (the
+  // event's used0/used1) plus the entry fee charged on it (FlowFeeCollected, same transaction,
+  // same position). Not the transaction's transfers: on a gauged pool an add-funds also pays
+  // the owner the UP earned so far, which on a UP pool would be netted off the deposit.
+  // A read that fails throws: a base missing a top-up would show that top-up as profit, so
+  // there is no partial base (owner, 2026-11-27).
+  const adds = await logClient.getLogs({ address: vault, event: INCREASED_EVT, args: { positionId: root }, fromBlock, toBlock: 'latest' })
+  const byTx = new Map<`0x${string}`, { block: bigint; amount0: bigint; amount1: bigint }>()
+  for (const a of adds) {
+    const part = byTx.get(a.transactionHash) ?? { block: a.blockNumber, amount0: 0n, amount1: 0n }
+    part.amount0 += a.args.used0 ?? 0n
+    part.amount1 += a.args.used1 ?? 0n
+    byTx.set(a.transactionHash, part)
+  }
+  const idTopic = `0x${root.toString(16).padStart(64, '0')}`
+  const tok = (t: string | undefined) => `0x${(t ?? '').slice(26)}`.toLowerCase()
+  for (const [hash, part] of byTx) {
+    const r = await client.getTransactionReceipt({ hash })
+    for (const l of r.logs) {
+      if (l.address.toLowerCase() !== vault.toLowerCase() || l.topics[0] !== FLOW_FEE_TOPIC || l.topics[1] !== idTopic) continue
+      // data: isExit (bool), fee (uint256)
+      if (BigInt(`0x${l.data.slice(2, 66)}`) !== 0n) continue
+      const fee = BigInt(`0x${l.data.slice(66, 130)}`)
+      if (tok(l.topics[3]) === vp.token0.addr.toLowerCase()) part.amount0 += fee
+      else if (tok(l.topics[3]) === vp.token1.addr.toLowerCase()) part.amount1 += fee
+    }
+    parts.push(part)
+  }
+  return {
+    amount0: parts.reduce((s, x) => s + x.amount0, 0n), amount1: parts.reduce((s, x) => s + x.amount1, 0n),
+    parts, rootId: root, txHash: created[0].transactionHash, poolId,
+    block: created[0].blockNumber, lineage,
+  }
 }
 
 // ── real PnL: what the deposit was worth when it was made ───────────────────
@@ -1511,7 +1558,7 @@ export async function fetchHubUsdAt(symbol: string, block: bigint): Promise<numb
 }
 
 export interface RealPnlInputs {
-  /** dollars the deposited tokens were worth at the deposit block */
+  /** dollars the deposited tokens were worth: the opening deposit and each add-funds at its own block */
   depositUsd: number
   depositTs: number
   /** keeper gas charged to the tank for this position and every tokenId before it, wei */
@@ -1548,8 +1595,7 @@ export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0
   // the V2 bank's ActionCharged names the POSITION id, which is what base.lineage holds
   const bank = GAS_BANK2
   const fromBlock = VAULT2_DEPLOY_BLOCK
-  const [priceAt, blk, charged, feeLogs] = await Promise.all([
-    fetchPoolPriceAt(vp.pool, vp.token0.decimals, vp.token1.decimals, base.block),
+  const [blk, charged, feeLogs] = await Promise.all([
     client.getBlock({ blockNumber: base.block }),
     // one owner's charges since deploy — capped at 24 a day by the gas bank, so
     // this is the first of the file's full-history reads that could one day
@@ -1564,17 +1610,24 @@ export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0
       fromBlock, toBlock: 'latest',
     }).catch(() => null),
   ])
-  if (priceAt === null || !(priceAt > 0) || charged === null) return null
-  // dollars per token1 at that block, through whichever side is a hub
-  let usd1: number | null = null
-  if (HUBS.has(vp.token1.symbol)) usd1 = await fetchHubUsdAt(vp.token1.symbol, base.block)
-  else if (HUBS.has(vp.token0.symbol)) {
-    const h = await fetchHubUsdAt(vp.token0.symbol, base.block)
-    usd1 = h != null ? h / priceAt : null
-  }
-  if (usd1 == null) return null
+  if (charged === null) return null
   const d0 = 10 ** vp.token0.decimals, d1 = 10 ** vp.token1.decimals
-  const heldAt = (Number(base.amount0) / d0) * priceAt + Number(base.amount1) / d1
+  // the opening deposit and every add-funds, each in the dollars of its own block. One that
+  // cannot be priced means no figure at all, never a sum with a hole in it (owner, 2026-11-27).
+  let depositUsd = 0
+  for (const part of base.parts) {
+    const priceAt = await fetchPoolPriceAt(vp.pool, vp.token0.decimals, vp.token1.decimals, part.block)
+    if (priceAt === null || !(priceAt > 0)) return null
+    // dollars per token1 at that block, through whichever side is a hub
+    let usd1: number | null = null
+    if (HUBS.has(vp.token1.symbol)) usd1 = await fetchHubUsdAt(vp.token1.symbol, part.block)
+    else if (HUBS.has(vp.token0.symbol)) {
+      const h = await fetchHubUsdAt(vp.token0.symbol, part.block)
+      usd1 = h != null ? h / priceAt : null
+    }
+    if (usd1 == null) return null
+    depositUsd += ((Number(part.amount0) / d0) * priceAt + Number(part.amount1) / d1) * usd1
+  }
   const ids = new Set(base.lineage.map(String))
   const gasWei = charged.reduce((s, l) => ids.has(String(l.args.tokenId)) ? s + (l.args.charge ?? 0n) : s, 0n)
   let flowFees: RealPnlInputs['flowFees'] = null
@@ -1588,7 +1641,7 @@ export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0
       if (side) flowFees[`${l.args.isExit ? 'exit' : 'entry'}${side}`] += fee
     }
   }
-  return { depositUsd: heldAt * usd1, depositTs: Number(blk.timestamp), gasWei, flowFees }
+  return { depositUsd, depositTs: Number(blk.timestamp), gasWei, flowFees }
 }
 
 export interface BandProfile {

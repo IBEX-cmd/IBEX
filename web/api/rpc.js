@@ -49,6 +49,7 @@ const TOPICS = new Set([
   // the entry and exit fees (diamondCut #6, 2026-11-26)
   '0x1d3ceb7e40ff981fa1cdd4d1cfbc8ea8e73721919aa5438ad97db14cca9cb351', // FlowFeeCollected
   '0x3ea6f2436def401388da79c7c1654cf94ef6c402aeddc7bb1239f56411d6c909', // FlowFeeForgone
+  '0x9e9a73d0881dbbcc661766c64b169297ed2246c3ab95759242ab87e6f333acd3', // LiquidityIncreased (add-funds)
 ])
 const EARLIEST_BLOCK = 43_000_000
 const MAX_BODY = 8192

@@ -1749,6 +1749,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
       if (said) throw new Error(said)
       throw e
     }
+    noteTopUp(p)
     setV0(''); setV1(''); setClamped(''); onDone()
   })
 
@@ -1806,7 +1807,7 @@ async function fetchNetOf(): Promise<number | null> {
  *  its own block, fetched once per position and shared by the card's real-PnL
  *  chip and the PnL panel. Pure event reads, so a result never goes stale
  *  within a session; a failed trace is remembered as null, not retried. */
-interface DepositTrace { base: PnlBase | null; real: RealPnlInputs | null }
+interface DepositTrace { base: PnlBase | null; real: RealPnlInputs | null; /** a top-up made here is not in the history yet */ topUp?: boolean }
 // keeper gas keeps accruing on a live position, so a trace is reused for ten
 // minutes, not the whole session; a rebalance changes the tokenId and so the key
 /** manualSnuggle's two refusals in plain words (2026-09-06). The vault only
@@ -1894,8 +1895,24 @@ function revertName(e: unknown): string {
 
 const TRACE_TTL_MS = 10 * 60_000
 const traceCache = new Map<string, { at: number; t: Promise<DepositTrace> }>()
+// An add-funds reaches the served history a few minutes after it lands (the box publishes its
+// index every minute or two, the relay keeps a copy a minute). Until then a trace would miss
+// it and show the top-up as profit, so after one made HERE the PnL shows no figure for this long.
+const TOPUP_HOLD_MS = 4 * 60_000
+const topUpSubs = new Set<() => void>()
+const traceKey = (p: VaultPosition) => `${p.owner.toLowerCase()}:${pk(p)}`
+// kept in sessionStorage so a reload inside the hold does not bring the stale figure back
+const holdUntil = (key: string): number => {
+  try { return Number(sessionStorage.getItem(`ibex.topup:${key}`)) || 0 } catch { return 0 }
+}
+function noteTopUp(p: VaultPosition) {
+  try { sessionStorage.setItem(`ibex.topup:${traceKey(p)}`, String(Date.now() + TOPUP_HOLD_MS)) } catch { /* no storage: the hold is skipped */ }
+  traceCache.delete(traceKey(p))
+  topUpSubs.forEach((f) => f())
+}
 function loadTrace(p: VaultPosition, vp: VaultPool): Promise<DepositTrace> {
-  const key = `${p.owner.toLowerCase()}:${pk(p)}`
+  const key = traceKey(p)
+  if (holdUntil(key) > Date.now()) return Promise.resolve({ base: null, real: null, topUp: true })
   const hit = traceCache.get(key)
   if (hit && Date.now() - hit.at < TRACE_TTL_MS) return hit.t
   const t = fetchDepositBase(p.id, p.owner, p.poolId)
@@ -1909,12 +1926,24 @@ function loadTrace(p: VaultPosition, vp: VaultPool): Promise<DepositTrace> {
 }
 function useDepositTrace(p: VaultPosition, vp: VaultPool): DepositTrace | 'loading' {
   const [t, setT] = useState<DepositTrace | 'loading'>('loading')
+  // re-traced when a top-up is made here, and again when its hold ends
+  const [again, setAgain] = useState(0)
+  useEffect(() => {
+    const f = () => setAgain((n) => n + 1)
+    topUpSubs.add(f)
+    return () => { topUpSubs.delete(f) }
+  }, [])
   useEffect(() => {
     let dead = false
+    let timer: ReturnType<typeof setTimeout> | undefined
     setT('loading')
-    loadTrace(p, vp).then((r) => { if (!dead) setT(r) })
-    return () => { dead = true }
-  }, [p.tokenId, p.owner, vp])
+    loadTrace(p, vp).then((r) => {
+      if (dead) return
+      setT(r)
+      if (r.topUp) timer = setTimeout(() => setAgain((n) => n + 1), Math.max(1000, holdUntil(traceKey(p)) - Date.now() + 500))
+    })
+    return () => { dead = true; if (timer) clearTimeout(timer) }
+  }, [p.tokenId, p.owner, vp, again])
   return t
 }
 
@@ -1933,7 +1962,7 @@ function RealPnlChip({ p, vp, now, usd1, rewardsUsdg, ethUsd }: {
   const pct = t.real.depositUsd > 0 ? (pnl / t.real.depositUsd) * 100 : 0
   return (
     <span className={`rpnl ${pnl >= 0 ? 'ok' : 'warn'}`}
-      title={`Position ${fmtUsd(now * usd1)} + UP earned ${fmtUsd(rewardsUsdg)} − keeper gas ${fmtUsd(gasUsd)}, against the deposit's ${fmtUsd(t.real.depositUsd)} on the day it was made. Open PnL for the breakdown.`}>
+      title={`Position ${fmtUsd(now * usd1)} + UP earned ${fmtUsd(rewardsUsdg)} − keeper gas ${fmtUsd(gasUsd)}, against the ${fmtUsd(t.real.depositUsd)} deposited, each deposit valued on the day it was made. Open PnL for the breakdown.`}>
       <span className="dim"> · </span>real PnL {pnl >= 0 ? '+' : '-'}{fmtUsd(Math.abs(pnl))} ({pct >= 0 ? '+' : ''}{pct.toFixed(1)}%)
       {rewardsUsdg > 0 && <span className="dim"> incl. {fmtUsd(rewardsUsdg)} UP</span>}
     </span>
@@ -1967,6 +1996,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
 
   if (trace === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
   const base = trace.base, real = trace.real
+  if (trace.topUp) return <div className="pnl dim">a top-up was just made: the PnL returns once it is in the history, in a few minutes.</div>
   if (!base) return <div className="pnl dim">couldn't trace this position's deposit.</div>
   const amt = positionHoldings(p, tick)
   if (!amt) return <div className="pnl dim">holdings read failed — retrying…</div>
@@ -2005,6 +2035,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
     <div className="pnl">
       <div>
         <span className="dim">deposited</span> {fmtN(Number(base.amount0) / d0, vp.token0.decimals)} {vp.token0.symbol} + {f1(Number(base.amount1) / d1)} {s1}
+        {base.parts.length > 1 && <span className="dim"> (the opening deposit and {base.parts.length - 1} top-up{base.parts.length > 2 ? 's' : ''})</span>}
         <span className="dim"> · worth {f1(held)} {s1} if simply held</span>{usd(heldUsd)}
       </div>
       <div>
@@ -2032,7 +2063,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
           <div className={`realpnl ${pnl >= 0 ? 'ok' : 'warn'}`}>
             <span className="dim">real PnL</span> {signed(pnl)} ({pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(2)}%)
             {histAge !== null && histAge > 1800 && <span className="warn"> · history {Math.round(histAge / 60)} min behind — the gas line can be low</span>}
-            <span className="dim"> · deposit worth {fmtUsd(real.depositUsd)} on {when} → position {fmtUsd(now * usd1)}
+            <span className="dim"> · {base.parts.length > 1 ? <>deposits worth {fmtUsd(real.depositUsd)}, each on its own day (the first on {when})</> : <>deposit worth {fmtUsd(real.depositUsd)} on {when}</>} → position {fmtUsd(now * usd1)}
               {rewardsUsdg > 0 && <> + UP {fmtUsd(rewardsUsdg)}</>}
               {gasUsd != null
                 ? <> − keeper gas {fmtUsd(gasUsd)} <span title="every charge summed and priced at today's ETH price, not at the price on the day it was paid">(at today&apos;s ETH price)</span></>
@@ -2051,7 +2082,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
         return (
           <div className="dim">
             IBEX fees paid by this position so far: {entry && <>entry {entry}</>}{entry && exit && ' · '}{exit && <>exit {exit}</>}
-            {entry && <> — the opening deposit&apos;s entry fee is part of the deposit figure above, so it is not subtracted again</>}
+            {entry && <> — entry fees are part of the deposit figure above, so they are not subtracted again</>}
           </div>
         )
       })()}
