@@ -98,4 +98,30 @@ assert.ok(run(null) > 0 && Math.abs(run(450) / run(null) - 0.75) < 1e-12, `emiss
 assert.ok(run(0) === 0 && Math.abs(run(10_000) - run(null)) < 1e-12, 'a period already over pays nothing; one that outlasts the window pays in full')
 checks += 3
 
+// ---- three more the recorded days cannot tell apart (Checker, 2026-11-29)
+const opts = { widthSpacings: 3, sizeUsd: 1000, delayS: 0 }   // the band is [-10, 20): ticks 0, 5 and 8 are inside it
+// (a) "fees if unstaked" is a floor, and flagged, when most tick-moving in-range intervals had the whole book staked
+const stakedRows = (sL, ticks) => ticks.map((t, i) => [i * 300, t, 1e18, sL, 1e18, null, i ? 0 : null, i ? 0 : null, 1, 1, 1])
+assert.equal(simulate(tiny(true, stakedRows(1e18, [0, 5, 8])), opts).feesIfUnstakedMeasurable, false, 'whole book staked while the price moved: not measurable')
+assert.equal(simulate(tiny(true, stakedRows(5e17, [0, 5, 8])), opts).feesIfUnstakedMeasurable, true, 'half the book staked: measurable')
+assert.equal(simulate(tiny(true, stakedRows(1e18, [0, 0, 0])), opts).feesIfUnstakedMeasurable, true, 'whole book staked but the price never moved: nothing to judge by')
+// exactly half the moving intervals fully staked is still measurable (more than half is the rule)
+const halfRows = stakedRows(1e18, [0, 5, 8]); halfRows[1][3] = 5e17
+assert.equal(simulate(tiny(true, halfRows), opts).feesIfUnstakedMeasurable, true, 'one of two moving intervals fully staked: measurable')
+// (b) each token's fee is read on its own: a missing step on one side leaves the other side's fee in
+const sideRows = (f0, f1) => [[0, 0, 1e18, null, null, null, null, null, 2, 3, 0], [300, 0, 1e18, null, null, null, f0, f1, 2, 3, 0], [600, 0, 1e18, null, null, null, 0, 0, 2, 3, 0]]
+const fee = (f0, f1) => simulate(tiny(false, sideRows(f0, f1)), opts).feesUsd
+const only0 = fee(1e-3, null), only1 = fee(null, 2e-3), both = fee(1e-3, 2e-3)
+assert.ok(only0 > 0 && only1 > 0 && Math.abs(both - (only0 + only1)) < 1e-12 * both, `fee sides add up: ${only0} + ${only1} vs ${both}`)
+assert.ok(Math.abs(only1 / only0 - (2e-3 * 3) / (1e-3 * 2)) < 1e-9, 'each side is priced with its own token')
+// (c) an interval is paid at the reward rate of the sample that OPENS it
+const rateRows = (rates) => rates.map((rr, i) => [i * 300, 0, 1e18, 1e30, rr, null, i ? 0 : null, i ? 0 : null, 1, 1, 1])
+const em = (rates) => simulate(tiny(true, rateRows(rates)), opts).emissionsUsd
+assert.ok(Math.abs(em([1e18, 3e18, 9e18]) / em([1e18, 1e18, 1e18]) - 2) < 1e-12, `reward rate of the earlier sample: ${em([1e18, 3e18, 9e18]) / em([1e18, 1e18, 1e18])}`)
+checks += 7
+// the fixture must keep a pool whose second token has no dollar price of its own (it is priced
+// off the first through the pool's own tick): Uniswap-only tokens depend on that path
+assert.ok(fx.pools.some((p) => p.rows.every((r) => !r[9]) && p.rows.every((r) => r[8] > 0)), 'fixture lost its unpriced-token1 pool')
+checks++
+
 console.log(`sim: ${cases} Python cases, ${checks} checks passed`)

@@ -175,6 +175,8 @@ export function simulate(h: SimHist, o: SimOpts): SimResult | null {
         if (!gauged) feesUsd += f
         if (rec[1] !== tick) {
           feeMoving++
+          // Python compares the two exact integers; the rows carry 7 significant digits, so a book
+          // staked to within one part in ten million counts as fully staked here too
           if (prev[3] != null && prev[3] === poolL) feeMovingStaked++
         }
       }
