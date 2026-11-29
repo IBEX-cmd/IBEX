@@ -9,6 +9,8 @@ import "../../StakingManager.sol";
 import "../../interfaces/IPositionAdapter.sol";
 import "../../interfaces/IRewardAdapter.sol";
 
+interface IObservationRing { function increaseObservationCardinalityNext(uint16 next) external; }
+
 /// @notice Public listing (2026-11): anyone can list a pool of a venue the admin has opened,
 ///         with no timelock, for a fee paid to the treasury. The caller chooses only the two
 ///         tokens and the fee tier; everything else is read from the venue or fixed by the
@@ -27,6 +29,8 @@ contract ListingFacet is Base {
 
     /// Ceiling on the listing fee, where it is charged: no initializer can ask for more.
     uint256 internal constant MAX_LISTING_FEE = 0.05 ether;
+    /// The observation ring a listed pool is grown to (the runbook's floor for an admin listing).
+    uint16 internal constant OBSERVATION_RING = 360;
 
     error ListingNotOffered();     // the venue is not open to public listing
     error PoolNotFound();          // the venue has no pool for these tokens and fee
@@ -63,6 +67,12 @@ contract ListingFacet is Base {
         poolId = poolIdOf(positionAdapter, pool);
         if (s.approvedPools[poolId].pool != address(0)) revert PoolAlreadyListed();
         int24 tickSpacing = pa.getTickSpacing(pool);
+        // The vault prices every action off the pool's five-minute average, and a pool keeps only as
+        // much price history as its observation ring holds: with the ring of 1 a pool is born with,
+        // any swap wipes the history and every deposit, rebalance and stop reverts. Grow it here, at
+        // the lister's gas (the same step the admin takes by hand before a listing; a no-op on a
+        // ring already this large).
+        IObservationRing(pool).increaseObservationCardinalityNext(OBSERVATION_RING);
 
         // emissions only where the venue has a reward adapter and the pool a live gauge right now
         address rewardAdapter;

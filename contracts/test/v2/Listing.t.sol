@@ -17,6 +17,7 @@ import { IPositionAdapter } from "../../src/interfaces/IPositionAdapter.sol";
 import { IRewardAdapter } from "../../src/interfaces/IRewardAdapter.sol";
 import { V2Deploy } from "./V2Deploy.sol";
 
+interface IRingLike { function slot0() external view returns (uint160, int24, uint16, uint16, uint16, bool); }
 interface ICLFactoryLike { function createPool(address tokenA, address tokenB, int24 tickSpacing, uint160 sqrtPriceX96) external returns (address); }
 
 /// A plain token anyone can mint: the pools the public lists are made of tokens the vault has never seen.
@@ -34,7 +35,7 @@ contract PlainToken {
         if (al != type(uint256).max) allowance[from][msg.sender] = al - a;
         return _move(from, to, a);
     }
-    function _move(address from, address to, uint256 a) internal returns (bool) {
+    function _move(address from, address to, uint256 a) internal virtual returns (bool) {
         balanceOf[from] -= a; balanceOf[to] += a; emit Transfer(from, to, a); return true;
     }
 }
@@ -228,6 +229,17 @@ contract ListingTest is Test {
         lf.listPool{ value: FEE }(address(posAdp), address(ta), address(tb), 200);
         (,,,,, bool active,,) = admin.approvedPools(id);
         assertFalse(active, "the kill switch holds against the public");
+    }
+
+    /// A pool is born with room for one price observation, and any swap then wipes the history the
+    /// vault's five-minute average needs. A listing grows the ring.
+    function test_listing_growsThePoolsObservationRing() public {
+        _cut(true, address(rewAdp), FEE);
+        (,,, , uint16 nextBefore,) = IRingLike(pool).slot0();
+        assertEq(nextBefore, 1);
+        _list();
+        (,,, , uint16 nextAfter,) = IRingLike(pool).slot0();
+        assertEq(nextAfter, 360);
     }
 
     function test_listing_aPoolTheAdminListsAfterTheCut_isClosedToThePublic() public {
