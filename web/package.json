@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "node api/rpc.test.mjs && tsc -b && vite build",
+    "test:sim": "node sim.test.mjs",
     "lint": "oxlint",
     "preview": "vite preview"
   },
