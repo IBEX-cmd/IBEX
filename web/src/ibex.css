@@ -287,32 +287,21 @@ button.act.newpos { margin-left: 12px; }
 
 /* pool board (#/pools) — the entry screen behind Launch App */
 .boardnav { gap: 18px; }
+/* the pool table sits right under the bar: no rule between them */
+.boardnav.flat { border-bottom: 0; }
 .bbrand { display: flex; align-items: center; gap: 9px; background: none; border: none; cursor: pointer; padding: 0; }
 .bmark { display: inline-block; background: var(--ib-text, #dfe7e2); mask-size: contain; -webkit-mask-size: contain; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; mask-position: center; -webkit-mask-position: center; }
 .bword { width: 74px; height: 20px; background: var(--ib-green, #3ddc84); }
 .bbrand:hover .bmark { background: var(--ib-green, #3ddc84); }
 .vmark { display: inline-flex; align-items: center; gap: 7px; }
 .vmark img { border-radius: 4px; display: block; }
-.boardlinks { display: flex; gap: 16px; font-size: 13px; margin-left: auto; }
+.boardlinks { display: flex; align-items: baseline; gap: 16px; font-size: 13px; margin-left: 10px; }
 .boardlinks a { color: var(--ib-dim, #8b9a92); text-decoration: none; }
 .boardlinks a:hover { color: var(--ib-green, #3ddc84); }
 .boardhead { margin: 26px 0 4px; display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
-.boardhead h1 { font-size: 26px; font-weight: 600; margin: 0 0 8px; }
 .boardhead p { max-width: 560px; font-size: 14px; line-height: 1.55; margin: 0; }
-/* blurb as two columns: half the height, cards start above the fold */
-/* the text block flexes beside the head column, so the third column (the
-   motif) appears only when the width allows it and never pushes the head down */
 .boardhead > div:first-child { flex: 1 1 0; min-width: 0; }
-.boardblurb { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 4px 28px; align-items: start; }
-.boardblurb p { max-width: none; }
-/* the third column: the band-follows-price motif, same height as the text */
-.bandmotif { width: 100%; max-width: 392px; height: auto; display: block; justify-self: start; align-self: start; opacity: 0.95; }   /* 392 × 138/420 ≈ the paragraphs' 130px */
-/* only where it fits beside the two paragraphs; wrapped under them it would cost 150px of fold */
-@media (max-width: 1399px) { .bandmotif { display: none; } }
-.poolboard {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 14px; margin: 22px 0 40px;
-}
+@media (max-width: 1399px) { }
 .poolcard {
   position: relative;
   display: grid; gap: 12px; align-content: start; text-align: left; cursor: pointer;
@@ -323,66 +312,25 @@ button.act.newpos { margin-left: 12px; }
   transition: border-color 120ms ease, transform 120ms ease;
 }
 .poolcard:hover { border-color: var(--ib-green, #3ddc84); transform: translateY(-1px); }
-/* wrapper: the chart link sits OUTSIDE the card, right-aligned just above it,
-   so it never competes with the GAUGED chip and never lives inside the button */
-.pcwrap { display: grid; grid-template-rows: auto 1fr; gap: 6px; min-width: 0; }
-.pcwrap .poolcard { width: 100%; min-width: 0; }
-.pcchart {
-  justify-self: end; margin-right: 4px;
-  font-size: 11px; letter-spacing: 0.04em; text-decoration: none; white-space: nowrap;
-  color: var(--ib-green, #3ddc84);
-  border: 1px solid var(--ib-line, #1e2b25); border-radius: 999px; padding: 2px 9px;
-}
-.pcchart:hover { border-color: var(--ib-green, #3ddc84); }
-.pcname { font-size: 14px; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 64px; }
-.pcname .chip-ish { position: absolute; top: 14px; right: 14px; }
-/* headline: two number blocks, label under each — capacity left, APR right.
-   A fixed two-column grid so every card has the same shape at any width */
-.pccap { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 12px; min-width: 0; }
-.pcbig { display: flex; flex-direction: column; gap: 1px; min-width: 0; white-space: nowrap; }
-.pcnum { font-size: 26px; font-weight: 600; line-height: 1.1; color: var(--ib-green, #3ddc84); font-variant-numeric: tabular-nums; }
-.pclbl { font-size: 11px; color: var(--ib-dim, #8b9a92); letter-spacing: 0.06em; text-transform: uppercase; }
-.pccap.thin .pcbig:first-child .pcnum { color: var(--ib-dim, #8b9a92); }
-/* APR is the secondary headline: same weight, text colour, a size down, right-aligned */
-.pcbig.apr { align-items: flex-end; text-align: right; }
-.pcbig.apr .pcnum { font-size: 22px; color: var(--ib-text, #dfe7e2); }
-.pcstats { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ib-dim, #8b9a92); font-size: 13px; min-width: 0; }
-.pcstats > span { white-space: nowrap; }
-.pcstats em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; font-variant-numeric: tabular-nums; }
-/* a band that lost to holding over the window: said in a muted red, not hidden */
-.pcstats .neg em { color: var(--ib-red, #e06c6c); }
 .tankmoves { margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .tankmoves em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; }
 .pick { color: var(--ib-green, #3ddc84); font-weight: 600; }
-.sortbar { font-size: 13px; margin: 6px 0 0; }
-.sortbar .linkbtn { color: var(--ib-dim, #8b9a92); text-decoration: none; }
-.sortbar .linkbtn.on { color: var(--ib-green, #3ddc84); text-decoration: underline; }
-.pcfoot { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; border-top: 1px solid var(--ib-line, #1e2b25); padding-top: 10px; }
-.pcgo { color: var(--ib-green, #3ddc84); white-space: nowrap; }
 @media (max-width: 640px) {
   .boardnav { flex-wrap: wrap; }
   .boardlinks { margin-left: 0; width: 100%; }
-  .poolboard { grid-template-columns: 1fr; }
   /* thumbs, not pointers (mobile audit 2026-09-10): the text-sized controls —
      board links, chart timeframes, link buttons, the chart chip — measured
      18–24px tall; each gets a 36px tap box without changing its look */
-  .boardlinks a, .chartbar button, .chartbar a, .linkbtn, .pcchart {
+  .boardlinks a, .chartbar button, .chartbar a, .linkbtn {
     min-height: 36px; display: inline-flex; align-items: center; box-sizing: border-box;
   }
   .check input { width: 18px; height: 18px; }
-  /* the intro's two-column grid has a 380px column minimum: on a 375px screen the
-     paragraphs overflowed and were clipped at the right edge (mobile audit 2026-09-10) */
-  .boardblurb { grid-template-columns: 1fr; }
 }
 
 /* suggest-a-pool (#/suggest) */
 /* right side of the board header: the head sized to the text block beside it,
    the suggest link under it (2026-09-06) */
 .boardside { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
-.boardmark { height: 146px; width: auto; display: block; }   /* head + link ≈ the text block's height */
-.suggestlink { margin: 0; font-size: 14px; text-align: right; line-height: 1.55; color: var(--ib-dim, #8b9a92); }
-.suggestlink a { color: var(--ib-green, #3ddc84); text-decoration: none; }
-.suggestlink a:hover { text-decoration: underline; }
 .suggest { display: flex; flex-direction: column; gap: 16px; max-width: 560px; margin-top: 22px; }
 .suggest label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .suggest label span { color: var(--ib-dim, #8b9a92); }
@@ -398,8 +346,6 @@ button.act.newpos { margin-left: 12px; }
   .boardhead { flex-direction: column; align-items: stretch; gap: 14px; }
   .boardhead > div:first-child { flex: none; }
   .boardside { flex-direction: row; justify-content: space-between; align-items: center; width: 100%; gap: 12px; }
-  .boardmark { height: 64px; order: 2; }
-  .suggestlink { text-align: left; }
 }
 /* one token entered: two explicit deposit choices, one line of explanation each */
 .deprow.onesided { flex-direction: column; align-items: stretch; gap: 12px; }
@@ -408,7 +354,7 @@ button.act.newpos { margin-left: 12px; }
 .depchoice .depnote { flex: 1 1 320px; max-width: 640px; line-height: 1.5; }
 /* pool header: name · gauged · + new position on the left, price on the right */
 .pooltitle { display: flex; align-items: center; flex-wrap: wrap; }
-.recstamp { margin: 8px 0 0; font-size: 12px; }
+.recstamp { color: var(--ib-dim, #8b9a92); opacity: 0.75; white-space: nowrap; }
 
 /* the emissions-or-fees choice on the deposit form (2026-09-16) */
 .stakechoice { align-items: baseline; flex-wrap: wrap; gap: 8px 12px; }
@@ -418,11 +364,6 @@ button.act.newpos { margin-left: 12px; }
 .stakechoice .seg button.on { background: var(--ib-green-dim, #1f7a4c); color: var(--ib-text, #dfe7e2); }
 .stakechoice .recnote { flex-basis: 100%; }
 .stakechoice .recnote em { font-style: normal; color: var(--ib-text, #dfe7e2); font-weight: 600; }
-
-/* the board's search (2026-09-16): ticker or contract address, both venues */
-.searchbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0 0; font-size: 13px; }
-.searchbar input { width: min(100%, 360px); background: var(--ib-panel, #111714); color: var(--ib-text, #dfe7e2); border: 1px solid var(--ib-line, #1e2b25); border-radius: 8px; padding: 8px 12px; font: inherit; font-family: ui-monospace, "IBM Plex Mono", monospace; }
-.searchbar input:focus { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }
 
 /* the empty-tank block on the deposit form (2026-09-18): flashes on the first deposit click */
 .tanknudge { margin: 6px 0 4px; padding: 10px 12px; border: 1px solid var(--ib-warn, #e0b341); border-radius: 8px; font-size: 13px; line-height: 1.45; }
@@ -441,3 +382,46 @@ button.act.newpos { margin-left: 12px; }
 .closedhead { padding: 0; text-align: left; text-decoration: none; line-height: 1.5; }
 .closedrows { margin-top: 8px; padding-left: 14px; border-left: 1px dashed var(--ib-line, #1e2b25); display: grid; gap: 4px; }
 .closednote { margin-top: 6px; opacity: 0.8; }
+
+
+/* the pool table (2026-11-29): one row per pool, sortable column heads */
+.pooltable { border: 1px solid var(--ib-line, #1e2b25); border-radius: 12px; overflow: hidden; margin: 6px 0 40px; }
+.prow { display: grid; grid-template-columns: minmax(0, 2.6fr) repeat(5, minmax(72px, 1fr)) 76px; align-items: center; gap: 0 12px; padding: 10px 16px; border-top: 1px solid var(--ib-line, #1e2b25); cursor: pointer; }
+.prow:hover { background: var(--ib-panel, #111714); }
+.prow.phead { border-top: 0; cursor: default; background: var(--ib-panel, #111714); padding: 8px 16px; }
+.pth { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; color: var(--ib-dim, #8b9a92); cursor: pointer; text-align: right; white-space: nowrap; }
+.pth.pleft { text-align: left; }
+.pth:hover, .pth.on { color: var(--ib-text, #dfe7e2); }
+.pcell.pleft { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.tkpair { display: inline-flex; flex: none; }
+.tkicon { width: 22px; height: 22px; border-radius: 50%; display: block; background: var(--ib-panel, #111714); box-shadow: 0 0 0 1.5px var(--ib-bg, #0b0f0d); }
+.tkicon + .tkicon { margin-left: -7px; }
+.tkletter { display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--ib-dim, #8b9a92); border: 1px solid var(--ib-line, #1e2b25); box-sizing: border-box; }
+.pname { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pnamebtn { background: none; border: 0; padding: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--ib-text, #dfe7e2); cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ptags { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--ib-dim, #8b9a92); }
+.ptag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ptag img { border-radius: 3px; }
+.ptag.pick { color: var(--ib-green, #3ddc84); }
+.ptag.warn { white-space: normal; }
+.pnum { text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pnum.cap { color: var(--ib-green, #3ddc84); font-weight: 600; }
+.pnum.neg { color: var(--ib-red, #e06c6c); }
+.pchart { text-align: right; font-size: 11px; text-decoration: none; color: var(--ib-dim, #8b9a92); white-space: nowrap; }
+.pchart:hover { color: var(--ib-green, #3ddc84); }
+@media (max-width: 760px) {
+  .prow { grid-template-columns: minmax(0, 1fr) 64px 64px; padding: 10px 12px; }
+  .pwide, .pchart, .phead > span { display: none; }
+}
+.pbar { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--ib-line, #1e2b25); }
+.pbar .venues { margin-left: 0; flex-wrap: wrap; }
+.pbar input { margin-left: auto; width: min(100%, 320px); background: var(--ib-bg, #0b0f0d); color: var(--ib-text, #dfe7e2); border: 1px solid var(--ib-line, #1e2b25); border-radius: 8px; padding: 7px 12px; font: inherit; font-size: 13px; font-family: ui-monospace, "IBM Plex Mono", monospace; }
+.pbar input:focus { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }
+.pempty { padding: 22px 16px; font-size: 13px; }
+.capnote { font-size: 13px; margin-top: 4px; }
+.pfilters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 10px 14px; border-bottom: 1px solid var(--ib-line, #1e2b25); font-size: 12px; color: var(--ib-dim, #8b9a92); }
+.pfilters label { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.pfilters select { background: var(--ib-bg, #0b0f0d); color: var(--ib-text, #dfe7e2); border: 1px solid var(--ib-line, #1e2b25); border-radius: 6px; padding: 4px 6px; font: inherit; }
+.pfilters .pfcheck { color: var(--ib-text, #dfe7e2); }
+.addpool { font-size: 13px; color: var(--ib-green, #3ddc84); text-decoration: none; border: 1px solid var(--ib-green-dim, #1f7a4c); border-radius: 8px; padding: 7px 14px; white-space: nowrap; }
+.addpool:hover { border-color: var(--ib-green, #3ddc84); }

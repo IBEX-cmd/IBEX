@@ -30,7 +30,7 @@ const ZAP_SLIPPAGE_BPS = 100
 const TRANSFER_TOPIC = toEventSelector('Transfer(address,address,uint256)')
 
 const DELAYS = [
-  { s: 0, label: 'no delay' }, { s: 300, label: '5 min' }, { s: 900, label: '15 min' },
+  { s: 0, label: 'No delay' }, { s: 300, label: '5 min' }, { s: 900, label: '15 min' },
   { s: 3600, label: '1 hour' }, { s: 14400, label: '4 hours' }, { s: 86400, label: '24 hours' },
 ]
 // the vault's own limits (SnuggleLogic.MAX_REBALANCE_DELAY, vault maxRangeWidthBps);
@@ -146,24 +146,24 @@ function Range({ tick, p, vp, now, paused = false, stopNote = '' }: { tick: numb
   const top = shape ? Math.max(...shape.map((r) => r.weightBps / Math.max(1, r.upper - r.lower))) : 1
   const state = ((): { text: string; ok: boolean } => {
     if (!shape) {
-      if (inRange) return { text: 'in range', ok: true }
+      if (inRange) return { text: 'In range', ok: true }
       // the first outside user (2026-09-17) read "repositioning" for seventeen hours while
       // the keeper held for two true reasons the card never named: an empty tank, and a
       // price one step past the edge, where a park re-cut yields the same band
-      if (paused) return { text: `out of range (${side}) · keeper paused: gas tank below its floor`, ok: false }
+      if (paused) return { text: `Out of range (${side}) · keeper paused: gas tank below its floor`, ok: false }
       const adjacent = tick < p.tickLower ? tick >= p.tickLower - vp.tickSpacing : tick < p.tickUpper + vp.tickSpacing
-      if (adjacent) return { text: `out of range (${side}) · the band already touches the price, so the keeper holds — Edit band → Save and apply now re-centres it`, ok: false }
-      return { text: `out of range (${side}) · repositioning`, ok: false }
+      if (adjacent) return { text: `Out of range (${side}) · the band already touches the price, so the keeper holds — Edit band → Save and apply now re-centres it`, ok: false }
+      return { text: `Out of range (${side}) · repositioning`, ok: false }
     }
     if (p.strategy === STRATEGY_CURVE) {
-      if (inRange) return { text: 'in range · core', ok: true }
+      if (inRange) return { text: 'In range · core', ok: true }
       const k = shape.findIndex((r) => r.lower <= tick && tick < r.upper)
-      if (k > 0) return { text: `price in shell ${k + 1} · core left, repositioning`, ok: false }
+      if (k > 0) return { text: `Price in shell ${k + 1} · core left, repositioning`, ok: false }
       // every shell on one side of the price: a re-cut already hugged the price with
       // the one token it holds, and it waits there for the price to come back
       const above = shape.every((r) => r.lower > tick), below = shape.every((r) => r.upper <= tick)
       if (above || below) return { text: `shells hug the price from ${above !== inv ? 'above' : 'below'} · waiting for it`, ok: false }
-      return { text: `out of range (${side}) · repositioning`, ok: false }
+      return { text: `Out of range (${side}) · repositioning`, ok: false }
     }
     if (p.strategy === STRATEGY_BIDASK) {
       const name = (r: { lower: number; upper: number }) => { const b = isBid(r); return b === null ? 'flank' : b ? 'bid' : 'ask' }
@@ -173,10 +173,10 @@ function Range({ tick, p, vp, now, paused = false, stopNote = '' }: { tick: numb
         // the price outside both flanks went through one of them: it has converted
         if (tick < shape[0].lower) return { text: `${name(shape[0])} filled · repositioning`, ok: false }
         if (tick >= shape[1].upper) return { text: `${name(shape[1])} filled · repositioning`, ok: false }
-        return { text: 'both sides open', ok: true }
+        return { text: 'Both sides open', ok: true }
       }
       // one flank left: the other converted and was re-cut into this one
-      return { text: isBid(shape[0]) ? 'bid open · ask filled' : 'ask open · bid filled', ok: true }
+      return { text: isBid(shape[0]) ? 'Bid open · ask filled' : 'Ask open · bid filled', ok: true }
     }
     // limit: sellSide is the contract's side (token0 in, above the price in
     // ticks); the crossing edge is a tick, so the fill price is orientation-proof
@@ -186,12 +186,12 @@ function Range({ tick, p, vp, now, paused = false, stopNote = '' }: { tick: numb
     const filling = r.lower <= tick && tick < r.upper
     const expired = !!p.expiry && now > p.expiry
     const fillAt = priceAt(sell ? r.upper : r.lower)
-    if (expired) return { text: 'expired · the keeper settles it to your wallet (from your V2 gas tank)', ok: false }
-    if (crossed) return { text: p.closeOnFill ? 'filled · the keeper settles it to your wallet (from your V2 gas tank)' : 'filled · cancel to settle', ok: true }
-    if (filling) return { text: `filling · done at ${fillAt}`, ok: true }
-    return { text: `resting · fills at ${fillAt}`, ok: true }
+    if (expired) return { text: 'Expired · the keeper settles it to your wallet (from your V2 gas tank)', ok: false }
+    if (crossed) return { text: p.closeOnFill ? 'Filled · the keeper settles it to your wallet (from your V2 gas tank)' : 'Filled · cancel to settle', ok: true }
+    if (filling) return { text: `Filling · done at ${fillAt}`, ok: true }
+    return { text: `Resting · fills at ${fillAt}`, ok: true }
   })()
-  const expiresIn = p.strategy === STRATEGY_LIMIT && p.expiry ? (p.expiry - now > 0 ? `expires in ${fmtDur(p.expiry - now)}` : 'expired') : null
+  const expiresIn = p.strategy === STRATEGY_LIMIT && p.expiry ? (p.expiry - now > 0 ? `Expires in ${fmtDur(p.expiry - now)}` : 'Expired') : null
   return (
     <div className="rangewrap">
       <div className="range">
@@ -292,12 +292,12 @@ function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK2, label = '
     <div className={`tank ${tank.active ? '' : 'empty'}`}>
       <div className="tankhead">
         <span className="lbl">{label}</span>
-        <span className={tank.active ? 'ok' : 'bad'}>{tank.active ? 'keeping active' : 'keeping paused'}</span>
+        <span className={tank.active ? 'ok' : 'bad'}>{tank.active ? 'Keeping active' : 'Keeping paused'}</span>
       </div>
       <div className="tankbar"><div className="fill" style={{ width: `${pct}%` }} /></div>
       <div className="tankmeta">
         <span>{bal.toFixed(5)} ETH</span>
-        <span className="dim">floor {floor.toFixed(3)} · charged per action, withdraw any time{baseFee == null && ' · a shape re-cut costs about 0.002–0.005 ETH: keep several of those'}</span>
+        <span className="dim">Floor {floor.toFixed(3)} · charged per action, withdraw any time{baseFee == null && ' · a shape re-cut costs about 0.002–0.005 ETH: keep several of those'}</span>
       </div>
       {baseFee != null && (
         <div className="tankmoves dim"
@@ -314,7 +314,7 @@ function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK2, label = '
           <button className="act ghosted" disabled={!!busy || tank.balance === 0n}
             onClick={() => run('withdrawing tank', async () => {
               const live = await fetchTank(owner, bank)  // displayed balance can be 20s stale
-              if (live.balance === 0n) throw new Error('tank already empty')
+              if (live.balance === 0n) throw new Error('Tank already empty')
               return sendTx({
                 address: bank, abi: GAS_BANK_WRITE_ABI, functionName: 'withdrawGas', args: [live.balance],
               })
@@ -373,7 +373,7 @@ function ProfileCards({ recs, sel, onSel }: {
               {pr.rebal_per_day.toFixed(1)} rebal/day · {pr.in_range_pct.toFixed(0)}% in range
               {pr.gas_usd_day != null && <> · ≈${pr.gas_usd_day < 0.01 ? '0' : pr.gas_usd_day.toFixed(pr.gas_usd_day >= 10 ? 0 : 2)}/day gas</>}
               {incomeApr(pr) != null && <> · ≈{fmtApr(incomeApr(pr)!)} APR income</>}
-              {netPctDay(pr) != null && <> · {fmtNetDay(netPctDay(pr)!)}/day net of IL</>}
+              {netPctDay(pr) != null && <> · {fmtNetDay(netPctDay(pr)!)} daily return</>}
             </span>
           </button>
         )
@@ -469,25 +469,25 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
       {isOwner && (
         <div className="tankact refrow">
           <code className="reflink" title="Your referral link: a wallet with no referrer yet that opens IBEX through it and then deposits names you as referrer, permanently">{link}</code>
-          <button className="act" onClick={copy}>{copied ? 'copied' : 'copy link'}</button>
+          <button className="act" onClick={copy}>{copied ? 'Copied' : 'Copy link'}</button>
         </div>
       )}
       <div className="tankmeta">
-        {st === 'loading' && <span className="dim">reading referrals…</span>}
-        {st === 'error' && <span className="dim">referral data unavailable right now</span>}
+        {st === 'loading' && <span className="dim">Reading referrals…</span>}
+        {st === 'error' && <span className="dim">Referral data unavailable right now</span>}
         {s && (
           <>
             <span>
-              {s.referred.length === 0 ? 'no wallets referred yet'
+              {s.referred.length === 0 ? 'No wallets referred yet'
                 : `${s.referred.length} wallet${s.referred.length === 1 ? '' : 's'} referred`}
               {' · '}
-              {s.paid.length === 0 ? 'nothing paid yet'
+              {s.paid.length === 0 ? 'Nothing paid yet'
                 : <>paid: {s.paid.map((p, i) => (
                     <span key={p.token}>{i ? ' · ' : ''}{Number(formatUnits(p.amount, p.decimals)).toLocaleString(undefined, { maximumFractionDigits: 4 })} {p.symbol}</span>
                   ))}</>}
             </span>
             <span className="dim" title={s.referredBy ?? undefined}>
-              {s.referredBy ? `referred by ${short(s.referredBy)}` : 'no referrer on this wallet · set once, by a deposit made through a referral link'}
+              {s.referredBy ? `Referred by ${short(s.referredBy)}` : 'No referrer on this wallet · set once, by a deposit made through a referral link'}
             </span>
           </>
         )}
@@ -560,11 +560,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // sits on the far side of the order from the fill (below the price for a sell) and the
   // allowance is 0.1-10 %
   const stopWrong = stopPrice === '' ? null
-    : stopTick === null ? 'enter the stop as a price'
+    : stopTick === null ? 'Enter the stop as a price'
     : !pool ? null
     : (contractSell ? stopTick >= pool.tick - vp.tickSpacing : stopTick <= pool.tick + vp.tickSpacing)
-      ? 'the stop must sit below the current price, not at or above it'
-    : !Number.isFinite(stopSlipBps) || stopSlipBps < STOP_SLIPPAGE_MIN_BPS || stopSlipBps > STOP_SLIPPAGE_MAX_BPS ? 'the allowance is 0.1% to 10%'
+      ? 'The stop must sit below the current price, not at or above it'
+    : !Number.isFinite(stopSlipBps) || stopSlipBps < STOP_SLIPPAGE_MIN_BPS || stopSlipBps > STOP_SLIPPAGE_MAX_BPS ? 'The allowance is 0.1% to 10%'
     : null
   const stopOn = shape === STRATEGY_LIMIT && sell && stopPrice !== '' && !stopWrong && stopTick !== null
   useEffect(() => { if (!expert) setShape(STRATEGY_SPOT) }, [expert])
@@ -668,12 +668,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // (or, were it unsettable, the box would show armed with an uneditable refusal under it)
   useEffect(() => { if (!expert && panicPrice !== '' && !panicAuto) setPanicAuto(true) }, [expert, panicPrice, panicAuto])
   const panicWrong = panicPrice === '' ? null
-    : panicTick === null ? 'enter the panic sell as a price'
+    : panicTick === null ? 'Enter the panic sell as a price'
     : !panicBand ? null
     // outside the band on the side the price falls to, with a spacing to spare (the band's
     // edges snap to the spacing); the diamond refuses a stop inside the band or already past
     : (inv ? panicTick <= panicBand[1] + vp.tickSpacing : panicTick >= panicBand[0] - vp.tickSpacing)
-      ? `the panic sell must sit below the band — its lower edge is ${fmtShown(panicEdge!)} ${priceLabel(vp)}; ${panicSuggest} would be ${panicPctOk ? Number(panicPct) : 10}% under it`
+      ? `The panic sell must sit below the band — its lower edge is ${fmtShown(panicEdge!)} ${priceLabel(vp)}; ${panicSuggest} would be ${panicPctOk ? Number(panicPct) : 10}% under it`
     : null
   const panicOn = shape === STRATEGY_SPOT && panicPrice !== '' && !panicWrong && panicTick !== null
   // simple mode keeps a 0.1% floor as a typo guard; expert mode goes down to the
@@ -772,7 +772,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     if (short) want = cap
     const v = formatUnits(want, other.decimals)
     ;(side === 0 ? setV1 : setV0)(v)
-    setMatchNote(short ? { text: `your ${other.symbol} covers less than that — filled to the balance; the ${mine.symbol} beyond it comes straight back`,
+    setMatchNote(short ? { text: `Your ${other.symbol} covers less than that — filled to the balance; the ${mine.symbol} beyond it comes straight back`,
                           v0: side === 0 ? v0 : v, v1: side === 0 ? v : v1 } : null)
   }
   const balancedMax = useMemo(() => {
@@ -833,17 +833,17 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       address: sell.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, ZAP!],
     }) as bigint
     if (allowance < p.amountIn) {
-      step(`approve ${sell.symbol} for the swap · confirm in your wallet`)
+      step(`Approve ${sell.symbol} for the swap · confirm in your wallet`)
       await sendTx({ address: sell.addr, abi: ERC20_ABI, functionName: 'approve', args: [ZAP!, p.amountIn] },
-                   { onSent: () => step('approval sent · waiting for it to confirm') })
+                   { onSent: () => step('Approval sent · waiting for it to confirm') })
     }
-    step('swap · confirm in your wallet')
+    step('Swap · confirm in your wallet')
     let swapRcpt: TransactionReceipt | undefined
     const hash = await sendTx({
       address: ZAP!, abi: ZAP_ABI, functionName: 'zap',
       args: [sell.addr, buy.addr, p.amountIn, p.amountIn, venue.kind, venue.addr,
              vp.venue === 'uni' ? feePips : vp.tickSpacing, p.minOut, deadline],
-    }, { onSent: () => step('swap sent · waiting for it to confirm'), onReceipt: (r) => { swapRcpt = r } }).catch((e) => {
+    }, { onSent: () => step('Swap sent · waiting for it to confirm'), onReceipt: (r) => { swapRcpt = r } }).catch((e) => {
       // the zap's own refusals in plain words (gate-2 review 2026-09-07)
       const n = revertName(e)
       if (n === 'Undersold') throw new Error('The price moved more than 1% while the swap was pending — nothing was sold. Try again.')
@@ -907,7 +907,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       // hours old, and a stale tick sets a slippage floor that is loose in
       // exactly the direction an attacker wants.
       const now = await fetchZapPoolState(vp)
-      if (!now) throw new Error('could not read the pool price — try again')
+      if (!now) throw new Error('Could not read the pool price — try again')
       const fresh = planZap({
         bal0: a0, bal1: a1, tick: now.tick, spacing: vp.tickSpacing,
         widthBps: effWidth, feePips: now.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
@@ -935,14 +935,14 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         address: tok.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, DEPOSIT_VAULT],
       }) as bigint
       if (allowance < amt) {
-        step(`approve ${tok.symbol} for the deposit · confirm in your wallet`)
+        step(`Approve ${tok.symbol} for the deposit · confirm in your wallet`)
         await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [DEPOSIT_VAULT, amt] },
-                     { onSent: () => step('approval sent · waiting for it to confirm') })
+                     { onSent: () => step('Approval sent · waiting for it to confirm') })
       }
     }
-    step('deposit · confirm in your wallet')
+    step('Deposit · confirm in your wallet')
     let depositRcpt: TransactionReceipt | undefined
-    const sent = { onSent: () => step('deposit sent · waiting for it to confirm'), onReceipt: (r: TransactionReceipt) => { depositRcpt = r } }
+    const sent = { onSent: () => step('Deposit sent · waiting for it to confirm'), onReceipt: (r: TransactionReceipt) => { depositRcpt = r } }
     // a vault refusal in plain words (the raw "reverted with signature 0x…"
     // is what the user saw for a pool with too short an observation ring)
     const plain = (e: unknown) => { const s = depositRefusal(e, 'Press max again to re-price, then try again.'); throw s ? new Error(s) : e }
@@ -985,7 +985,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       // never asked — the owner's two deposits of 2026-10-05 lost their panic sell that way
       // (reproduced on an archive node: refused at block N-1, fine at N). So wait until the
       // position is visible, and try again on a refusal that is not one of the stop's own.
-      step('panic sell · waiting for the network to show the new position')
+      step('Panic sell · waiting for the network to show the new position')
       const visible = async () => {
         try {
           const o = await client.readContract({ address: VAULT2!, abi: VAULT2_ABI, functionName: 'positionOwner', args: [id] }) as string
@@ -995,14 +995,14 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       for (let i = 0; i < 24 && !(await visible()); i++) await new Promise((r) => setTimeout(r, 750))
       let sentStop = false
       for (let attempt = 0; !sentStop; attempt++) {
-        step('panic sell · confirm in your wallet (one more signature)')
+        step('Panic sell · confirm in your wallet (one more signature)')
         let broadcast = false   // once the wallet has signed and sent, a failure is the chain's answer: never ask twice
         // two pre-checked tries; after that the read nodes are not believed any more and the
         // wallet is asked without a pre-check (setStop uses ~160k gas; the chain is the judge)
         const blind = attempt >= 2
         try {
           await sendTx({ address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'setStop', args: [id, panicTick!, STOP_DEFAULT_BPS] },
-                       { onSent: () => { broadcast = true; step('panic sell sent · waiting for it to confirm') }, ...(blind ? { blindGas: 400_000n } : {}) })
+                       { onSent: () => { broadcast = true; step('Panic sell sent · waiting for it to confirm') }, ...(blind ? { blindGas: 400_000n } : {}) })
           sentStop = true
         } catch (e) {
           console.error('panic sell after deposit', { attempt, blind, id: String(id), tick: panicTick }, e)
@@ -1011,7 +1011,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           // a stop refusal, the user's own no, or a transaction already sent is final; anything
           // else (a simulation refused before the wallet was asked) is most likely a lagging read
           if (said || declined || broadcast || blind) throw new Error(`Deposited, but the panic sell was not set${said ? `: ${said}` : declined ? ' (the signature was declined)' : ` (${errText(e).slice(0, 80)})`} — set it from the card.`)
-          step('panic sell · the network is catching up, trying again')
+          step('Panic sell · the network is catching up, trying again')
           await new Promise((r) => setTimeout(r, 1500))
         }
       }
@@ -1033,12 +1033,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         address: tok.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, VAULT2!],
       }) as bigint
       if (allowance < amt) {
-        step(`approve ${tok.symbol} for the deposit · confirm in your wallet`)
+        step(`Approve ${tok.symbol} for the deposit · confirm in your wallet`)
         await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [VAULT2!, amt] },
-                     { onSent: () => step('approval sent · waiting for it to confirm') })
+                     { onSent: () => step('Approval sent · waiting for it to confirm') })
       }
     }
-    step('deposit · confirm in your wallet')
+    step('Deposit · confirm in your wallet')
     const expiry = shape === STRATEGY_LIMIT && expiryH !== ''
       ? BigInt(Math.floor(Date.now() / 1000) + Math.round(Number(expiryH) * 3600)) : 0n
     const params = {
@@ -1053,7 +1053,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       // takes the overload that carries it (with the flag, whichever way it is set)
       args: (stopOn ? [params, !(vp.gauged && !stake), stopTick, stopSlipBps]
         : vp.gauged && !stake ? [params, false] : [params]) as never,
-    }, { onSent: () => step('deposit sent · waiting for it to confirm') }).catch((e) => { const said = shapeRefusal(e) ?? depositRefusal(e, 'Try again in a moment.'); throw said ? new Error(said) : e })
+    }, { onSent: () => step('Deposit sent · waiting for it to confirm') }).catch((e) => { const said = shapeRefusal(e) ?? depositRefusal(e, 'Try again in a moment.'); throw said ? new Error(said) : e })
     setV0(''); setV1(''); setStopPrice(''); onDone()
   }) }
 
@@ -1068,11 +1068,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
         {plusEth > 0n && bal !== undefined && <> + {fmt(plusEth, 18, 4)} ETH</>}
         {total !== undefined && total > 0n && !off && (
-          <button className="linkbtn" onClick={() => set(formatUnits(total, tok.decimals))}>max</button>
+          <button className="linkbtn" onClick={() => set(formatUnits(total, tok.decimals))}>Max</button>
         )}
         {bandNeed && !off && otherAmt > 0n && (
           <button className="linkbtn" title={`fill ${tok.symbol} to what the band needs beside the ${other.symbol} entered`}
-                  onClick={() => matchFrom(side === 0 ? 1 : 0)}>match {other.symbol}</button>
+                  onClick={() => matchFrom(side === 0 ? 1 : 0)}>Match {other.symbol}</button>
         )}
       </span>
     )
@@ -1083,15 +1083,15 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       <div className="formhead">
         {/* name the mode you are IN, then the switch; a bare "simple mode" link
             next to the expert form read as the current mode (user, 2026-09-07) */}
-        <span className="dim">{expert ? 'expert mode · set your own band' : 'simple mode · recommended bands'}</span>
+        <span className="dim">{expert ? 'Expert mode · set your own band' : 'Simple mode · recommended bands'}</span>
         <button className="linkbtn" onClick={() => onExpert(!expert)}>
-          {expert ? 'switch to simple mode' : 'switch to expert mode'}
+          {expert ? 'Switch to simple mode' : 'Switch to expert mode'}
         </button>
       </div>
       {(
         // the tank a new position is kept from, and whether it is funded
         <span className={`depnote ${needTank ? 'warn' : 'dim'}`}>
-          opens on IBEX V2 · kept from the V2 gas tank
+          Opens on IBEX V2 · kept from the V2 gas tank
           {tank2 ? (tank2.active
             ? <> ({fmt(tank2.balance, 18, 4)} ETH, keeping active)</>
             : <> — {fmt(tank2.balance, 18, 4)} ETH, below its {fmt(tank2.floor, 18, 3)} ETH floor</>)
@@ -1110,7 +1110,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 address: GAS_BANK2!, abi: GAS_BANK_WRITE_ABI, functionName: 'depositGas',
                 args: [account], value: parseUnits(tankAmt, 18),
               })).then((ok) => { if (ok) onDone() })}>Top up the tank</button>
-            <span className="dim">about {Math.max(1, Math.floor(Number(tankAmt) / 0.0005))} keeper moves at today&apos;s gas
+            <span className="dim">About {Math.max(1, Math.floor(Number(tankAmt) / 0.0005))} keeper moves at today&apos;s gas
               {tankNudged && <> · or press deposit again to open the position anyway</>}</span>
           </div>
         </div>
@@ -1118,13 +1118,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {/* a link brought this browser here: say what the first deposit will record */}
       {ref !== '0x0000000000000000000000000000000000000000' && (
         <span className="dim depnote" title={ref}>
-          referral link: this deposit names {ref.slice(0, 6)}…{ref.slice(-4)} as your referrer, if this wallet has none yet — permanent, and it does not change what you earn
+          Referral link: this deposit names {ref.slice(0, 6)}…{ref.slice(-4)} as your referrer, if this wallet has none yet — permanent, and it does not change what you earn
         </span>
       )}
       {/* the entry fee, from the vault — and never silence when the vault did not answer */}
       {fees && !fees.known && (
         <span className="dim depnote">
-          the vault&apos;s fees could not be read right now — a deposit may carry a fee; reload to see it before you sign
+          The vault&apos;s fees could not be read right now — a deposit may carry a fee; reload to see it before you sign
         </span>
       )}
       {(charged(fees, 'entryBps') > 0 || charged(fees, 'exitBps') > 0) && (
@@ -1163,7 +1163,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           <em>{fmt(balancedMax.d1, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}</em>
           <button className="linkbtn" onClick={() => {
             setV0(formatUnits(balancedMax.d0, vp.token0.decimals)); setV1(formatUnits(balancedMax.d1, vp.token1.decimals)); setMatchNote(null)
-          }}>fill both</button>
+          }}>Fill both</button>
         </div>
       )}
       {matchNote && matchNote.v0 === v0 && matchNote.v1 === v1 && <div className="wrapnote">{matchNote.text}</div>}
@@ -1171,7 +1171,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <div className="zapnote">
           <label className="check">
             <input type="checkbox" checked={payEth} onChange={(e) => setPayEth(e.target.checked)} />
-            pay with ETH
+            Pay with ETH
           </label>
           <span className="dim">
             {autoWrap
@@ -1189,35 +1189,35 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             ? <button className="linkbtn" disabled={!!busy}
                 onClick={() => run('wrapping ETH', () => sendTx({
                   address: wethTok.addr, abi: ERC20_ABI, functionName: 'deposit', value: wethGap,
-                }))}>wrap from ETH</button>
-            : <span className="dim">not enough ETH to wrap.</span>}
+                }))}>Wrap from ETH</button>
+            : <span className="dim">Not enough ETH to wrap.</span>}
         </div>
       )}
       {(a0 < 0n || a1 < 0n) && (
-        <div className="wrapnote">that amount is not a number the vault can read — digits and one decimal point, like 0.25.</div>
+        <div className="wrapnote">That amount is not a number the vault can read — digits and one decimal point, like 0.25.</div>
       )}
       {widthTooWide && (
         <div className="wrapnote">
-          this band ({widthPct}%) is wider than the vault allows — 240% is the
+          This band ({widthPct}%) is wider than the vault allows — 240% is the
           maximum. pick a narrower band.
         </div>
       )}
       {!widthTooWide && !widthTooNarrow && (effWidth !== widthBps || plainWidth !== widthBps) && (
         <span className="dim recnote">
-          this pool's spacing mints bands in {(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 1)}% steps
+          This pool's spacing mints bands in {(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 1)}% steps
           {effWidth !== plainWidth && <>, and a band sits centred on the price only with an odd number of them</>} —
           this deposit will use {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%
           {shape === STRATEGY_SPOT && effWidth !== plainWidth && <> (one-sided: {(plainWidth / 100).toFixed(plainWidth >= 100 ? 0 : 2)}%)</>}.
         </span>
       )}
       {delayBad(delay) && (
-        <div className="wrapnote">the delay must be between 0 and 7 days — the vault refuses anything longer.</div>
+        <div className="wrapnote">The delay must be between 0 and 7 days — the vault refuses anything longer.</div>
       )}
       {plan && zapTok && zapGet && a0 > 0n && a1 > 0n && (
         <div className="zapnote">
           <label className="check">
             <input type="checkbox" checked={zapOn} onChange={(e) => setZapOn(e.target.checked)} />
-            balance for this band
+            Balance for this band
           </label>
           <span className="dim">
             {zapOn
@@ -1234,19 +1234,19 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <>
           <ProfileCards recs={recs} sel={own ? null : profile}
             onSel={(k, pr) => { setOwn(false); setProfile(k); setWidthPct((pr.width_bps / 100).toString()); setDelay(pr.delay_s) }} />
-          <span className="dim recnote">band shapes from recorded pool behaviour · updated {recAge}</span>
+          <span className="dim recnote">Band shapes from recorded pool behaviour · updated {recAge}</span>
           {/* the width is settable at the first deposit, not only on the card afterwards
               (user, 2026-09-29: a second transaction just to widen a fresh band) */}
           <div className="deprow opts">
-            <label><span>or your own width %</span>
+            <label><span>Or your own width %</span>
               <input value={own ? widthPct : ''} placeholder={widthPct}
                 onChange={(e) => { const v = num(e.target.value); if (v === '') { setOwn(false); setProfile(null); return } setWidthPct(v); setOwn(true); setProfile(null) }}
                 inputMode="decimal" /></label>
             {own && (
-              <label><span>rebalance delay</span>
+              <label><span>Rebalance delay</span>
                 <DelayField s={delay} onChange={(s) => setDelay(s)} /></label>
             )}
-            {own && <span className="dim recnote">a plain band {widthPct}% wide around the price; pick a card to go back to a recorded shape</span>}
+            {own && <span className="dim recnote">A plain band {widthPct}% wide around the price; pick a card to go back to a recorded shape</span>}
           </div>
           {/* the profiles are measured for a $1,000 position; keeper gas is a fixed cost per
               move, so at a small size a churny band eats itself (user, 2026-09-11: the
@@ -1266,7 +1266,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             const income = (pr.fees_pct_day ?? 0) + (pr.emis_pct_day ?? 0)
             return (
               <span className="recnote warn">
-                at this size, keeping the {profile} band costs about {fmtUsd(gas)} a day from your tank — {share.toFixed(share < 10 ? 1 : 0)}% of
+                At this size, keeping the {profile} band costs about {fmtUsd(gas)} a day from your tank — {share.toFixed(share < 10 ? 1 : 0)}% of
                 the deposit every day{income > 0 && <>, against a recorded income of {income.toFixed(1)}%/day</>}. Gas is the same whatever
                 your size; the profiles are measured for a $1,000 position.
                 {cheapest && <> The {cheapest[0]} band costs {fmtUsd(cheapest[1]!.gas_usd_day!)} a day.</>}
@@ -1276,7 +1276,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </>
       )}
       {!expert && !recs && (
-        <span className="dim recnote">no recommendation data for this pool yet — using 2% / 15 min defaults.</span>
+        <span className="dim recnote">No recommendation data for this pool yet — using 2% / 15 min defaults.</span>
       )}
       {expert && (
         <>
@@ -1293,14 +1293,14 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             </div>
           )}
           <div className="deprow opts">
-            <label><span>{shape === STRATEGY_CURVE ? 'core width %' : shape === STRATEGY_BIDASK ? 'flank width %' : shape === STRATEGY_LIMIT ? 'order width %' : 'width %'}</span>
+            <label><span>{shape === STRATEGY_CURVE ? 'Core width %' : shape === STRATEGY_BIDASK ? 'Flank width %' : shape === STRATEGY_LIMIT ? 'Order width %' : 'Width %'}</span>
               <input value={widthPct} onChange={(e) => { setWidthPct(num(e.target.value)); setProfile(null) }} inputMode="decimal" /></label>
             {shape !== STRATEGY_LIMIT && (
-              <label><span>rebalance delay</span>
+              <label><span>Rebalance delay</span>
                 <DelayField s={delay} onChange={(s) => { setDelay(s); setProfile(null) }} /></label>
             )}
             {shape === STRATEGY_CURVE && (
-              <label><span>shells</span>
+              <label><span>Shells</span>
                 <select value={shells} onChange={(e) => setShells(Number(e.target.value))}>
                   {Array.from({ length: MAX_CURVE_RANGES }, (_, i) => i + 1).map((k) => (
                     <option key={k} value={k}>{k} · {CURVE_WEIGHTS[k].map((w) => w / 100).join(' / ')}%</option>
@@ -1309,21 +1309,21 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             )}
             {shape === STRATEGY_LIMIT && (
               <>
-                <label><span>side</span>
+                <label><span>Side</span>
                   <select value={sell ? 'sell' : 'buy'} onChange={(e) => { const sl = e.target.value === 'sell'; setSell(sl); if (sl !== inv) setV1(''); else setV0('') }}>
                     <option value="sell">sell {base.symbol} · above the price</option>
                     <option value="buy">buy {base.symbol} with {quote.symbol} · below</option>
                   </select></label>
-                <label><span>expires in (hours)</span>
+                <label><span>Expires in (hours)</span>
                   <input value={expiryH} placeholder="never" onChange={(e) => setExpiryH(num(e.target.value))} inputMode="decimal" /></label>
                 <label className="check"><input type="checkbox" checked={closeOnFill} onChange={(e) => setCloseOnFill(e.target.checked)} /> settle to my wallet when filled</label>
                 {sell && (
                   <>
                     <label title={`If the price falls to this instead of rising into the order, the keeper closes the order and sells your ${base.symbol} back to ${quote.symbol} (paid from your V2 gas tank). It waits for both the live price and its 5-minute average to be below the stop, and never sells for less than the allowance under the fair price — if the pool cannot absorb the sale within it, the order stays and the keeper tries again each cycle.${stopFeeNote(fees)}`}>
-                      <span>stop: sell back to {quote.symbol} if the price falls to</span>
+                      <span>Stop: sell back to {quote.symbol} if the price falls to</span>
                       <input value={stopPrice} placeholder="no stop" onChange={(e) => setStopPrice(num(e.target.value))} inputMode="decimal" /></label>
                     {stopPrice !== '' && (
-                      <label><span>allowing up to (% under the fair price)</span>
+                      <label><span>Allowing up to (% under the fair price)</span>
                         <input value={stopSlip} onChange={(e) => setStopSlip(num(e.target.value))} inputMode="decimal" /></label>
                     )}
                   </>
@@ -1334,11 +1334,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           {stopWrong && <div className="wrapnote">{stopWrong}</div>}
           {curveTooWide && (
             <div className="wrapnote">
-              the outermost shell ({(effWidth * 2 ** (shells - 1) / 100).toFixed(0)}%) is wider than the vault allows —
+              The outermost shell ({(effWidth * 2 ** (shells - 1) / 100).toFixed(0)}%) is wider than the vault allows —
               {WIDTH_MAX_BPS / 100}% is the maximum. narrow the core or use fewer shells.
             </div>
           )}
-          {expiryBad && <div className="wrapnote">expiry: a number of hours, up to a year — or leave it blank.</div>}
+          {expiryBad && <div className="wrapnote">Expiry: a number of hours, up to a year — or leave it blank.</div>}
           {shape === STRATEGY_SPOT ? (
             <span className="dim recnote">
               expert: any width from one spacing ({(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 2)}%)
@@ -1409,17 +1409,17 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         const feesWin = both && fe > em * 1.1, emisWin = both && em > fe * 1.1
         return (
           <div className="deprow stakechoice">
-            <span className="lbl">earn</span>
+            <span className="lbl">Earn</span>
             <span className="seg">
               <button type="button" className={stake ? 'on' : ''} onClick={() => setStake(true)}>UP emissions</button>
-              <button type="button" className={!stake ? 'on' : ''} onClick={() => setStake(false)}>swap fees</button>
+              <button type="button" className={!stake ? 'on' : ''} onClick={() => setStake(false)}>Swap fees</button>
             </span>
             <span className="recnote dim">
               {both
-                ? <>for this band the recorder measured emissions ≈ <em>{em.toFixed(2)}%/day</em> and swap fees ≈ <em>{fe.toFixed(2)}%/day</em>
+                ? <>For this band the recorder measured emissions ≈ <em>{em.toFixed(2)}%/day</em> and swap fees ≈ <em>{fe.toFixed(2)}%/day</em>
                     {feesWin ? ' — fees pay more here right now' : emisWin ? ' — emissions pay more here right now' : ' — about even'}. </>
                 : null}
-              staked positions earn UP and hand their swap fees to the gauge&apos;s voters; unstaked ones keep the fees and earn no UP. switchable later on the card.
+              Staked positions earn UP and hand their swap fees to the gauge&apos;s voters; unstaked ones keep the fees and earn no UP. Switchable later on the card.
             </span>
           </div>
         )
@@ -1428,13 +1428,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <div className="deprow opts">
           {expert ? (
             <label title={`Optional. If the price falls to this, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price.${stopFeeNote(fees)} It needs one more signature after the deposit.`}>
-              <span>panic sell: if the price falls to</span>
+              <span>Panic sell: if the price falls to</span>
               <input value={panicPrice} placeholder="no panic sell" onChange={(e) => { setPanicAuto(false); setPanicPrice(num(e.target.value)) }} inputMode="decimal" /></label>
           ) : (
             <>
               <label className="check" title={`Optional. If the price falls this far under the band's lower edge, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price.${stopFeeNote(fees)} It needs one more signature after the deposit.`}>
                 <input type="checkbox" checked={panicAuto || panicPrice !== ''} onChange={(e) => { setPanicAuto(e.target.checked); if (!e.target.checked) setPanicPrice('') }} />
-                <span>panic sell if the price falls</span>
+                <span>Panic sell if the price falls</span>
               </label>
               {/* outside the label: a click in the number must not toggle the box */}
               <span className="panicpct">
@@ -1446,11 +1446,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           <span className="dim recnote">
             {panicWrong ? panicWrong
               // ticked with a percentage that is not 1–90: nothing is armed, and the line says so
-              : !expert && panicAuto && !panicPctOk ? <span className="warn">enter 1 to 90 — no panic sell is set until then</span>
+              : !expert && panicAuto && !panicPctOk ? <span className="warn">Enter 1 to 90 — no panic sell is set until then</span>
               : panicOn ? <>sells everything back to {quote.symbol} once the price (live and its 5-minute average) is below {Number(panicPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(panicPrice)) })}, within {STOP_DEFAULT_BPS / 100}% of the fair price — the one swap IBEX makes, because you asked for it. If the pool cannot absorb the sale, it waits and tries again each cycle.{stopFeeNote(fees)} One more signature after the deposit.</>
               : expert ? <>optional: a price below the band at which the keeper gives up and sells everything back to {quote.symbol}.
                   {panicEdge != null && <> The band's lower edge is ≈{fmtShown(panicEdge)} {priceLabel(vp)} today;{' '}
-                    <button type="button" className="linkish" onClick={() => { setPanicAuto(false); setPanicPrice(panicSuggestRaw!) }}>use {panicSuggest}</button> ({panicPctOk ? Number(panicPct) : 10}% under it).</>}</>
+                    <button type="button" className="linkish" onClick={() => { setPanicAuto(false); setPanicPrice(panicSuggestRaw!) }}>Use {panicSuggest}</button> ({panicPctOk ? Number(panicPct) : 10}% under it).</>}</>
               : <>optional: if the price crashes through the band, the keeper gives up and sells everything back to {quote.symbol} instead of holding the falling token.</>}
           </span>
         </div>
@@ -1506,7 +1506,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             {zapping ? 'Balance & deposit' : 'Deposit both tokens'}{panicOn ? ' + panic sell' : ''}
           </button>
           <span className="dim depnote">
-            {zapping && 'swaps first, then deposits both sides — two signatures plus approvals'}
+            {zapping && 'Swaps first, then deposits both sides — two signatures plus approvals'}
           </span>
         </div>
       )}
@@ -1540,14 +1540,14 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
   const bad = !(widthBps >= 1 && widthBps <= WIDTH_MAX_BPS) || delayBad(delay) || curveTooWide
   return (
     <div className="deprow opts editor">
-      <label><span>width %</span>
+      <label><span>Width %</span>
         <input value={widthPct} onChange={(e) => setWidthPct(num(e.target.value))} inputMode="decimal" /></label>
       {!bad && effWidth !== widthBps && (
         <span className="dim">snaps to {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%{effWidth !== plainWidth && <> — an odd number of spacings keeps the band centred</>}</span>
       )}
-      {curveTooWide && <span className="warn">the outermost shell ({(effWidth * 2 ** (shells - 1) / 100).toFixed(0)}%) is over the {WIDTH_MAX_BPS / 100}% cap</span>}
-      {delayBad(delay) && <span className="warn">delay: 0 to 7 days</span>}
-      <label><span>delay</span>
+      {curveTooWide && <span className="warn">The outermost shell ({(effWidth * 2 ** (shells - 1) / 100).toFixed(0)}%) is over the {WIDTH_MAX_BPS / 100}% cap</span>}
+      {delayBad(delay) && <span className="warn">Delay: 0 to 7 days</span>}
+      <label><span>Delay</span>
         <DelayField s={delay} onChange={setDelay} /></label>
       <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-rebalance</label>
       <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
@@ -1767,7 +1767,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
         balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
         {bal !== undefined && bal > 0n && (
           <button className="linkbtn" disabled={!!busy}
-            onClick={() => set(formatUnits(bal, tok.decimals))}>max</button>
+            onClick={() => set(formatUnits(bal, tok.decimals))}>Max</button>
         )}
       </span>
     </label>
@@ -1779,10 +1779,10 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
       {row(vp.token1, v1, enter(1), balances?.t1)}
       <button className="act" disabled={bad || !!busy} onClick={submit}>Add</button>
       <span className="dim depnote">
-        {!need ? 'reading the pool price…'
-          : short ? `add some ${short} too — at this price the band cannot mint without it`
-          : clamped ? `your ${clamped} balance caps this — the rest of the other side comes back`
-          : 'keeps the same band — whatever it cannot use comes straight back'}
+        {!need ? 'Reading the pool price…'
+          : short ? `Add some ${short} too — at this price the band cannot mint without it`
+          : clamped ? `Your ${clamped} balance caps this — the rest of the other side comes back`
+          : 'Keeps the same band — whatever it cannot use comes straight back'}
         {fees && (!fees.known
           ? <> · the vault&apos;s fees could not be read right now: an add may carry a fee</>
           : charged(fees, 'entryBps') > 0 && <> · entry fee: {bpsPct(fees.entryBps)}% of what this add takes from your wallet</>)}
@@ -1974,7 +1974,7 @@ function ClosedPositions({ owner }: { owner: `0x${string}` }) {
   return (
     <section className="closedpos">
       <button className="linkbtn closedhead" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className="dim">{open ? '▾' : '▸'} closed positions ({rows.length})</span>
+        <span className="dim">{open ? '▾' : '▸'} Closed positions ({rows.length})</span>
         {priced.length > 0 && (
           <span className={res >= 0 ? 'ok' : 'warn'}> {signed(res)}{pct(res, dep)}</span>
         )}
@@ -1993,7 +1993,7 @@ function ClosedPositions({ owner }: { owner: `0x${string}` }) {
             </div>
           ))}
           <div className="dim closednote">
-            put in = what the wallet sent to open and top up; got back = everything the position paid to the wallet (principal, what rebalances returned, fees, emissions) — each in the dollars of its own day. Keeper gas at the closing day's ETH price.
+            Put in = what the wallet sent to open and top up; got back = everything the position paid to the wallet (principal, what rebalances returned, fees, emissions) — each in the dollars of its own day. Keeper gas at the closing day's ETH price.
           </div>
         </div>
       )}
@@ -2048,12 +2048,12 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
     return () => { on = false }
   }, [])
 
-  if (trace === 'loading') return <div className="pnl dim">tracing the deposit history…</div>
+  if (trace === 'loading') return <div className="pnl dim">Tracing the deposit history…</div>
   const base = trace.base, real = trace.real
-  if (trace.topUp) return <div className="pnl dim">a top-up was just made: the PnL returns once it is in the history, in a few minutes.</div>
-  if (!base) return <div className="pnl dim">couldn't trace this position's deposit.</div>
+  if (trace.topUp) return <div className="pnl dim">A top-up was just made: the PnL returns once it is in the history, in a few minutes.</div>
+  if (!base) return <div className="pnl dim">Couldn't trace this position's deposit.</div>
   const amt = positionHoldings(p, tick)
-  if (!amt) return <div className="pnl dim">holdings read failed — retrying…</div>
+  if (!amt) return <div className="pnl dim">Holdings read failed — retrying…</div>
 
   const price = tickToPrice(tick, vp.token0.decimals, vp.token1.decimals)
   const d0 = 10 ** vp.token0.decimals, d1 = 10 ** vp.token1.decimals
@@ -2088,12 +2088,12 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
   return (
     <div className="pnl">
       <div>
-        <span className="dim">deposited</span> {fmtN(Number(base.amount0) / d0, vp.token0.decimals)} {vp.token0.symbol} + {f1(Number(base.amount1) / d1)} {s1}
+        <span className="dim">Deposited</span> {fmtN(Number(base.amount0) / d0, vp.token0.decimals)} {vp.token0.symbol} + {f1(Number(base.amount1) / d1)} {s1}
         {base.parts.length > 1 && <span className="dim"> (the opening deposit and {base.parts.length - 1} top-up{base.parts.length > 2 ? 's' : ''})</span>}
         <span className="dim"> · worth {f1(held)} {s1} if simply held</span>{usd(heldUsd)}
       </div>
       <div>
-        <span className="dim">position now</span> {f1(now)} {s1}{usd(nowUsd)}
+        <span className="dim">Position now</span> {f1(now)} {s1}{usd(nowUsd)}
       </div>
       <div className={diff >= 0 ? 'ok' : 'warn'}>
         {diff >= 0 ? '+' : ''}{f1(diff)} {s1} ({pct >= 0 ? '+' : ''}{pct.toFixed(2)}%) vs holding, at today's prices
@@ -2101,13 +2101,13 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
       </div>
       {rewardsUsdg > 0 && (
         <div className="dim">
-          earned on top: ≈{rewardsUsdg.toFixed(2)} USDG of UP emissions {net < 1 ? 'net of fee' : '(a performance fee charged on them in the past, if any, is not deducted)'} — income, not part of the holding comparison
+          Earned on top: ≈{rewardsUsdg.toFixed(2)} USDG of UP emissions {net < 1 ? 'net of fee' : '(a performance fee charged on them in the past, if any, is not deducted)'} — income, not part of the holding comparison
         </div>
       )}
       {(() => {
         // real PnL in dollars: today's position + UP earned − keeper gas, against
         // what the deposit was worth on the day it was made (not at today's prices)
-        if (real === null || usd1 == null) return <div className="dim">real PnL unavailable: the price on the deposit day could not be read{histAge !== null && histAge > 1800 ? `, or the history is ${Math.round(histAge / 60)} min behind` : ''}.</div>
+        if (real === null || usd1 == null) return <div className="dim">Real PnL unavailable: the price on the deposit day could not be read{histAge !== null && histAge > 1800 ? `, or the history is ${Math.round(histAge / 60)} min behind` : ''}.</div>
         const gasUsd = ethUsd != null ? Number(formatUnits(real.gasWei, 18)) * ethUsd : null
         const value = now * usd1 + rewardsUsdg
         const pnl = value - real.depositUsd - (gasUsd ?? 0)
@@ -2115,7 +2115,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
         const when = new Date(real.depositTs * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
         return (
           <div className={`realpnl ${pnl >= 0 ? 'ok' : 'warn'}`}>
-            <span className="dim">real PnL</span> {signed(pnl)} ({pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(2)}%)
+            <span className="dim">Real PnL</span> {signed(pnl)} ({pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(2)}%)
             {histAge !== null && histAge > 1800 && <span className="warn"> · history {Math.round(histAge / 60)} min behind — the gas line can be low</span>}
             <span className="dim"> · {base.parts.length > 1 ? <>deposits worth {fmtUsd(real.depositUsd)}, each on its own day (the first on {when})</> : <>deposit worth {fmtUsd(real.depositUsd)} on {when}</>} → position {fmtUsd(now * usd1)}
               {rewardsUsdg > 0 && <> + UP {fmtUsd(rewardsUsdg)}</>}
@@ -2142,13 +2142,13 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
       })()}
       {feesInfo > 0 && (
         <div className="dim">
-          lifetime trading fees ≈ {f1(feesInfo)} {s1} — compounded into the position or paid out at claim, so not re-added above
+          Lifetime trading fees ≈ {f1(feesInfo)} {s1} — compounded into the position or paid out at claim, so not re-added above
         </div>
       )}
       {p.ranges
-        ? <div className="dim">a shape's trading fees are paid to your wallet at every re-cut, never compounded: they aren't counted here.</div>
+        ? <div className="dim">A shape's trading fees are paid to your wallet at every re-cut, never compounded: they aren't counted here.</div>
         : !p.autoCompound && (
-        <div className="dim">auto-compound is off: fees paid straight to your wallet aren't counted here.</div>
+        <div className="dim">Auto-compound is off: fees paid straight to your wallet aren't counted here.</div>
       )}
     </div>
   )
@@ -2451,8 +2451,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       <nav className="anav">
         <Brand onHome={onHome} />
         <div className="venues">
-          <button className="vtab" onClick={onBoard}>← all pools</button>
-          <span className="vtab on">{focusPool?.label ?? 'my positions'}</span>
+          <button className="vtab" onClick={onBoard}>← All pools</button>
+          <span className="vtab on">{focusPool?.label ?? 'My positions'}</span>
         </div>
         {/* the box is for looking at any address; once a wallet is connected it only
             repeats the account chip, so on a phone it makes way for the content
@@ -2521,7 +2521,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
         )}
         {!focusPool && totalUsd.priced > 1 && (
           <div className="totalusd">
-            all positions ≈ <b>{fmtUsd(totalUsd.sum)}</b>
+            All positions ≈ <b>{fmtUsd(totalUsd.sum)}</b>
             <span className="dim"> · at current pool prices</span>
             {totalUsd.unpriced > 0 && <span className="dim"> · {totalUsd.unpriced} not priced</span>}
           </div>
@@ -2535,15 +2535,15 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               <header className="poolhead">
                 <div className="pooltitle">
                   <b>{vp.label}</b>
-                  {vp.gauged && <span className="tag">gauged</span>}
+                  {vp.gauged && <span className="tag">Gauged</span>}
                   {isOwner && (
                     <button className="act newpos" disabled={!!busy}
                       onClick={() => { setOpenForm(openForm === vp.poolId ? null : vp.poolId) }}>
-                      {openForm === vp.poolId ? 'close' : '+ new position'}
+                      {openForm === vp.poolId ? 'Close' : '+ New position'}
                     </button>
                   )}
                   <button className="act newpos" onClick={() => toggleChart(vp.poolId)}>
-                    {chartShown === vp.poolId ? 'hide chart' : 'chart'}
+                    {chartShown === vp.poolId ? 'Hide chart' : 'Chart'}
                   </button>
                 </div>
                 <div className="poolprice">
@@ -2562,7 +2562,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         )}
                         {bal && netPctDay(bal) != null && (
                           <span className="dim" title="What the balanced band netted per day over the recorded window: emissions on gauged pools, swap fees on fee-lane pools, minus impermanent loss with its rebalances included, against holding (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas is not in it — it is the separate dollars-per-day figure. A short-window daily rate, not a forecast.">
-                            {' '}· {fmtNetDay(netPctDay(bal)!)}/day net of IL
+                            {' '}· {fmtNetDay(netPctDay(bal)!)} daily return
                           </span>
                         )}
                         {g != null && (
@@ -2574,9 +2574,17 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                     )
                   })()}
                 </div>
+                {(() => {
+                  const cap = recs?.pools[vp.pool]?.profiles.balanced?.capacity_usd
+                  return cap == null ? null : (
+                    <div className="dim capnote">
+                      Capacity ≈ {fmtUsd(cap)}: deposit more than that and you become most of this pool&apos;s liquidity
+                    </div>
+                  )
+                })()}
                 {isStockPool(vp) && (
                   <div className="dim stocknote" title="The keeper has no market-hours pause. Measured on 15 days of minute telemetry (2026-09-20 to 10-04, 25 stock pools): the mean 5-minute price move is 2–15× larger during the US session than outside it (median 5×) — after hours and at weekends these pools are the calm regime, so a position is kept around the clock.">
-                    tokenized stock · the keeper works around the clock — these pools measured calmer after hours than during the US session
+                    Tokenized stock · the keeper works around the clock — these pools measured calmer after hours than during the US session
                   </div>
                 )}
               </header>
@@ -2597,7 +2605,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
 
               {(!isOwner || mine.length === 0) && openForm !== vp.poolId && recs?.pools[vp.pool] && (
                 <div className="teaser">
-                  <span className="dim">deposit into a recommended band:</span>
+                  <span className="dim">Deposit into a recommended band:</span>
                   <ProfileCards recs={recs.pools[vp.pool]} sel={null} onSel={() => {}} />
                   <span className="dim recnote">
                     band shapes from recorded pool behaviour · updated {recAge}{!isOwner && ' · connect to deposit'}
@@ -2605,7 +2613,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                 </div>
               )}
 
-              {mine.length === 0 && <div className="nopos">{valid ? 'no positions in this pool' : ''}</div>}
+              {mine.length === 0 && <div className="nopos">{valid ? 'No positions in this pool' : ''}</div>}
 
               {mine.map((p) => {
                 const amt = st ? positionHoldings(p, st.tick) : null
@@ -2641,20 +2649,20 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             two independent settings, and the owner of the first
                             live position misread them exactly that way. These
                             match the checkbox labels that set them. */}
-                        {isLimit ? null : p.autoSnuggle ? <span className="chip on">auto-rebalance</span> : <span className="chip">manual</span>}
-                        {p.autoCompound && <span className="chip on">auto-compound</span>}
+                        {isLimit ? null : p.autoSnuggle ? <span className="chip on">Auto-rebalance</span> : <span className="chip">Manual</span>}
+                        {p.autoCompound && <span className="chip on">Auto-compound</span>}
                         {/* the choice can be UNKNOWN (the read failed): then no chip claims a side and
                             the stake / switch / claim-fees buttons stay hidden, so nothing here can
                             reverse a choice the app cannot see (gate 2 2026-09-17) */}
                         {vp.gauged && (
                           p.stakingEnabled === false
-                            ? <span className="chip" title="the owner chose the pool's swap fees over UP emissions for this position (switchable below)">earning swap fees</span>
+                            ? <span className="chip" title="the owner chose the pool's swap fees over UP emissions for this position (switchable below)">Earning swap fees</span>
                             : p.stakingEnabled === true
-                              ? <span className="chip on" title="staked in the pool's gauge: earns UP emissions; its swap fees go to the gauge's voters (switchable below)">earning UP</span>
-                              : <span className="chip" title="the emissions-or-fees choice could not be read just now — the stake and switch buttons wait until it can">staking: unknown</span>
+                              ? <span className="chip on" title="staked in the pool's gauge: earns UP emissions; its swap fees go to the gauge's voters (switchable below)">Earning UP</span>
+                              : <span className="chip" title="the emissions-or-fees choice could not be read just now — the stake and switch buttons wait until it can">Staking: unknown</span>
                         )}
                         {vp.gauged && !p.staked && choiceKnown(p) && p.stakingEnabled !== false && (
-                          <span className="chip warn" title="the gauge does not hold this position, so it earns no emissions — press Stake in gauge below">not staked</span>
+                          <span className="chip warn" title="the gauge does not hold this position, so it earns no emissions — press Stake in gauge below">Not staked</span>
                         )}
                       </span>
                       <span className="dim">{p.rebalances} rebalance{p.rebalances === 1 ? '' : 's'}</span>
@@ -2675,7 +2683,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                     })()}
                     {tank2 && !tank2.active && (
                       <div className="dim readonlynote warn">
-                        the V2 gas tank is below its floor: the keeper does not rebalance
+                        The V2 gas tank is below its floor: the keeper does not rebalance
                         {isLimit ? ' or settle' : ''} this position until it is topped up (Keeper gas · V2, above)
                       </div>
                     )}
@@ -2738,13 +2746,13 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         )}
                         {' '}
                         <button className="linkbtn" onClick={() => setPnlOpen(pnlOpen === pk(p) ? null : pk(p))}>
-                          {pnlOpen === pk(p) ? 'hide PnL' : 'PnL'}
+                          {pnlOpen === pk(p) ? 'Hide PnL' : 'PnL'}
                         </button>
                         {p.ranges && (
                           <>
                             {' · '}
                             <button className="linkbtn" onClick={() => setRangesOpen(rangesOpen === pk(p) ? null : pk(p))}>
-                              {rangesOpen === pk(p) ? 'hide ranges' : `${p.ranges.length} range${p.ranges.length === 1 ? '' : 's'}`}
+                              {rangesOpen === pk(p) ? 'Hide ranges' : `${p.ranges.length} range${p.ranges.length === 1 ? '' : 's'}`}
                             </button>
                           </>
                         )}
@@ -2770,12 +2778,12 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                                 ? (p.ranges!.filter((x) => x.weightBps !== 0).length === 2 ? ((i === 0) !== quoteInToken0(vp) ? 'bid' : 'ask') : holds ? 'flank' : (r.upper <= st.tick) !== quoteInToken0(vp) ? 'bid' : 'ask')
                                 : 'order'}</span>
                               <span className="dim">{plo.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(plo) })} – {phi.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(phi) })}</span>
-                              <span className={holds ? 'ok' : 'dim'}>{holds ? 'holds the price' : (st.tick < r.lower) !== quoteInToken0(vp) ? 'above the price' : 'below the price'}</span>
+                              <span className={holds ? 'ok' : 'dim'}>{holds ? 'Holds the price' : (st.tick < r.lower) !== quoteInToken0(vp) ? 'Above the price' : 'Below the price'}</span>
                               <span className="dim">{share != null ? `${share.toFixed(0)}% of value` : '…'}{!tail && p.strategy === STRATEGY_CURVE && ` · target ${r.weightBps / 100}%`}</span>
-                              {vp.gauged && (r.staked ? <span className="chip on">staked</span>
-                                : choiceKnown(p) && p.stakingEnabled !== false ? <span className="chip warn" title="the gauge does not hold this range, so it earns no emissions — Stake in gauge below stakes every range">not staked</span>
+                              {vp.gauged && (r.staked ? <span className="chip on">Staked</span>
+                                : choiceKnown(p) && p.stakingEnabled !== false ? <span className="chip warn" title="the gauge does not hold this range, so it earns no emissions — Stake in gauge below stakes every range">Not staked</span>
                                 : null)}
-                              {tail && <span className="dim" title="surplus the shape could not take at the last re-cut, parked against the price on its own side; folded back in at the next rebalance">surplus parked by a rebalance</span>}
+                              {tail && <span className="dim" title="surplus the shape could not take at the last re-cut, parked against the price on its own side; folded back in at the next rebalance">Surplus parked by a rebalance</span>}
                             </div>
                           )
                         })}
@@ -2783,7 +2791,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                     )}
                     {pnlOpen === pk(p) && st && (netOf != null
                       ? <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} net={netOf} exitBps={charged(ownerFees, 'exitBps')} />
-                      : <div className="dim">reading the vault&apos;s fee on earnings — the PnL shows once it answers</div>
+                      : <div className="dim">Reading the vault&apos;s fee on earnings — the PnL shows once it answers</div>
                     )}
                     {isOwner && (
                       <div className="posact">
@@ -2805,7 +2813,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             title={p.stakingEnabled === false
                               ? 'stakes the position in the gauge: from now it earns UP emissions and its swap fees go to the voters'
                               : 'takes the position out of the gauge now (UP earned so far is paid out): from now it keeps the pool\'s swap fees and earns no UP'}
-                            onClick={() => run(p.stakingEnabled === false ? `switching #${p.id} to emissions` : `switching #${p.id} to fees`, () => sendTx({
+                            onClick={() => run(p.stakingEnabled === false ? `Switching #${p.id} to emissions` : `Switching #${p.id} to fees`, () => sendTx({
                               address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'setStaking', args: [p.id, p.stakingEnabled === false],
                             }))}>{p.stakingEnabled === false ? 'Earn UP instead' : 'Earn fees instead'}</button>
                         )}
@@ -2828,7 +2836,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         {!isLimit && (
                           <button className="act" disabled={!!busy}
                             onClick={() => setEditing(editing === pk(p) ? null : pk(p))}>
-                            {editing === pk(p) ? 'close' : 'Edit band'}
+                            {editing === pk(p) ? 'Close' : 'Edit band'}
                           </button>
                         )}
                         {!p.ranges && (
@@ -2836,7 +2844,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           // grown by a second position for now (FundsFacet refuses NotSpot)
                           <button className="act" disabled={!!busy}
                             onClick={() => setAdding(adding === pk(p) ? null : pk(p))}>
-                            {adding === pk(p) ? 'close' : 'Add funds'}
+                            {adding === pk(p) ? 'Close' : 'Add funds'}
                           </button>
                         )}
                         {(isLimit || p.strategy === STRATEGY_SPOT) && (() => {
@@ -2873,14 +2881,14 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           // guessing (2026-10-03: a panic sell typed inside the band)
                           const why = ok ? null
                             : stopEdit.price === '' ? null
-                            : t === null ? 'enter a price'
+                            : t === null ? 'Enter a price'
                             : !beyond ? (spot
                                 ? `below the band — its lower edge is ${shownAt(inv ? p.tickUpper : p.tickLower)}`
                                 : `beyond the order on its far side from the fill — past ${shownAt(p.sellSide ? p.tickLower : p.tickUpper)}`)
-                            : 'the allowance is 0.1% to 10%'
+                            : 'The allowance is 0.1% to 10%'
                           return (
                             <span className="stopedit">
-                              <span className="dim">sell {spot ? 'everything' : ''} to {out} if the price falls to</span>
+                              <span className="dim">Sell {spot ? 'everything' : ''} to {out} if the price falls to</span>
                               <input value={stopEdit.price} placeholder="price" inputMode="decimal" onChange={(e) => setStopEdit({ ...stopEdit, price: e.target.value })} />
                               <span className="dim">allowing</span>
                               <input value={stopEdit.slip} inputMode="decimal" onChange={(e) => setStopEdit({ ...stopEdit, slip: e.target.value })} />
@@ -2888,7 +2896,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                               <button className="act" disabled={!!busy || !ok} title={why ?? ''}
                                 onClick={() => run(`setting the ${word} on #${p.id}`, () => sendTx({ ...VAULT2_TARGET, functionName: 'setStop', args: [p.id, t!, bps] })
                                   .catch((e) => { const said = shapeRefusal(e); throw said ? new Error(said) : e })).then(() => setStopEdit(null))}>Save {word}</button>
-                              <button className="act ghosted" disabled={!!busy} onClick={() => setStopEdit(null)}>back</button>
+                              <button className="act ghosted" disabled={!!busy} onClick={() => setStopEdit(null)}>Back</button>
                               {why && <span className="dim">{why}</span>}
                               {stopFeeNote(ownerFees) && <span className="dim">{stopFeeNote(ownerFees).trim()}</span>}
                             </span>
@@ -2918,7 +2926,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       // the actions live on the card but only for the owner; a watcher
                       // otherwise sees a card with no buttons and no reason (user,
                       // 2026-09-09: "edit band is not available" in read-only view)
-                      <div className="dim readonlynote">viewing read-only · connect {short(addr)} to manage this position</div>
+                      <div className="dim readonlynote">Viewing read-only · connect {short(addr)} to manage this position</div>
                     )}
                     {isOwner && editing === pk(p) && (
                       <ParamsEditor p={p} vp={vp} run={run} busy={busy} onDone={() => setEditing(null)} />
@@ -2938,7 +2946,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
 
       <footer className="afoot">
         <a href={`https://robin.etherscan.io/address/${VAULT2}`} target="_blank" rel="noreferrer">vault</a>
-        <span className="dim">{loading ? 'refreshing…' : 'updates every 20s'}{isOwner ? '' : ' · read-only'}</span>
+        <span className="dim">{loading ? 'Refreshing…' : 'Updates every 20s'}{isOwner ? '' : ' · read-only'}</span>
         <a href="#/docs/terms">© 2026 IBEX</a>
       </footer>
     </div>

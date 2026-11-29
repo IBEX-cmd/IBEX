@@ -47,8 +47,8 @@ export default function Suggest({ onHome, onBoard }: { onHome: () => void; onBoa
       <nav className="anav boardnav">
         <Brand onHome={onHome} />
         <div className="boardlinks">
-          <a href="#/pools" onClick={(e) => { e.preventDefault(); onBoard() }}>← the board</a>
-          <a href="#/docs">docs</a>
+          <a href="#/pools" onClick={(e) => { e.preventDefault(); onBoard() }}>← All pools</a>
+          <a href="#/docs">Docs</a>
         </div>
       </nav>
 
