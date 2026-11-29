@@ -15,7 +15,9 @@ const WIDTH_MAX_BPS = 24000
 /** a pool's usable ticks end here; a sample at the bound is not a price */
 const MAX_TICK = 887272
 const AMOUNT_MAX = 1e9
-const SPANS = [{ d: 1, label: '1 day' }, { d: 3, label: '3 days' }, { d: 7, label: '7 days' }, { d: 14, label: '14 days' }, { d: 30, label: '30 days' }]
+/** the box publishes a pool's history four times a day; a file whose last sample is older than this is stale */
+const STALE_S = 86400
+const SPANS = [{ d: 1, label: '1 day' }, { d: 3, label: '3 days' }, { d: 5, label: '5 days' }, { d: 7, label: '7 days' }, { d: 14, label: '14 days' }, { d: 30, label: '30 days' }]
 const DELAYS = [{ s: 0, label: 'No delay' }, { s: 300, label: '5 min' }, { s: 900, label: '15 min' }, { s: 3600, label: '1 hour' }, { s: 14400, label: '4 hours' }, { s: 86400, label: '24 hours' }]
 
 /** A band the simulated position held, in ticks, for the chart: from / to in unix seconds. */
@@ -58,6 +60,7 @@ const usd = (v: number) => {
   return `${v < 0 ? '−' : ''}$${a.toLocaleString(undefined, { minimumFractionDigits: a < 100 ? 2 : 0, maximumFractionDigits: a < 100 ? 2 : 0 })}`
 }
 const signed = (v: number) => (v >= 0 ? '+' : '') + usd(v)
+const day = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 const pct = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(Math.abs(v) < 10 ? 2 : 1)}%`
 
 export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, defaultWidthBps, defaultDelayS, onBands }: {
@@ -116,8 +119,15 @@ export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, defau
     const gasUsd = gas ? (r.rebalances * (gas.rebalance_gas + gas.track_gas) + wobbles * 2 * gas.track_gas) * gas.gwei * 1e9 * gas.eth_usd / 1e18 : null
     // IBEX's fees: entry on what the deposit takes, exit on the principal the close pays out
     const entryUsd = size * entryBps / 1e4, exitUsd = r.finalUsd * exitBps / 1e4
-    return { r, gasUsd, entryUsd, exitUsd, after: r.netUsd - (gasUsd ?? 0) - entryUsd - exitUsd }
-  }, [hist, widthOk, sizeOk, spacings, size, delayS, useDays, staked, gas, entryBps, exitBps])
+    // swap fees paid in a token with no dollar price in the record are left out of the income
+    // (the engine and the band cards alike): say which token, when fees are what this run earns
+    let no0 = 0, no1 = 0, n = 0
+    if (!hist.meta.gauged || !staked) {
+      for (const x of hist.rows) if (x[0] >= startTs) { n++; if (!(x[8] > 0)) no0++; if (!(x[9] > 0)) no1++ }
+    }
+    const unpriced = n && no0 * 2 > n ? vp.token0.symbol : n && no1 * 2 > n ? vp.token1.symbol : null
+    return { r, gasUsd, entryUsd, exitUsd, unpriced, after: r.netUsd - (gasUsd ?? 0) - entryUsd - exitUsd }
+  }, [hist, vp, widthOk, sizeOk, spacings, size, delayS, useDays, staked, gas, entryBps, exitBps])
 
   // the bands go up to the chart; cleared when the panel closes or there is no result
   useEffect(() => {
@@ -135,12 +145,15 @@ export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, defau
   const r = out?.r
   const income = r ? r.emissionsUsd + r.feesUsd : 0
   const vsHold = r ? r.finalUsd - r.hodlUsd : 0
+  const lastTs = hist.rows[hist.rows.length - 1][0]
+  const stale = Date.now() / 1000 - lastTs > STALE_S
+  const gasKnown = out?.gasUsd != null
   return (
     <div className="simbox">
       <div className="simrow">
-        <label>Start
+        <label>Period
           <select value={useDays} onChange={(e) => setDays(Number(e.target.value))}>
-            {offered.map((s) => <option key={s.d} value={s.d}>{s.label} ago</option>)}
+            {offered.map((s) => <option key={s.d} value={s.d}>{s.label}</option>)}
           </select>
         </label>
         <label>Band width %
@@ -169,13 +182,24 @@ export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, defau
       {r && out && (
         <>
           <div className="simresult">
-            Over {r.days.toFixed(r.days < 10 ? 1 : 0)} days, {usd(size)} in a {(ticks / 100).toFixed(ticks >= 1000 ? 0 : 1)}% band would be{' '}
+            Over {r.days < 1 ? `${(r.days * 24).toFixed(1)} hours` : `${r.days.toFixed(r.days < 10 ? 1 : 0)} days`} ({day(r.fromTs)} to {day(r.toTs)}), {usd(size)} in a {(ticks / 100).toFixed(ticks >= 1000 ? 0 : 1)}% band would be{' '}
             <b>{usd(r.finalUsd + income)}</b> with its income, against <b>{usd(r.hodlUsd)}</b> for just holding the two tokens:{' '}
             <b className={r.netUsd >= 0 ? 'ok' : 'warn'}>{signed(r.netUsd)} ({pct(100 * r.netUsd / size)})</b>
-            <span className="dim"> · {feesKnown ? <>after keeper gas and IBEX&apos;s fees</> : <>after keeper gas (IBEX&apos;s fees could not be read right now and are not taken off)</>}{' '}
-              <b className={out.after >= 0 ? 'ok' : 'warn'}>{signed(out.after)}</b></span>
+            <span className="dim"> · {
+              feesKnown && gasKnown ? <>after keeper gas and IBEX&apos;s fees <b className={out.after >= 0 ? 'ok' : 'warn'}>{signed(out.after)}</b></>
+                : feesKnown ? <>after IBEX&apos;s fees <b className={out.after >= 0 ? 'ok' : 'warn'}>{signed(out.after)}</b> (keeper gas is not known for this pool and is not taken off)</>
+                  : gasKnown ? <>after keeper gas <b className={out.after >= 0 ? 'ok' : 'warn'}>{signed(out.after)}</b> (IBEX&apos;s fees could not be read right now and are not taken off)</>
+                    : <>keeper gas and IBEX&apos;s fees are not known right now and are not taken off</>
+            }</span>
             {' '}<button className="linkbtn" onClick={() => setMore(!more)} aria-expanded={more}>{more ? 'Hide detail' : 'Detail'}</button>
           </div>
+          {/* what qualifies the figure above stays next to it, not behind Detail */}
+          {stale && <div className="warn simnote">This pool&apos;s recorded history ends on {day(lastTs)}: the replay covers the days up to then, not up to today.</div>}
+          {r.days < 1 && <div className="warn simnote">Only {(r.days * 24).toFixed(1)} hours of history are recorded for this pool so far: too short to judge a band by.</div>}
+          {r.bookSharePct >= 5 && <div className="warn simnote">This amount would be {r.bookSharePct.toFixed(0)}% of the liquidity in range: the result is less reliable at that size{r.bookSharePct >= 50 ? ', and a deposit this large would itself change the pool' : ''}.</div>}
+          {r.feeCappedIntervals > 0 && <div className="warn simnote">{r.feeCappedIntervals} fee reading{r.feeCappedIntervals === 1 ? '' : 's'} looked implausible and {r.feeCappedIntervals === 1 ? 'was' : 'were'} cut to 1% of the deposit.</div>}
+          {hist.meta.gauged && !staked && !r.feesIfUnstakedMeasurable && <div className="warn simnote">Most of this pool&apos;s liquidity is staked, so its swap fees could not be measured: the income shown is a floor.</div>}
+          {out.unpriced && <div className="warn simnote">Swap fees paid in {out.unpriced} have no dollar price in the record and are left out, so the income shown is low.</div>}
           {more && (
             <div className="simdetail dim">
               <span>Income {usd(income)} ({hist.meta.gauged && staked ? 'UP emissions' : 'swap fees'})</span>
@@ -185,9 +209,6 @@ export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, defau
               {feesKnown
                 ? <span>IBEX fees ≈ {usd(out.entryUsd + out.exitUsd)}{entryBps + exitBps > 0 ? ` (${entryBps / 100}% in, ${exitBps / 100}% out)` : ''}</span>
                 : <span className="warn">IBEX&apos;s fees could not be read right now: reload to see them</span>}
-              {r.bookSharePct >= 5 && <span className="warn">This amount would be {r.bookSharePct.toFixed(0)}% of the liquidity in range: the income figure is less reliable at that size</span>}
-              {r.feeCappedIntervals > 0 && <span>{r.feeCappedIntervals} fee reading{r.feeCappedIntervals === 1 ? '' : 's'} looked implausible and {r.feeCappedIntervals === 1 ? 'was' : 'were'} cut to 1% of the deposit</span>}
-              {hist.meta.gauged && !staked && !r.feesIfUnstakedMeasurable && <span className="warn">Most of this pool&apos;s liquidity is staked, so its swap fees could not be measured: the income shown is a floor</span>}
             </div>
           )}
         </>

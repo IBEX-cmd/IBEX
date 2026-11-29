@@ -8,7 +8,10 @@
 // ones (rebalances, exits, capped intervals) must match exactly.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { simulate, centeredRange, snuggleRange } from './src/sim.ts'
+// part of `npm run build` since 2026-11-29, so a change to sim.ts that leaves the Python answers fails the
+// build. A Node that cannot read .ts (before 22.18) skips it and says so, rather than failing a build.
+if (!process.features?.typescript) { console.log('sim: SKIPPED, this Node does not read .ts files'); process.exit(0) }
+const { simulate, centeredRange, snuggleRange } = await import('./src/sim.ts')
 
 const fx = JSON.parse(readFileSync(new URL('./testdata/sim_fixture.json', import.meta.url), 'utf8'))
 let checks = 0
