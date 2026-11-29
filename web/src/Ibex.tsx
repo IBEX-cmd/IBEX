@@ -1952,14 +1952,17 @@ function useDepositTrace(p: VaultPosition, vp: VaultPool): DepositTrace | 'loadi
  *  or the file cannot be read. The figures are computed on the box, not here. */
 function ClosedPositions({ owner }: { owner: `0x${string}` }) {
   const [rows, setRows] = useState<ClosedPosition[] | null>(null)
+  const [made, setMade] = useState<number | null>(null)
   const [open, setOpen] = useState(false)
   useEffect(() => {
     let dead = false
-    setRows(null); setOpen(false)
-    fetchClosedPositions(owner).then((r) => { if (!dead) setRows(r) })
+    setRows(null); setMade(null); setOpen(false)
+    fetchClosedPositions(owner).then((r) => { if (!dead) { setRows(r ? r.rows : null); setMade(r ? r.generated : null) } })
     return () => { dead = true }
   }, [owner])
   if (!rows || rows.length === 0) return null
+  // the box refreshes the file at least every six hours: a day-old one means newer closes are missing
+  const old = made !== null && Date.now() / 1000 - made > 86_400
   const priced = rows.filter((r) => r.usd)
   const sum = (k: 'deposited' | 'received' | 'gas' | 'result') => priced.reduce((s, r) => s + r.usd![k], 0)
   const dep = sum('deposited'), res = sum('result')
@@ -1975,6 +1978,7 @@ function ClosedPositions({ owner }: { owner: `0x${string}` }) {
         )}
         {priced.length > 0 && <span className="dim"> · put in {fmtUsd(dep)}, got back {fmtUsd(sum('received'))}, keeper gas {fmtUsd(sum('gas'))}</span>}
         {priced.length < rows.length && <span className="dim"> · {rows.length - priced.length} without a figure</span>}
+        {old && <span className="warn"> · as of {new Date(made! * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: newer closes are not in it yet</span>}
       </button>
       {open && (
         <div className="closedrows">

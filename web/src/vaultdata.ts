@@ -1728,8 +1728,9 @@ export interface ClosedPosition {
   usd: { deposited: number; received: number; gas: number; result: number } | null
 }
 let closedAt = 0
-let closedP: Promise<{ owner: string; p: ClosedPosition }[] | null> | null = null
-function loadClosed(): Promise<{ owner: string; p: ClosedPosition }[] | null> {
+type ClosedFile = { generated: number | null; rows: { owner: string; p: ClosedPosition }[] }
+let closedP: Promise<ClosedFile | null> | null = null
+function loadClosed(): Promise<ClosedFile | null> {
   if (closedP && Date.now() - closedAt < 5 * 60_000) return closedP
   closedAt = Date.now()
   closedP = fetch(CLOSED_URL, { cache: 'no-store' })
@@ -1752,17 +1753,22 @@ function loadClosed(): Promise<{ owner: string; p: ClosedPosition }[] | null> {
           },
         })
       }
-      return out
+      return { generated: fin(d.generated) ? d.generated : null, rows: out }
     })
     .catch(() => null)
   return closedP
 }
-/** One owner's closed positions, newest first; null when the file could not be read. */
-export async function fetchClosedPositions(owner: `0x${string}`): Promise<ClosedPosition[] | null> {
+/** One owner's closed positions, newest first, and when the file was made (the box republishes
+ *  it at least every six hours, so an old stamp means the job behind it has stopped); null when
+ *  the file could not be read. */
+export async function fetchClosedPositions(owner: `0x${string}`): Promise<{ rows: ClosedPosition[]; generated: number | null } | null> {
   const all = await loadClosed()
   if (!all) return null
   const me = owner.toLowerCase()
-  return all.filter((x) => x.owner === me).map((x) => x.p).sort((a, b) => (b.closed ?? 0) - (a.closed ?? 0))
+  return {
+    rows: all.rows.filter((x) => x.owner === me).map((x) => x.p).sort((a, b) => (b.closed ?? 0) - (a.closed ?? 0)),
+    generated: all.generated,
+  }
 }
 const RECS_URL: string | undefined =
   import.meta.env.VITE_RECS_URL || (IS_TESTNET ? undefined : LIVE_RECS_URL)
