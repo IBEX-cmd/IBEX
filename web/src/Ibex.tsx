@@ -265,11 +265,20 @@ const choiceKnown = (p: VaultPosition) => p.stakingEnabled !== undefined
 const SHAPE_MOVES: [string, number, number][] = [
   ['band', STRATEGY_SPOT, 1], ['curve', STRATEGY_CURVE, 3], ['bid-ask', STRATEGY_BIDASK, 2], ['limit', STRATEGY_LIMIT, 1],
 ]
+/** A small ETH amount with digits that mean something: four decimals from 0.001 up, two
+ *  significant digits below (0.000034, never 0.0000), nothing in exponent form. */
+const fmtEthCost = (eth: number) => {
+  if (!(eth > 0)) return '0'
+  if (eth >= 0.01) return eth.toFixed(3)
+  if (eth >= 0.001) return eth.toFixed(4)
+  return eth.toFixed(Math.min(18, 1 - Math.floor(Math.log10(eth))))
+}
 const fmtMove = (wei: bigint, ethUsd: number | null) => {
   const eth = Number(wei) / 1e18
-  if (ethUsd == null) return `${eth.toFixed(eth >= 0.01 ? 3 : 4)} ETH`
+  if (ethUsd == null) return `${fmtEthCost(eth)} ETH`
   const usd = eth * ethUsd
-  return usd >= 1 ? `$${usd.toFixed(2)}` : `${Math.round(usd * 100)}¢`
+  // under half a cent it would round to 0¢: say so
+  return usd >= 1 ? `$${usd.toFixed(2)}` : usd >= 0.005 ? `${Math.round(usd * 100)}¢` : 'under 1¢'
 }
 
 /** The keeper gas tank on the V2 gas bank. */
@@ -1389,7 +1398,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             const heavy = share != null && share > 1
             return (
               <span className={`recnote ${heavy ? 'warn' : 'dim'}`}>
-                {shape === STRATEGY_LIMIT ? 'settling this order' : 'each re-cut of this shape'} costs about {eth.toFixed(4)} ETH
+                {shape === STRATEGY_LIMIT ? 'settling this order' : 'each re-cut of this shape'} costs about {fmtEthCost(eth)} ETH
                 {usd != null && <> (≈ {fmtUsd(usd)})</>} from your gas tank at today's gas
                 {share != null && <>, {share.toFixed(share < 1 ? 2 : 1)}% of this deposit</>}
                 {shape !== STRATEGY_LIMIT && <>; a trending day can bring several re-cuts (up to 8 keeper moves a day), and a busy block can double the price</>}.
@@ -2700,7 +2709,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       const share = usdC != null && usd != null && usd > 0 ? (usdC / usd) * 100 : null
                       return (
                         <div className={`dim readonlynote ${share != null && share > 1 ? 'warn' : ''}`}>
-                          {isLimit ? 'settling this order' : 'a re-cut of this shape'} costs about {eth.toFixed(4)} ETH{usdC != null && <> (≈ {fmtUsd(usdC)})</>} from your gas tank at today's gas
+                          {isLimit ? 'settling this order' : 'a re-cut of this shape'} costs about {fmtEthCost(eth)} ETH{usdC != null && <> (≈ {fmtUsd(usdC)})</>} from your gas tank at today's gas
                           {share != null && <>, {share.toFixed(share < 1 ? 2 : 1)}% of the position</>}
                         </div>
                       )
