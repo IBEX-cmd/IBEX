@@ -1524,7 +1524,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         </table>
         <p>
           <strong>What shapes cost.</strong> A re-cut unwinds and re-mints every range:
-          a three-shell curve is 4–5 million gas against a band&apos;s 0.85,
+          a three-shell curve is 4–5 million gas against a band&apos;s 1.6,
           charged to your V2 gas tank at the gas price of the moment.
           The form and the card show the figure, and a warning when one move would
           cost more than 1% of the position. A group re-cut never compounds: fees are

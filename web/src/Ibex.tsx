@@ -14,7 +14,7 @@ import {
   fetchClosedPositions, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
 } from './vaultdata'
 import { centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
-import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
+import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, TRACK_GAS, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { connect, disconnect, errText, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
@@ -1113,8 +1113,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 args: [account], value: parseUnits(tankAmt, 18),
               })).then((ok) => { if (ok) onDone() })}>Top up the tank</button>
             {/* priced with the gas price read from the chain, by the same model as the cost lines; no figure when it could not be read */}
-            <span className="dim">{priceInfo?.baseFee != null && Number(tankAmt) > 0
-              ? <>About {Math.max(1, Math.floor(Number(tankAmt) * 1e18 / Number(recutCostWei(recutGas(STRATEGY_SPOT, 1), priceInfo.baseFee)))).toLocaleString()} band moves at the current gas price</>
+            <span className="dim">{priceInfo?.baseFee != null && priceInfo.baseFee > 0n && Number(tankAmt) > 0
+              ? <>About {Math.max(1, Math.floor(Number(tankAmt) * 1e18 / Number(recutCostWei(recutGas(STRATEGY_SPOT, 1), priceInfo.baseFee) + recutCostWei(TRACK_GAS, priceInfo.baseFee)))).toLocaleString()} band moves at the current gas price</>
               : <>Every keeper move is paid from this tank</>}
               {tankNudged && <> · or press deposit again to open the position anyway</>}</span>
           </div>

@@ -78,11 +78,13 @@ export function previewRanges(strategy: number, tick: number, spacing: number, w
   return r ? [{ lower: r[0], upper: r[1], weightBps: 10_000 }] : []
 }
 
-/** Gas of one keeper re-cut of a shape with `ranges` ranges, from the fork rehearsal
- *  of 2026-09-09: a 3-shell curve 3.7–3.9M, a curve with a tail 5.2M, one flank 1.7M,
- *  a spot band 0.85M, a limit close 0.9M. About 1.3M per range plus the unwind. */
+/** Gas of one keeper re-cut of a shape with `ranges` ranges. Shapes are from the fork rehearsal
+ *  of 2026-09-09: a 3-shell curve 3.7–3.9M, a curve with a tail 5.2M, one flank 1.7M, a limit
+ *  close 0.9M; about 1.3M per range plus the unwind. The spot band is from LIVE receipts of the V2
+ *  keeper (2026-11): 1.54M and 1.65M for a staked band's rebalance (the rehearsal's 0.85M was an
+ *  unstaked one). */
 export function recutGas(strategy: number, ranges: number): number {
-  if (strategy === STRATEGY_SPOT) return 850_000
+  if (strategy === STRATEGY_SPOT) return 1_650_000
   if (strategy === STRATEGY_LIMIT) return 900_000
   return 250_000 + 1_300_000 * Math.max(1, ranges)
 }
@@ -95,6 +97,9 @@ export function recutCostWei(gas: number, baseFee: bigint): bigint {
   const price = baseFee < cap ? baseFee : cap
   return BigInt(gas + 60_000) * price
 }
+
+/** The tracking call the keeper sends before each move (action 1): 163k–182k gas in live receipts. */
+export const TRACK_GAS = 180_000
 
 export const shapeName = (strategy: number): string =>
   strategy === STRATEGY_CURVE ? 'Curve' : strategy === STRATEGY_BIDASK ? 'Bid-ask' : strategy === STRATEGY_LIMIT ? 'Limit' : 'Spot'
