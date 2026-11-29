@@ -2590,7 +2590,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   const cap = (prs?.balanced ?? prs?.conservative ?? prs?.aggressive)?.capacity_usd
                   return cap == null ? null : (
                     <div className="dim capnote">
-                      Capacity ≈ {fmtUsd(cap)}: a deposit of that size is about 5% of the liquidity in range, and above it your own size starts to pull the return below the figure shown
+                      Capacity ≈ {fmtUsd(cap)}: deposit more than that and your own size starts to cut your return
                     </div>
                   )
                 })()}
