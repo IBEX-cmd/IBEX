@@ -1153,9 +1153,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           holds a key either way; your wallet signs every transaction. The keeper spends
           gas on your behalf and stops working if the tank runs dry, so put
           something in before you deposit — 0.002 ETH is a sensible start for a
-          band, 0.01 ETH for a V2 shape (one re-cut of a curve is 4–5 million gas,
-          about 0.002–0.0025 ETH at today&apos;s basefee, up to twice that in a busy
-          block). It is yours; withdraw it whenever you like.
+          band, 0.01 ETH for a V2 shape (one re-cut of a curve is 4–5 million gas;
+          the app shows what that costs at the current gas price). It is yours; withdraw it whenever you like.
         </p>
         <p>
           <strong>2. Pick a pool.</strong> Read <Jump to="pools">The pools</Jump>{' '}
@@ -1525,9 +1524,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         </table>
         <p>
           <strong>What shapes cost.</strong> A re-cut unwinds and re-mints every range:
-          a three-shell curve is 4–5 million gas against a band&apos;s 0.85, about
-          0.002–0.0025 ETH per move at today&apos;s basefee (a busy block can double
-          it), charged to your V2 gas tank.
+          a three-shell curve is 4–5 million gas against a band&apos;s 0.85,
+          charged to your V2 gas tank at the gas price of the moment.
           The form and the card show the figure, and a warning when one move would
           cost more than 1% of the position. A group re-cut never compounds: fees are
           paid to your wallet at every re-cut. A shape is grown by opening a second

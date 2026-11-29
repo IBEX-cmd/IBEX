@@ -299,7 +299,7 @@ function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK2, label = '
       <div className="tankbar"><div className="fill" style={{ width: `${pct}%` }} /></div>
       <div className="tankmeta">
         <span>{bal.toFixed(5)} ETH</span>
-        <span className="dim">Floor {floor.toFixed(3)} · charged per action, withdraw any time{baseFee == null && ' · a shape re-cut costs about 0.002–0.005 ETH: keep several of those'}</span>
+        <span className="dim">Floor {floor.toFixed(3)} · charged per action, withdraw any time{baseFee == null && ' · a shape re-cut uses 4–5 million gas: keep enough for several'}</span>
       </div>
       {baseFee != null && (
         <div className="tankmoves dim"
