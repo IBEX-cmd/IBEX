@@ -1,5 +1,5 @@
 import './docs.css'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
 import { fetchFlowFees, type FlowFees } from './vaultdata'
 import head from './assets/ibex-head-dark.png'
@@ -237,69 +237,103 @@ function VaultCode() {
 const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
   + 'liquidity-providers/concentrated-liquidity'
 
-/** Quick links, in page order. The ids are the h2 ids below. */
-const SECTIONS: [string, string][] = [
-  ['what', 'What IBEX does'],
-  ['mm', 'Liquidity is market making'],
-  ['bands', 'Bands and width'],
-  ['snuggle', 'Not a rebalancer'],
-  ['pools', 'The pools'],
-  ['emissions', 'Emissions'],
-  ['deposit', 'Ways to get in'],
-  ['guide', 'Using IBEX'],
-  ['keeping', 'Keeping'],
-  ['compound', 'Compounding and claiming'],
-  ['shapes', 'Shapes (V2)'],
-  ['gas', 'Gas'],
-  ['fees', 'Fees'],
-  ['referrals', 'Referrals'],
-  ['risk', 'What it does not protect you from'],
-  ['custody', 'Custody'],
-  ['contracts', 'Contracts'],
-  ['audit', 'Security review'],
-  ['disclaimer', 'Disclaimer'],
-  ['terms', 'Terms and licence'],
+/** The sections, grouped for the sidebar, in reading order. The ids are the h2 ids below and the
+ *  page's addresses: '#/docs/<id>' shows that section (one at a time since 2026-11-29). */
+const GROUPS: [string, [string, string][]][] = [
+  ['Start here', [['what', 'What IBEX does']]],
+  ['Concepts', [['mm', 'Liquidity is market making'], ['bands', 'Bands and width'], ['snuggle', 'Not a rebalancer'], ['emissions', 'Emissions']]],
+  ['Pools', [['pools', 'The pools']]],
+  ['Using IBEX', [['deposit', 'Ways to get in'], ['guide', 'Using IBEX'], ['keeping', 'Keeping'], ['compound', 'Compounding and claiming'], ['shapes', 'Shapes (V2)']]],
+  ['Costs', [['gas', 'Gas'], ['fees', 'Fees'], ['referrals', 'Referrals']]],
+  ['Safety', [['risk', 'What it does not protect you from'], ['custody', 'Custody'], ['contracts', 'Contracts'], ['audit', 'Security review']]],
+  ['Legal', [['disclaimer', 'Disclaimer'], ['terms', 'Terms and licence']]],
 ]
+const SECTIONS: [string, string][] = GROUPS.flatMap(([, list]) => list)
+const LABEL = new Map(SECTIONS)
+const go = (id: string) => { location.hash = `#/docs/${id}` }
 
-/** Left-hand quick links with a scroll spy: the section currently under the
- *  reader is lit. Uses the same scroll-instead-of-hash trick as Jump. */
-function Toc() {
-  const [active, setActive] = useState<string>(SECTIONS[0][0])
-  useEffect(() => {
-    const heads = SECTIONS.map(([id]) => document.getElementById(id)).filter(Boolean) as HTMLElement[]
-    const io = new IntersectionObserver((entries) => {
-      // the topmost heading that has scrolled into the upper part of the view
-      const hit = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
-      if (hit) setActive(hit.target.id)
-    }, { rootMargin: '-10% 0px -70% 0px', threshold: 0 })
-    heads.forEach((h) => io.observe(h))
-    return () => io.disconnect()
-  }, [])
+type Hit = { sec: string; el: HTMLElement; before: string; match: string; after: string }
+/** Every place the words appear, across all sections: the hidden ones are in the page too, so
+ *  their text can be read straight from it. At most 20, in page order. */
+function searchDocs(q: string): Hit[] {
+  const s = q.trim().toLowerCase()
+  if (s.length < 2) return []
+  const out: Hit[] = []
+  for (const sec of document.querySelectorAll<HTMLElement>('.dbody section[data-sec]')) {
+    for (const el of sec.querySelectorAll<HTMLElement>('h1, h2, h3, p, li, td, figcaption')) {
+      // a list item or cell that holds paragraphs is found through them, not twice
+      if (el.matches('li, td') && el.querySelector('p, li')) continue
+      const t = (el.textContent ?? '').replace(/\s+/g, ' ')
+      const at = t.toLowerCase().indexOf(s)
+      if (at < 0) continue
+      const from = Math.max(0, at - 40)
+      out.push({ sec: sec.dataset.sec!, el, before: (from ? '…' : '') + t.slice(from, at), match: t.slice(at, at + s.length), after: t.slice(at + s.length, at + s.length + 60) + (at + s.length + 60 < t.length ? '…' : '') })
+      if (out.length >= 20) return out
+    }
+  }
+  return out
+}
+
+/** The sidebar: a search box and the sections in groups, the open one lit. On a narrow screen
+ *  the list folds under a button above the text. */
+function Toc({ active }: { active: string }) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const hits = useMemo(() => searchDocs(q), [q])
+  const show = (h: Hit) => {
+    go(h.sec)
+    setOpen(false)
+    // after the section has been shown (and the page put back to its top)
+    setTimeout(() => {
+      h.el.scrollIntoView({ block: 'center' })
+      h.el.classList.add('dfound')
+      setTimeout(() => h.el.classList.remove('dfound'), 2500)
+    }, 80)
+  }
   return (
-    <nav className="dtoc" aria-label="Sections">
-      {SECTIONS.map(([id, label]) => (
-        <a key={id} href="#/docs" className={active === id ? 'on' : ''} onClick={(e) => {
-          e.preventDefault()
-          document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
-        }}>{label}</a>
-      ))}
+    <nav className={`dtoc${open ? ' open' : ''}`} aria-label="Sections">
+      <input className="dsearch" type="search" placeholder="Search the docs" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search the docs" />
+      {q.trim().length >= 2 ? (
+        <div className="dhits">
+          {hits.length === 0 && <span className="dnone">Nothing found for &ldquo;{q.trim()}&rdquo;</span>}
+          {hits.map((h, i) => (
+            <button key={i} onClick={() => show(h)}>
+              <b>{LABEL.get(h.sec)}</b>
+              <span>{h.before}<mark>{h.match}</mark>{h.after}</span>
+            </button>
+          ))}
+          {hits.length === 20 && <span className="dnone">Showing the first 20 places</span>}
+        </div>
+      ) : (
+        <>
+          <button className="dtocbtn" onClick={() => setOpen(!open)} aria-expanded={open}>{LABEL.get(active)} <span>{open ? 'Hide contents' : 'Contents'}</span></button>
+          <div className="dtoclist">
+            {GROUPS.map(([group, list]) => (
+              <div key={group} className="dgroup">
+                <span>{group}</span>
+                {list.map(([id, label]) => (
+                  <a key={id} href={`#/docs/${id}`} className={active === id ? 'on' : ''} aria-current={active === id ? 'page' : undefined} onClick={() => setOpen(false)}>{label}</a>
+                ))}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </nav>
   )
 }
 
+/** One section of the page; only the open one is shown, the rest stay in the page for the search. */
+function Sec({ id, active, children }: { id: string, active: string, children: ReactNode }) {
+  return <section data-sec={id} hidden={active !== id}>{children}</section>
+}
+
 const maskOf = (url: string) => ({ WebkitMaskImage: `url(${url})`, maskImage: `url(${url})` })
 
-/** In-page cross-reference. A bare href="#pools" collides with the hash
- *  router — it rewrites location.hash, the hashchange listener re-routes to
- *  Landing, and the docs page unmounts under the reader. Scroll instead,
- *  the way the old contents list did. */
+/** A cross-reference to another section: its own address, which the hash router hands back to
+ *  this page as the section to show. */
 function Jump({ to, children }: { to: string, children: ReactNode }) {
-  return (
-    <a href="#/docs" onClick={e => {
-      e.preventDefault()
-      document.getElementById(to)?.scrollIntoView({ behavior: 'smooth' })
-    }}>{children}</a>
-  )
+  return <a href={`#/docs/${to}`}>{children}</a>
 }
 
 // figure colours = the product tokens (design-system.md §1.3): text, dim,
@@ -624,12 +658,14 @@ function FigLimit() {
 
 export default function Docs({ onHome, scrollTo = null }: {
   onHome: () => void
-  /** From '#/docs/<sectionId>': scroll a section into view on arrival. */
+  /** From '#/docs/<sectionId>': the section to show. */
   scrollTo?: string | null
 }) {
-  useEffect(() => {
-    if (scrollTo) document.getElementById(scrollTo)?.scrollIntoView()
-  }, [scrollTo])
+  // the address names the section; anything else (or nothing) is the first one
+  const active = scrollTo && LABEL.has(scrollTo) ? scrollTo : SECTIONS[0][0]
+  useEffect(() => { window.scrollTo(0, 0) }, [active])
+  const at = SECTIONS.findIndex(([id]) => id === active)
+  const prev = SECTIONS[at - 1], next = SECTIONS[at + 1]
   return (
     <div className="docs">
       <header className="dnav">
@@ -646,8 +682,9 @@ export default function Docs({ onHome, scrollTo = null }: {
       </header>
 
       <div className="dlayout">
-      <Toc />
+      <Toc active={active} />
       <main className="dbody">
+        <Sec id="what" active={active}>
         <h1>How IBEX works</h1>
         <p className="dlede">
           Everything below describes what the contracts actually do today.
@@ -663,6 +700,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           position stays yours throughout — IBEX never takes custody.
         </p>
 
+        </Sec>
+        <Sec id="mm" active={active}>
         <h2 id="mm">Providing liquidity is market making</h2>
         <p>
           It helps to be clear about what you are actually doing, because the
@@ -736,6 +775,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           </a>.
         </p>
 
+        </Sec>
+        <Sec id="bands" active={active}>
         <h2 id="bands">Bands, and why width is the whole decision</h2>
         <p>
           A band is just a price floor and ceiling. Narrow bands earn more per
@@ -825,6 +866,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           re-mints the band around the current price in one go.
         </p>
 
+        </Sec>
+        <Sec id="snuggle" active={active}>
         <h2 id="snuggle">Not a rebalancer</h2>
         <p>
           Most liquidity managers rebalance. When price leaves the band they
@@ -887,6 +930,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           rather say so than pretend otherwise.
         </p>
 
+        </Sec>
+        <Sec id="pools" active={active}>
         <h2 id="pools">The pools</h2>
         <p>
           The pools page has a tab for each exchange, and the difference between
@@ -927,6 +972,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           the best one.
         </p>
 
+        </Sec>
+        <Sec id="emissions" active={active}>
         <h2 id="emissions">Emissions</h2>
         <p>
           UP is the native token of up., the exchange, and its incentive
@@ -975,6 +1022,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           terms.
         </p>
 
+        </Sec>
+        <Sec id="deposit" active={active}>
         <h2 id="deposit">Ways to get in</h2>
         <p>
           <strong>Both tokens.</strong> The ordinary case. You supply both sides
@@ -1045,6 +1094,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           floor you set, so a bad price makes the swap fail rather than fill.
         </p>
 
+        </Sec>
+        <Sec id="guide" active={active}>
         <h2 id="guide">Using IBEX</h2>
         <p>
           The app is two screens: <a href="#/pools">the pools page</a>, where you
@@ -1201,6 +1252,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           <Jump to="risk">what this does not protect you from</Jump>.
         </p>
 
+        </Sec>
+        <Sec id="keeping" active={active}>
         <h2 id="keeping">Keeping</h2>
         <p>
           When price leaves your band, the vault moves the band to sit against
@@ -1238,6 +1291,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           without withdrawing.
         </p>
 
+        </Sec>
+        <Sec id="compound" active={active}>
         <h2 id="compound">Compounding and claiming</h2>
         <p>
           What a position earns depends on its lane. On a pool with a gauge the
@@ -1263,6 +1318,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           guarantee of growth, only of reinvestment.
         </p>
 
+        </Sec>
+        <Sec id="shapes" active={active}>
         <h2 id="shapes">Shapes (IBEX V2)</h2>
         <p>
           IBEX V2 (deployed 2026-09-09) holds every position; the first version, V1,
@@ -1439,6 +1496,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           position; Add funds is for bands only.
         </p>
 
+        </Sec>
+        <Sec id="gas" active={active}>
         <h2 id="gas">Gas</h2>
         <p>
           The keeper spends gas on your behalf, so you prepay a small amount into
@@ -1477,6 +1536,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           until you refill. The app shows the balance and the state.
         </p>
 
+        </Sec>
+        <Sec id="fees" active={active}>
         <h2 id="fees">Fees</h2>
         <FeeTerms />
         <p>
@@ -1496,9 +1557,13 @@ export default function Docs({ onHome, scrollTo = null }: {
           charged to your tank.
         </p>
 
+        </Sec>
+        <Sec id="referrals" active={active}>
         <h2 id="referrals">Referrals</h2>
         <ReferralTerms />
 
+        </Sec>
+        <Sec id="risk" active={active}>
         <h2 id="risk">What this does not protect you from</h2>
         <p>
           Concentrated liquidity is a trade, not a savings account, and it can
@@ -1566,6 +1631,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           that runs out of gas stops keeping.
         </p>
 
+        </Sec>
+        <Sec id="custody" active={active}>
         <h2 id="custody">Custody</h2>
         <p>
           Positions belong to the address that opened them. The keeper is
@@ -1586,6 +1653,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           taken proper advice on how it may be offered.
         </p>
 
+        </Sec>
+        <Sec id="contracts" active={active}>
         <h2 id="contracts">Contracts</h2>
         <ul className="dlinks">
           <li><a href={scan2(VAULT2)} target="_blank" rel="noreferrer">Vault (IBEX V2)</a>
@@ -1639,6 +1708,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           you can leave.
         </p>
 
+        </Sec>
+        <Sec id="audit" active={active}>
         <h2 id="audit">Security review</h2>
         <p>
           Before the public open, the whole codebase — contracts, keeper, scout,
@@ -1705,6 +1776,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           </a>.
         </p>
 
+        </Sec>
+        <Sec id="disclaimer" active={active}>
         <h2 id="disclaimer">Disclaimer</h2>
         <p>
           <strong>Nothing here is advice.</strong> This site and the IBEX
@@ -1748,6 +1821,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           not this text, are what binds.
         </p>
 
+        </Sec>
+        <Sec id="terms" active={active}>
         <h2 id="terms">Terms and licence</h2>
         <p>
           <strong>Using the contracts is permissionless.</strong> Anyone may
@@ -1773,6 +1848,11 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           © 2026 IBEX. All rights reserved except as stated above.
         </p>
+        </Sec>
+        <nav className="dpn" aria-label="Previous and next section">
+          {prev ? <a href={`#/docs/${prev[0]}`}>← {prev[1]}</a> : <span />}
+          {next ? <a href={`#/docs/${next[0]}`}>{next[1]} →</a> : <span />}
+        </nav>
       </main>
 
       </div>
