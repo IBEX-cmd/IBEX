@@ -260,9 +260,10 @@ contract ListingTest is Test {
         ta.approve(d, type(uint256).max); tb.approve(d, type(uint256).max);
         vm.stopPrank();
         // a pool younger than the vault's TWAP window can be listed but takes no deposit yet
+        skip(4 minutes);
         vm.prank(alice); vm.expectRevert();
         pf.deposit(id, 1 ether, 1 ether, 2000, 0, false, false, block.timestamp + 600, address(0));
-        skip(2 hours);
+        skip(1 minutes + 1);   // five minutes and a second after the pool was made: the window as IbexV2Init sets it (and as the live vault has it): one observation that old is enough
         vm.startPrank(alice);
         // (vm.getBlockTimestamp: the optimizer reads block.timestamp once per function, before the skip)
         uint256 pos = pf.deposit(id, 10 ether, 10 ether, 2000, 0, false, false, vm.getBlockTimestamp() + 600, address(0));
