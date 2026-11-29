@@ -197,6 +197,9 @@ export default function BandChart({ vp, positions, tick, preview, sim }: {
   const bands = useRef<BandPrimitive | null>(null)
   const simBands = useRef<SimPrimitive | null>(null)
   const candleTimes = useRef<number[]>([])
+  // bumped whenever the candles on the chart change (a timeframe switch, a refresh, a failed load):
+  // what is drawn against candle times is redrawn then, never against the previous timeframe's
+  const [candleRev, setCandleRev] = useState(0)
   const lines = useRef<IPriceLine[]>([])
   const fitRef = useRef<() => void>(() => {})
   const capsRef = useRef<() => void>(() => {})
@@ -387,11 +390,12 @@ export default function BandChart({ vp, positions, tick, preview, sim }: {
         }
         const cs = candles.current, vs = volume.current
         if (!cs || !vs || ctl.signal.aborted) return
-        if (!rows.length) { cs.setData([]); vs.setData([]); setNote('GeckoTerminal has no candles for this pool yet'); return }
+        if (!rows.length) { cs.setData([]); vs.setData([]); candleTimes.current = []; setCandleRev((n) => n + 1); setNote('GeckoTerminal has no candles for this pool yet'); return }
         const prec = pricePrecision(rows[rows.length - 1].close)
         cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 10 ** -prec } })
         cs.setData(rows.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })))
         candleTimes.current = rows.map((r) => r.time as number)
+        setCandleRev((n) => n + 1)
         vs.setData(rows.map((r) => ({ time: r.time, value: r.volume, color: r.close >= r.open ? 'rgba(61,220,132,0.35)' : 'rgba(217,95,95,0.35)' })))
         if (!touched.current) fitRef.current()   // every refresh, until the user takes the view over
         else capsRef.current()                   // their view stays; the zoom cap follows the new candle count
@@ -407,6 +411,7 @@ export default function BandChart({ vp, positions, tick, preview, sim }: {
           // (and release the fixed edges: on an empty chart they throw)
           chart.current?.timeScale().applyOptions({ fixLeftEdge: false, fixRightEdge: false })
           candles.current?.setData([]); volume.current?.setData([])
+          candleTimes.current = []; setCandleRev((n) => n + 1)
           setNote(`candles unavailable — ${why}`)
         } else {
           setNote(`candles not refreshed — ${why}`)   // the earlier candles stay drawn
@@ -534,7 +539,7 @@ export default function BandChart({ vp, positions, tick, preview, sim }: {
       const a = shownPrice(vp, tickToPrice(b.lower, dec0, dec1)), z = shownPrice(vp, tickToPrice(b.upper, dec0, dec1))
       return { from: b.from + shift, to: b.to + shift, lo: Math.min(a, z), hi: Math.max(a, z) }
     }), candleTimes.current)
-  }, [sim, vp, dec0, dec1, lastClose, tf])
+  }, [sim, vp, dec0, dec1, candleRev])
 
   return (
     <div className="chartwrap" ref={wrap}>

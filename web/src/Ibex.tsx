@@ -2547,8 +2547,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       {openForm === vp.poolId ? 'Close' : '+ New position'}
                     </button>
                   )}
-                  <button className="act newpos" onClick={() => toggleChart(vp.poolId)}>
-                    {chartShown === vp.poolId ? 'Hide chart' : 'Chart'}
+                  {/* the simulator keeps the chart open: while it is, "Hide chart" closes both */}
+                  <button className="act newpos" onClick={() => {
+                    if (simOpen === vp.poolId) { setSimBands(null); setSimOpen(null); setChartOpen(null) } else toggleChart(vp.poolId)
+                  }}>
+                    {chartShown === vp.poolId || simOpen === vp.poolId ? 'Hide chart' : 'Chart'}
                   </button>
                   <button className="act newpos" onClick={() => { setSimBands(null); setSimOpen(simOpen === vp.poolId ? null : vp.poolId) }}>
                     {simOpen === vp.poolId ? 'Hide simulator' : 'Simulate'}
@@ -2607,7 +2610,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               {simOpen === vp.poolId && (
                 <Suspense fallback={<div className="simbox dim">Loading the simulator…</div>}>
                   <Simulator key={vp.poolId} vp={vp} gas={recs?.pools[vp.pool]?.gas}
-                    entryBps={charged(ownerFees, 'entryBps')} exitBps={charged(ownerFees, 'exitBps')}
+                    entryBps={charged(ownerFees, 'entryBps')} exitBps={charged(ownerFees, 'exitBps')} feesKnown={!!ownerFees?.known}
                     defaultWidthBps={recs?.pools[vp.pool]?.profiles.balanced?.width_bps} defaultDelayS={recs?.pools[vp.pool]?.profiles.balanced?.delay_s}
                     onBands={setSimBands} />
                 </Suspense>
