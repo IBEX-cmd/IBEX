@@ -895,10 +895,12 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>up.</strong> is a native exchange on Robinhood Chain. Its pools can
           have a <em>gauge</em> attached, and liquidity staked in that gauge is
-          paid UP emissions on top of the swap fees it earns. Pools with one are
+          paid UP emissions instead of swap fees: a staked position&apos;s swap fees
+          go to the gauge&apos;s voters. Pools with one are
           marked <span className="chip-ish">GAUGED</span> in the app. IBEX stakes
           your position for you at deposit and re-stakes it after every
-          rebalance, so you are earning both without doing anything.
+          rebalance, so you earn the emissions without doing anything, and you
+          can switch a position to swap fees instead at any time.
         </p>
         <p>
           <strong>Uniswap V3</strong> pools on the same chain have no gauge and

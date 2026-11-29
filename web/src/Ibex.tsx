@@ -1222,7 +1222,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           <span className="dim">
             {zapOn
               ? <>Swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol}
-                  {' '}→ {zapGet.symbol} first, so both sides fit. one extra signature.</>
+                  {' '}→ {zapGet.symbol} first, so both sides fit. One extra signature.</>
               : <>Your amounts don't match this band — the vault will refund what it can't use.</>}
           </span>
         </div>
