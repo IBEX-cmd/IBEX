@@ -72,6 +72,14 @@ struct ZapRoute {
     uint8 kind;
 }
 
+/// A venue the public may list pools on, keyed by its position adapter. `rewardAdapter` is the
+/// venue's one reward adapter (0 = the venue has no gauges); a listing gets it only if the pool
+/// has a live gauge at that moment.
+struct ListingVenue {
+    bool open;
+    address rewardAdapter;
+}
+
 struct AppStorage {
     // ---- access and lifecycle ----
     address adminSatellite;
@@ -126,6 +134,14 @@ struct AppStorage {
     // queue no new setter); every read goes through Base's clamp, so no init can charge above the cap.
     uint16 entryFeeBps;                                  // of what a deposit or add-funds puts into the pool
     uint16 exitFeeBps;                                   // of the principal an exit pays out
+    // ---- public listing (2026-11; appended). The venues, the refused addresses and the fee are
+    // written only by a cut's init; listPool writes the rest.
+    mapping(address => ListingVenue) listingVenues;      // position adapter -> may the public list its venue's pools, and with which reward adapter
+    mapping(address => bool) refusedToken;               // protocol and venue contracts that must never be listed as a pool's token
+    mapping(address => bool) poolKnown;                  // every pool address ever listed, by the admin or the public: the public can list a pool once, and never one the admin has listed or removed
+    mapping(bytes32 => bool) communityPool;              // pool id -> listed by the public (listPool), not by the admin
+    bytes32[] communityPoolIds;                          // one entry per public listing, ever
+    uint256 listingFeeWei;                               // paid to the treasury with a public listing
 }
 
 library LibAppStorage {

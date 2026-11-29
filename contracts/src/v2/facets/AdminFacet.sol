@@ -49,6 +49,8 @@ contract AdminFacet is Base {
             positionAdapter: IPositionAdapter(positionAdapter), rewardAdapter: IRewardAdapter(rewardAdapter)
         });
         if (fresh) s.poolIds.push(poolId);
+        // the public can never list this pool, now or after a removePool (ListingFacet.listPool)
+        s.poolKnown[pool] = true;
         IERC721(nftManager).setApprovalForAll(positionAdapter, true);
         IERC20(token0).forceApprove(positionAdapter, type(uint256).max);
         IERC20(token1).forceApprove(positionAdapter, type(uint256).max);

@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.20;
+
+import "./AppStorage.sol";
+import "../interfaces/IPositionAdapter.sol";
+
+interface IVaultBoundL { function vault() external view returns (address); }
+
+/// @notice Configures public listing (ListingFacet.listPool), delegatecalled by the diamondCut
+///         that brings the facet in. There is no setter (the satellite admits no new
+///         selectors): opening or closing a venue, or changing the fee, is another cut
+///         (queue -> 1 h -> execute) with this initializer. Running it again is safe: it
+///         only sets what it is given, and `open = false` closes a venue.
+contract ListingInit {
+    AppStorage internal s;
+
+    uint256 internal constant MAX_LISTING_FEE = 0.05 ether;   // = ListingFacet.MAX_LISTING_FEE
+
+    error ListingFeeTooHigh();
+    error VenueInvalid();
+
+    event ListingVenueSet(address indexed positionAdapter, bool open, address rewardAdapter);
+    event ListingFeeSet(uint256 feeWei);
+
+    struct Venue { address positionAdapter; bool open; address rewardAdapter; }
+
+    /// @param venues  the position adapters the public may list on, each with its venue's reward adapter (or 0)
+    /// @param refused contracts that must never be accepted as a pool's token (both venues' position
+    ///                managers, adapters, routers, the zap, the gas bank, the staking manager and its helper...)
+    function init(Venue[] calldata venues, address[] calldata refused, uint256 feeWei) external {
+        if (feeWei > MAX_LISTING_FEE) revert ListingFeeTooHigh();
+        for (uint256 i; i < venues.length; ++i) {
+            Venue calldata v = venues[i];
+            if (v.open) {
+                // an adapter bound to this vault, on a position manager the vault already works with:
+                // listPool grants no NFT operator right the admin has not granted before
+                if (IVaultBoundL(v.positionAdapter).vault() != address(this)) revert VenueInvalid();
+                if (!s.allowedPositionManagers[IPositionAdapter(v.positionAdapter).positionManager()]) revert VenueInvalid();
+                if (v.rewardAdapter != address(0) && IVaultBoundL(v.rewardAdapter).vault() != address(this)) revert VenueInvalid();
+            }
+            s.listingVenues[v.positionAdapter] = ListingVenue({ open: v.open, rewardAdapter: v.open ? v.rewardAdapter : address(0) });
+            emit ListingVenueSet(v.positionAdapter, v.open, v.open ? v.rewardAdapter : address(0));
+        }
+        for (uint256 i; i < refused.length; ++i) s.refusedToken[refused[i]] = true;
+        // every pool the admin has listed so far, removed ones included, is closed to the public
+        uint256 n = s.poolIds.length;
+        for (uint256 i; i < n; ++i) s.poolKnown[s.approvedPools[s.poolIds[i]].pool] = true;
+        s.listingFeeWei = feeWei;
+        emit ListingFeeSet(feeWei);
+    }
+}
