@@ -97,11 +97,7 @@ contract ListingTest is Test {
 
     function _cut(bool open, address ra, uint256 fee) internal {
         address facet = address(new ListingFacet());
-        string[] memory sigs = new string[](10);
-        sigs[0] = "listPool(address,address,address,uint24)"; sigs[1] = "poolIdOf(address,address)"; sigs[2] = "listingFee()";
-        sigs[3] = "listingVenue(address)"; sigs[4] = "isCommunityPool(bytes32)"; sigs[5] = "communityPoolIds(uint256)";
-        sigs[6] = "communityPoolIdsCount()"; sigs[7] = "listingOpen()";
-        sigs[8] = "refreshRewardAdapter(bytes32)"; sigs[9] = "LISTING_SWITCH()";
+        string[] memory sigs = V2Deploy.listingSigs();
         IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
         cut[0] = IDiamondCut.FacetCut(facet, IDiamondCut.FacetCutAction.Add, V2Deploy.selectors(sigs));
         IDiamondCut(d).diamondCut(cut, address(new ListingInit()), _initData(open, ra, fee));
