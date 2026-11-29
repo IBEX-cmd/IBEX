@@ -119,13 +119,14 @@ export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, defau
     const gasUsd = gas ? (r.rebalances * (gas.rebalance_gas + gas.track_gas) + wobbles * 2 * gas.track_gas) * gas.gwei * 1e9 * gas.eth_usd / 1e18 : null
     // IBEX's fees: entry on what the deposit takes, exit on the principal the close pays out
     const entryUsd = size * entryBps / 1e4, exitUsd = r.finalUsd * exitBps / 1e4
-    // swap fees paid in a token with no dollar price in the record are left out of the income
-    // (the engine and the band cards alike): say which token, when fees are what this run earns
+    // swap fees paid in a token while it had no dollar price in the record are left out of the income
+    // (the engine and the band cards alike). When fees are what this run earns, say which token and
+    // for how much of the period: any unpriced sample counts, since each one drops that side's fee
     let no0 = 0, no1 = 0, n = 0
     if (!hist.meta.gauged || !staked) {
       for (const x of hist.rows) if (x[0] >= startTs) { n++; if (!(x[8] > 0)) no0++; if (!(x[9] > 0)) no1++ }
     }
-    const unpriced = n && no0 * 2 > n ? vp.token0.symbol : n && no1 * 2 > n ? vp.token1.symbol : null
+    const unpriced = [{ sym: vp.token0.symbol, share: n ? no0 / n : 0 }, { sym: vp.token1.symbol, share: n ? no1 / n : 0 }].filter((u) => u.share > 0)
     return { r, gasUsd, entryUsd, exitUsd, unpriced, after: r.netUsd - (gasUsd ?? 0) - entryUsd - exitUsd }
   }, [hist, vp, widthOk, sizeOk, spacings, size, delayS, useDays, staked, gas, entryBps, exitBps])
 
@@ -199,7 +200,9 @@ export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, defau
           {r.bookSharePct >= 5 && <div className="warn simnote">This amount would be {r.bookSharePct.toFixed(0)}% of the liquidity in range: the result is less reliable at that size{r.bookSharePct >= 50 ? ', and a deposit this large would itself change the pool' : ''}.</div>}
           {r.feeCappedIntervals > 0 && <div className="warn simnote">{r.feeCappedIntervals} fee reading{r.feeCappedIntervals === 1 ? '' : 's'} looked implausible and {r.feeCappedIntervals === 1 ? 'was' : 'were'} cut to 1% of the deposit.</div>}
           {hist.meta.gauged && !staked && !r.feesIfUnstakedMeasurable && <div className="warn simnote">Most of this pool&apos;s liquidity is staked, so its swap fees could not be measured: the income shown is a floor.</div>}
-          {out.unpriced && <div className="warn simnote">Swap fees paid in {out.unpriced} have no dollar price in the record and are left out, so the income shown is low.</div>}
+          {out.unpriced.map((u) => (
+            <div key={u.sym} className="warn simnote">Swap fees paid in {u.sym} had no dollar price for {u.share >= 1 ? 'all' : u.share < 0.01 ? 'under 1%' : `${Math.round(u.share * 100)}%`} of this period and are left out there, so the income shown is low.</div>
+          ))}
           {more && (
             <div className="simdetail dim">
               <span>Income {usd(income)} ({hist.meta.gauged && staked ? 'UP emissions' : 'swap fees'})</span>
