@@ -256,7 +256,7 @@ type Hit = { sec: string; el: HTMLElement; before: string; match: string; after:
 /** Every place the words appear, across all sections: the hidden ones are in the page too, so
  *  their text can be read straight from it. At most 20, in page order. */
 function searchDocs(q: string): Hit[] {
-  const s = q.trim().toLowerCase()
+  const s = q.trim().toLowerCase().replace(/\s+/g, ' ')   // the text is searched with its spaces collapsed too
   if (s.length < 2) return []
   const out: Hit[] = []
   for (const sec of document.querySelectorAll<HTMLElement>('.dbody section[data-sec]')) {

@@ -95,10 +95,11 @@ contract ListingTest is Test {
 
     function _cut(bool open, address ra, uint256 fee) internal {
         address facet = address(new ListingFacet());
-        string[] memory sigs = new string[](8);
+        string[] memory sigs = new string[](10);
         sigs[0] = "listPool(address,address,address,uint24)"; sigs[1] = "poolIdOf(address,address)"; sigs[2] = "listingFee()";
         sigs[3] = "listingVenue(address)"; sigs[4] = "isCommunityPool(bytes32)"; sigs[5] = "communityPoolIds(uint256)";
-        sigs[6] = "communityPoolIdsCount()"; sigs[7] = "poolKnown(address)";
+        sigs[6] = "communityPoolIdsCount()"; sigs[7] = "listingOpen()";
+        sigs[8] = "refreshRewardAdapter(bytes32)"; sigs[9] = "LISTING_SWITCH()";
         IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
         cut[0] = IDiamondCut.FacetCut(facet, IDiamondCut.FacetCutAction.Add, V2Deploy.selectors(sigs));
         IDiamondCut(d).diamondCut(cut, address(new ListingInit()), _initData(open, ra, fee));
@@ -125,8 +126,7 @@ contract ListingTest is Test {
         (bool open, address ra) = lf.listingVenue(address(posAdp));
         assertTrue(open); assertEq(ra, address(rewAdp));
         assertEq(lf.listingFee(), FEE);
-        assertTrue(lf.poolKnown(POOL), "a pool the admin listed before the cut is closed to the public");
-        assertFalse(lf.poolKnown(pool));
+        assertTrue(lf.listingOpen());
         assertEq(lf.communityPoolIdsCount(), 0);
     }
 
@@ -158,7 +158,6 @@ contract ListingTest is Test {
         assertTrue(lf.isCommunityPool(id)); assertFalse(lf.isCommunityPool(POOL_ID));
         assertEq(lf.communityPoolIdsCount(), 1); assertEq(lf.communityPoolIds(0), id);
         assertEq(admin.poolIdsCount(), 1, "the admin's list is not touched");
-        assertTrue(lf.poolKnown(pool));
         assertEq(treasury.balance, FEE); assertEq(d.balance, 0);
         assertEq(ta.allowance(d, address(posAdp)), type(uint256).max);
         assertEq(tb.allowance(d, address(fth)), type(uint256).max);
@@ -293,5 +292,63 @@ contract ListingTest is Test {
         admin.removePool(id);
         vm.prank(alice); vm.expectRevert(Base.PoolNotApproved.selector);
         pf.deposit(id, 1 ether, 1 ether, 2000, 0, false, false, vm.getBlockTimestamp() + 600, address(0));
+    }
+
+    // ---------- the brake, the late gauge, a venue no admin listing has named ----------
+
+    function test_listing_theSwitch_closesListingAtOnce_andOpensItAgain() public {
+        _cut(true, address(rewAdp), FEE);
+        address sw = lf.LISTING_SWITCH();
+        admin.setFeeExempt(sw, true);
+        assertFalse(lf.listingOpen());
+        vm.prank(alice); vm.expectRevert(ListingFacet.ListingNotOffered.selector);
+        lf.listPool{ value: FEE }(address(posAdp), address(ta), address(tb), 200);
+        admin.setFeeExempt(sw, false);
+        _list();
+        assertEq(lf.communityPoolIdsCount(), 1);
+    }
+
+    function test_listing_aGaugeThatArrivesLater_isPickedUp_byAnyone() public {
+        _cut(true, address(rewAdp), FEE);
+        bytes32 id = _list();
+        vm.prank(mallory); vm.expectRevert(ListingFacet.NothingToUpdate.selector);
+        lf.refreshRewardAdapter(id);                                    // no gauge yet
+        vm.prank(mallory); vm.expectRevert(ListingFacet.NothingToUpdate.selector);
+        lf.refreshRewardAdapter(POOL_ID);                               // not a public pool
+        vm.mockCall(address(rewAdp), abi.encodeCall(IRewardAdapter.validatePool, (pool)), "");
+        vm.prank(mallory);
+        lf.refreshRewardAdapter(id);
+        (,,,,,,, IRewardAdapter ra) = admin.approvedPools(id);
+        assertEq(address(ra), address(rewAdp));
+        vm.prank(mallory); vm.expectRevert(ListingFacet.NothingToUpdate.selector);
+        lf.refreshRewardAdapter(id);                                    // only ever from none
+    }
+
+    function test_listing_aRemovedPool_getsNoRewardAdapter() public {
+        _cut(true, address(rewAdp), FEE);
+        bytes32 id = _list();
+        admin.removePool(id);
+        vm.mockCall(address(rewAdp), abi.encodeCall(IRewardAdapter.validatePool, (pool)), "");
+        vm.expectRevert(ListingFacet.NothingToUpdate.selector);
+        lf.refreshRewardAdapter(id);
+    }
+
+    function test_listing_init_refusesAVenueNoAdminListingHasNamed() public {
+        _cut(true, address(rewAdp), FEE);
+        // bound to this vault, on the allowed manager, but never given operator rights over the vault's NFTs
+        AerodromePositionAdapter unnamed = new AerodromePositionAdapter(UP_NFPM, UP_CL_FACTORY, d);
+        ListingInit.Venue[] memory v = new ListingInit.Venue[](1);
+        v[0] = ListingInit.Venue(address(unnamed), true, address(0));
+        address init = address(new ListingInit());
+        vm.expectRevert(ListingInit.VenueInvalid.selector);
+        IDiamondCut(d).diamondCut(new IDiamondCut.FacetCut[](0), init, abi.encodeCall(ListingInit.init, (v, new address[](0), FEE)));
+    }
+
+    /// The admin's pools are read from its own list: a pool it removed stays closed to the public.
+    function test_listing_aPoolTheAdminRemoved_isClosedToThePublic() public {
+        _cut(true, address(rewAdp), FEE);
+        admin.removePool(POOL_ID);
+        vm.prank(alice); vm.expectRevert(ListingFacet.PoolAlreadyListed.selector);
+        lf.listPool{ value: FEE }(address(posAdp), WETH, USDG, 10);
     }
 }

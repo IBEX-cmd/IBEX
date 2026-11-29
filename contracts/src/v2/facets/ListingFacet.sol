@@ -20,10 +20,16 @@ interface IObservationRing { function increaseObservationCardinalityNext(uint16 
 ///         - the pool is the one the venue's own factory returns for (token0, token1, fee),
 ///           so every price the vault reads for it comes from the real pool;
 ///         - the pool id is derived here and a pool can be listed once, ever: not again
-///           after the admin removes it, and never if the admin has listed it;
+///           after the admin removes it, and never if the admin has listed it (under any id,
+///           before or after this facet arrived, removed or not);
 ///         - neither token may be a contract the vault trusts in another role.
 ///         A listed pool is flagged `communityPool`. The admin's `removePool` is its kill
 ///         switch as for any pool: deposits and keeper actions stop, exits never do.
+///         The brake on listing itself is instant too: `setFeeExempt(LISTING_SWITCH, true)`
+///         through the satellite refuses every new listing until it is set back to false
+///         (the satellite admits no new selectors, so the switch rides on a setter it has;
+///         the address is nobody's wallet). Closing a venue for good is a queued cut with
+///         ListingInit.
 contract ListingFacet is Base {
     using SafeERC20 for IERC20;
 
@@ -31,8 +37,11 @@ contract ListingFacet is Base {
     uint256 internal constant MAX_LISTING_FEE = 0.05 ether;
     /// The observation ring a listed pool is grown to (the runbook's floor for an admin listing).
     uint16 internal constant OBSERVATION_RING = 360;
+    /// While this address is marked fee-exempt, public listing is closed (see the contract notice).
+    address public constant LISTING_SWITCH = address(uint160(uint256(keccak256("ibex.listing.closed"))));
 
-    error ListingNotOffered();     // the venue is not open to public listing
+    error ListingNotOffered();     // the venue is not open to public listing, or listing is switched off
+    error NothingToUpdate();       // refreshRewardAdapter: not a public pool, removed, already has one, or no live gauge
     error PoolNotFound();          // the venue has no pool for these tokens and fee
     error PoolAlreadyListed();     // listed before, by the admin or the public (a removed pool stays listed)
     error TokenRefused();          // not a contract, or a contract the vault trusts in another role
@@ -49,23 +58,28 @@ contract ListingFacet is Base {
         external payable nonReentrant whenNotPaused returns (bytes32 poolId)
     {
         ListingVenue memory venue = s.listingVenues[positionAdapter];
-        if (!venue.open) revert ListingNotOffered();
+        if (!venue.open || s.feeExempt[LISTING_SWITCH]) revert ListingNotOffered();
         if (msg.value != listingFee()) revert WrongListingFee();
         if (tokenA == tokenB) revert TokenRefused();
         (address token0, address token1) = tokenA < tokenB ? (tokenA, tokenB) : (tokenB, tokenA);
 
         IPositionAdapter pa = IPositionAdapter(positionAdapter);
         address nftManager = pa.positionManager();
-        // the venue's manager must still be one the vault works with (an admin revoke closes the venue)
-        if (!s.allowedPositionManagers[nftManager]) revert ListingNotOffered();
+        if (!s.allowedPositionManagers[nftManager]) revert ListingNotOffered();   // ListingInit checked it; nothing unsets it
         _refuse(token0, positionAdapter, nftManager, venue.rewardAdapter);
         _refuse(token1, positionAdapter, nftManager, venue.rewardAdapter);
 
         address pool = pa.getPool(token0, token1, fee);
         if (pool == address(0)) revert PoolNotFound();
-        if (s.poolKnown[pool]) revert PoolAlreadyListed();
+        // once, ever: the public's own listings by the derived id (a removed one keeps its record)...
         poolId = poolIdOf(positionAdapter, pool);
         if (s.approvedPools[poolId].pool != address(0)) revert PoolAlreadyListed();
+        // ...and the admin's by walking its list, removed entries included. Read from the list itself,
+        // so it holds for pools the admin listed before this facet and whatever AdminFacet is in place.
+        {
+            uint256 n = s.poolIds.length;
+            for (uint256 i; i < n; ++i) if (s.approvedPools[s.poolIds[i]].pool == pool) revert PoolAlreadyListed();
+        }
         int24 tickSpacing = pa.getTickSpacing(pool);
         // The vault prices every action off the pool's five-minute average, and a pool keeps only as
         // much price history as its observation ring holds: with the ring of 1 a pool is born with,
@@ -80,7 +94,6 @@ contract ListingFacet is Base {
             try IRewardAdapter(venue.rewardAdapter).validatePool(pool) { rewardAdapter = venue.rewardAdapter; } catch {}
         }
 
-        s.poolKnown[pool] = true;
         s.communityPool[poolId] = true;
         s.communityPoolIds.push(poolId);
         s.approvedPools[poolId] = PoolConfig({
@@ -124,6 +137,24 @@ contract ListingFacet is Base {
             || s.allowedPositionManagers[token] || s.listingVenues[token].open) revert TokenRefused();
     }
 
+    /// @notice A public pool listed before its gauge existed gets the venue's reward adapter once the
+    ///         gauge is live. Anyone may call it. Only ever from "none" to the venue's adapter, so no
+    ///         staked range is left behind in another adapter.
+    function refreshRewardAdapter(bytes32 poolId) external nonReentrant whenNotPaused {
+        PoolConfig storage pc = s.approvedPools[poolId];
+        if (!s.communityPool[poolId] || !pc.active || address(pc.rewardAdapter) != address(0)) revert NothingToUpdate();
+        address ra = s.listingVenues[address(pc.positionAdapter)].rewardAdapter;
+        if (ra == address(0)) revert NothingToUpdate();
+        try IRewardAdapter(ra).validatePool(pc.pool) {} catch { revert NothingToUpdate(); }
+        pc.rewardAdapter = IRewardAdapter(ra);
+        address nftManager = pc.positionAdapter.positionManager();
+        if (!IERC721(nftManager).isApprovedForAll(address(this), ra)) {
+            IERC721(nftManager).setApprovalForAll(ra, true);
+            emit AdapterApproved(ra, nftManager);
+        }
+        emit PoolRewardAdapterUpdated(poolId, ra);
+    }
+
     // ---------- views ----------
 
     /// The id a public listing of `pool` on this venue gets (whether or not it is listed).
@@ -142,6 +173,5 @@ contract ListingFacet is Base {
     function isCommunityPool(bytes32 poolId) external view returns (bool) { return s.communityPool[poolId]; }
     function communityPoolIds(uint256 i) external view returns (bytes32) { return s.communityPoolIds[i]; }
     function communityPoolIdsCount() external view returns (uint256) { return s.communityPoolIds.length; }
-    /// True once a pool address has been listed by anyone, the admin included, removed or not.
-    function poolKnown(address pool) external view returns (bool) { return s.poolKnown[pool]; }
+    function listingOpen() external view returns (bool) { return !s.feeExempt[LISTING_SWITCH] && !s.paused; }
 }

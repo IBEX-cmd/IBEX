@@ -5,6 +5,7 @@ import "./AppStorage.sol";
 import "../interfaces/IPositionAdapter.sol";
 
 interface IVaultBoundL { function vault() external view returns (address); }
+interface IERC721Min { function isApprovedForAll(address owner, address operator) external view returns (bool); }
 
 /// @notice Configures public listing (ListingFacet.listPool), delegatecalled by the diamondCut
 ///         that brings the facet in. There is no setter (the satellite admits no new
@@ -35,16 +36,17 @@ contract ListingInit {
                 // an adapter bound to this vault, on a position manager the vault already works with:
                 // listPool grants no NFT operator right the admin has not granted before
                 if (IVaultBoundL(v.positionAdapter).vault() != address(this)) revert VenueInvalid();
-                if (!s.allowedPositionManagers[IPositionAdapter(v.positionAdapter).positionManager()]) revert VenueInvalid();
+                address nftManager = IPositionAdapter(v.positionAdapter).positionManager();
+                if (!s.allowedPositionManagers[nftManager]) revert VenueInvalid();
+                // listPool grants the adapter nothing over the vault's NFTs: an adapter no admin listing has
+                // named could mint for a public pool and then be unable to take the liquidity out again
+                if (!IERC721Min(nftManager).isApprovedForAll(address(this), v.positionAdapter)) revert VenueInvalid();
                 if (v.rewardAdapter != address(0) && IVaultBoundL(v.rewardAdapter).vault() != address(this)) revert VenueInvalid();
             }
             s.listingVenues[v.positionAdapter] = ListingVenue({ open: v.open, rewardAdapter: v.open ? v.rewardAdapter : address(0) });
             emit ListingVenueSet(v.positionAdapter, v.open, v.open ? v.rewardAdapter : address(0));
         }
         for (uint256 i; i < refused.length; ++i) s.refusedToken[refused[i]] = true;
-        // every pool the admin has listed so far, removed ones included, is closed to the public
-        uint256 n = s.poolIds.length;
-        for (uint256 i; i < n; ++i) s.poolKnown[s.approvedPools[s.poolIds[i]].pool] = true;
         s.listingFeeWei = feeWei;
         emit ListingFeeSet(feeWei);
     }

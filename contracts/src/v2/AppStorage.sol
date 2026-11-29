@@ -138,7 +138,6 @@ struct AppStorage {
     // written only by a cut's init; listPool writes the rest.
     mapping(address => ListingVenue) listingVenues;      // position adapter -> may the public list its venue's pools, and with which reward adapter
     mapping(address => bool) refusedToken;               // protocol and venue contracts that must never be listed as a pool's token
-    mapping(address => bool) poolKnown;                  // every pool address ever listed, by the admin or the public: the public can list a pool once, and never one the admin has listed or removed
     mapping(bytes32 => bool) communityPool;              // pool id -> listed by the public (listPool), not by the admin
     bytes32[] communityPoolIds;                          // one entry per public listing, ever
     uint256 listingFeeWei;                               // paid to the treasury with a public listing

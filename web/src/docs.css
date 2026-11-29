@@ -149,6 +149,8 @@
 @media (max-width: 640px) {
   .fig { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .fig svg { min-width: 600px; }
+  /* a table wider than the screen scrolls in its own box, like the figures */
+  .dtable { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 }
 
 .dtable { width: 100%; border-collapse: collapse; margin: 6px 0 18px; font-size: var(--t-sm); }
