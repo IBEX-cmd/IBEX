@@ -1714,6 +1714,56 @@ export interface BandRecs {
  *  Not a secret. Testnet builds have no live feed — bundled file only —
  *  and VITE_RECS_URL can override the default for either build. */
 const LIVE_RECS_URL = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/band_recommendations.json'
+
+// ── closed positions (2026-11-29) ───────────────────────────────────────────
+// The diamond deletes a position when it closes, so its result is rebuilt from history on the
+// box (scripts/closed_positions.py: money sent in against everything paid back, each transfer
+// in the dollars of its own block) and published as one small file. Read here, never computed.
+const CLOSED_URL = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/closed_positions.json'
+export interface ClosedPosition {
+  id: number; pair: string; how: string
+  /** unix seconds; absent when the position could not be read at all */
+  opened: number | null; closed: number | null
+  /** all four present, or none: a position with a piece missing has no figure */
+  usd: { deposited: number; received: number; gas: number; result: number } | null
+}
+let closedAt = 0
+let closedP: Promise<{ owner: string; p: ClosedPosition }[] | null> | null = null
+function loadClosed(): Promise<{ owner: string; p: ClosedPosition }[] | null> {
+  if (closedP && Date.now() - closedAt < 5 * 60_000) return closedP
+  closedAt = Date.now()
+  closedP = fetch(CLOSED_URL, { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      if (!d || !Array.isArray(d.positions)) return null
+      const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+      const str = (x: unknown) => (typeof x === 'string' ? x.slice(0, 24) : '')
+      const out: { owner: string; p: ClosedPosition }[] = []
+      // every field the page formats is checked here: one malformed row is dropped, not rendered
+      for (const r of d.positions as Record<string, unknown>[]) {
+        if (!r || typeof r !== 'object' || !fin(r.id) || typeof r.owner !== 'string') continue
+        const ok = r.priced === true && fin(r.depositUsd) && fin(r.receivedUsd) && fin(r.gasUsd) && fin(r.resultUsd) && (r.depositUsd as number) > 0
+        out.push({
+          owner: r.owner.toLowerCase(),
+          p: {
+            id: r.id, pair: str(r.sym0) && str(r.sym1) ? `${str(r.sym0)} / ${str(r.sym1)}` : 'pool', how: str(r.how) || 'closed',
+            opened: fin(r.opened) ? r.opened : null, closed: fin(r.closed) ? r.closed : null,
+            usd: ok ? { deposited: r.depositUsd as number, received: r.receivedUsd as number, gas: r.gasUsd as number, result: r.resultUsd as number } : null,
+          },
+        })
+      }
+      return out
+    })
+    .catch(() => null)
+  return closedP
+}
+/** One owner's closed positions, newest first; null when the file could not be read. */
+export async function fetchClosedPositions(owner: `0x${string}`): Promise<ClosedPosition[] | null> {
+  const all = await loadClosed()
+  if (!all) return null
+  const me = owner.toLowerCase()
+  return all.filter((x) => x.owner === me).map((x) => x.p).sort((a, b) => (b.closed ?? 0) - (a.closed ?? 0))
+}
 const RECS_URL: string | undefined =
   import.meta.env.VITE_RECS_URL || (IS_TESTNET ? undefined : LIVE_RECS_URL)
 

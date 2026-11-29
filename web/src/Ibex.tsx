@@ -11,7 +11,7 @@ import {
   ZAP, ZAP_ABI, ZAP_ROUTER,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
-  fetchExitWaived, fetchFlowFees, type FlowFees,
+  fetchClosedPositions, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
 } from './vaultdata'
 import { centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
@@ -1947,6 +1947,54 @@ function useDepositTrace(p: VaultPosition, vp: VaultPool): DepositTrace | 'loadi
   return t
 }
 
+/** Closed positions: one line with the total, the positions behind it on a click (owner's
+ *  request 2026-11-29: no more on screen than that). Nothing at all when the address has none
+ *  or the file cannot be read. The figures are computed on the box, not here. */
+function ClosedPositions({ owner }: { owner: `0x${string}` }) {
+  const [rows, setRows] = useState<ClosedPosition[] | null>(null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    let dead = false
+    setRows(null); setOpen(false)
+    fetchClosedPositions(owner).then((r) => { if (!dead) setRows(r) })
+    return () => { dead = true }
+  }, [owner])
+  if (!rows || rows.length === 0) return null
+  const priced = rows.filter((r) => r.usd)
+  const sum = (k: 'deposited' | 'received' | 'gas' | 'result') => priced.reduce((s, r) => s + r.usd![k], 0)
+  const dep = sum('deposited'), res = sum('result')
+  const signed = (v: number) => `${v >= 0 ? '+' : '-'}${fmtUsd(Math.abs(v))}`
+  const pct = (v: number, of: number) => (of > 0 ? ` (${v >= 0 ? '+' : ''}${((v / of) * 100).toFixed(1)}%)` : '')
+  const day = (t: number | null) => (t ? new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '?')
+  return (
+    <section className="closedpos">
+      <button className="linkbtn closedhead" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="dim">{open ? '▾' : '▸'} closed positions ({rows.length})</span>
+        {priced.length > 0 && (
+          <span className={res >= 0 ? 'ok' : 'warn'}> {signed(res)}{pct(res, dep)}</span>
+        )}
+        {priced.length > 0 && <span className="dim"> · put in {fmtUsd(dep)}, got back {fmtUsd(sum('received'))}, keeper gas {fmtUsd(sum('gas'))}</span>}
+        {priced.length < rows.length && <span className="dim"> · {rows.length - priced.length} without a figure</span>}
+      </button>
+      {open && (
+        <div className="closedrows">
+          {rows.map((r) => (
+            <div key={r.id} className="dim">
+              #{r.id} {r.pair} · {day(r.opened)} → {day(r.closed)} · {r.how}
+              {r.usd
+                ? <> · put in {fmtUsd(r.usd.deposited)}, got back {fmtUsd(r.usd.received)}{r.usd.gas > 0 && <>, gas {fmtUsd(r.usd.gas)}</>} · <span className={r.usd.result >= 0 ? 'ok' : 'warn'}>{signed(r.usd.result)}{pct(r.usd.result, r.usd.deposited)}</span></>
+                : <> · no figure: its history could not be read or priced in full</>}
+            </div>
+          ))}
+          <div className="dim closednote">
+            put in = what the wallet sent to open and top up; got back = everything the position paid to the wallet (principal, what rebalances returned, fees, emissions) — each in the dollars of its own day. Keeper gas at the closing day's ETH price.
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
 /** One line on the card: real PnL in dollars including the UP earned, so the
  *  number that matters is visible without opening the panel. */
 function RealPnlChip({ p, vp, now, usd1, rewardsUsdg, ethUsd }: {
@@ -2875,6 +2923,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
             </section>
           )
         })}
+        {valid && <ClosedPositions owner={addr as `0x${string}`} />}
       </div>
 
       <footer className="afoot">

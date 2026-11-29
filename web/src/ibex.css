@@ -435,3 +435,9 @@ button.act.newpos { margin-left: 12px; }
 .linkish { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
 .panicpct { display: inline-flex; align-items: center; gap: 6px; padding-bottom: 7px; }
 .deprow .panicpct input { width: 3.5em; }   /* past .deprow.opts input's 80px */
+
+/* closed positions: one quiet line, the rows behind it on a click */
+.closedpos { margin-top: 14px; font-size: 13px; }
+.closedhead { padding: 0; text-align: left; text-decoration: none; line-height: 1.5; }
+.closedrows { margin-top: 8px; padding-left: 14px; border-left: 1px dashed var(--ib-line, #1e2b25); display: grid; gap: 4px; }
+.closednote { margin-top: 6px; opacity: 0.8; }
