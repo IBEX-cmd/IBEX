@@ -996,8 +996,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           becomes most of the liquidity in range. When that happens the fee
           history you are relying on was earned by a book your own money is
           about to replace, so it stops predicting anything — and you cannot
-          leave without moving the price against yourself on the way out. We
-          measure how much each pool can absorb before that point, and it varies
+          leave without moving the price against yourself on the way out. The
+          capacity figure marks an earlier point: how much you can deposit before your own
+          size starts to cut your return. It varies
           by orders of magnitude between pools that look similar. The headline
           rule: <em>a pool is not good or bad, it is good up to a size.</em>
         </p>

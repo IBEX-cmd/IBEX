@@ -264,7 +264,7 @@ export default function Pools({ onOpen, onHome }: {
                       </span>
                     )}
                     {unmeasured && <span className="ptag warn">Young pool — no recorded history yet, size unknown</span>}
-                    {thin && <span className="ptag warn">Thin book — a small deposit is most of it</span>}
+                    {thin && <span className="ptag warn">Thin book — even a small deposit cuts its own return</span>}
                   </span>
                 </span>
               </div>
