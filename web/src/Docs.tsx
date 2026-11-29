@@ -889,8 +889,8 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="pools">The pools</h2>
         <p>
-          The board has two tabs, and the difference between them is not
-          cosmetic — it decides where your income comes from.
+          The pools page has a tab for each exchange, and the difference between
+          them is not cosmetic — it decides where your income comes from.
         </p>
         <p>
           <strong>up.</strong> is a native exchange on Robinhood Chain. Its pools can
@@ -1537,7 +1537,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           shareholder rights, and dividends arrive as a multiplier on the token
           rather than as cash. Every stock token we list is checked against the
           issuer&apos;s contract before listing; there are no look-alikes on the
-          board. Two clocks matter. The share trades in US hours. The
+          pools page. Two clocks matter. The share trades in US hours. The
           token&apos;s primary market — the single authorised participant that
           mints and redeems — and its on-chain Chainlink price feed both run on
           Robinhood&apos;s 24-hour market: Sunday 20:00 to Friday 20:00 New York

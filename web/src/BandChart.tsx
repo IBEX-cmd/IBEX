@@ -463,7 +463,7 @@ export default function BandChart({ vp, positions, tick, preview }: {
           ))}
           {canFull && (
             <button className="fullbtn" onClick={() => { void toggleFull() }} title={full ? 'back to the page' : 'fill the screen — sideways on a phone'}>
-              {full ? 'exit full screen' : 'full screen'}
+              {full ? 'Exit full screen' : 'Full screen'}
             </button>
           )}
           {viewTouched && (

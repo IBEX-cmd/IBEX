@@ -127,7 +127,8 @@ export default function Pools({ onOpen, onHome }: {
     const b = balOf(vp)
     if (minCap > 0 && !(b && (b.capacity_usd ?? 0) >= minCap)) return false
     if (minApr > 0 && !(b && (incomeApr(b) ?? -Infinity) >= minApr)) return false
-    if (netMin !== '' && !(b && netOf(vp) >= Number(netMin) && (Number(netMin) > 0 || netOf(vp) > 0))) return false
+    // "Positive" means what the row SHOWS as positive: +0.005 is the smallest figure printed with a plus sign
+    if (netMin !== '' && !(b && netOf(vp) >= Number(netMin) && (Number(netMin) > 0 || netOf(vp) >= 0.005))) return false
     if (quote && vp.token0.symbol !== quote && vp.token1.symbol !== quote) return false
     if (income && (income === 'emissions') !== vp.gauged) return false
     if (picksOnly && !isPick(vp)) return false
@@ -258,7 +259,7 @@ export default function Pools({ onOpen, onHome }: {
                     {venue && <span className="ptag"><img src={venue.mark} alt="" width={12} height={12} />{venue.label}</span>}
                     {vp.gauged && <span className="ptag">Gauged</span>}
                     {rank && (
-                      <span className="ptag pick" title={`Clears the same thresholds the scout applies (capacity ≥ $${PICK_MIN_CAPACITY_USD.toLocaleString()}, in range ≥ ${PICK_MIN_IN_RANGE}%, net ≥ ${PICK_MIN_NET_PCT_DAY}%/day after impermanent loss over the recorded window; keeper gas is separate) and ranks #${rank} by that net figure. Still a statistic, not a promise.`}>
+                      <span className="ptag pick" title={`Clears the same thresholds the scout applies (capacity ≥ $${PICK_MIN_CAPACITY_USD.toLocaleString()}, in range ≥ ${PICK_MIN_IN_RANGE}%, daily return ≥ ${PICK_MIN_NET_PCT_DAY}% after impermanent loss over the recorded window; keeper gas is separate) and ranks #${rank} by daily return. Still a statistic, not a promise.`}>
                         IBEX pick #{rank}
                       </span>
                     )}

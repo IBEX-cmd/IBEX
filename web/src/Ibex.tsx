@@ -210,8 +210,8 @@ function Range({ tick, p, vp, now, paused = false, stopNote = '' }: { tick: numb
         <span className={state.ok ? 'ok' : 'warn'}>{state.text}</span>
         <span className="dim">
           {pending
-            ? <>band {pctOf(minted)} (minted) · next rebalance {pctOf(p.widthBps)}</>
-            : <>{p.strategy === STRATEGY_CURVE ? 'core ' : p.strategy === STRATEGY_BIDASK ? 'flank ' : p.strategy === STRATEGY_LIMIT ? 'order ' : ''}width {pctOf(p.widthBps)}</>}
+            ? <>Band {pctOf(minted)} (minted) · next rebalance {pctOf(p.widthBps)}</>
+            : <>{p.strategy === STRATEGY_CURVE ? 'Core width' : p.strategy === STRATEGY_BIDASK ? 'Flank width' : p.strategy === STRATEGY_LIMIT ? 'Order width' : 'Width'} {pctOf(p.widthBps)}</>}
           {p.strategy === STRATEGY_CURVE && shape && <> · {shape.length} shell{shape.length === 1 ? '' : 's'}</>}
           {p.strategy !== STRATEGY_LIMIT && <>{' · '}delay {p.delaySec ? `${p.delaySec / 60}m` : 'none'}</>}
           {expiresIn && <>{' · '}{expiresIn}</>}
@@ -302,7 +302,7 @@ function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK2, label = '
       {baseFee != null && (
         <div className="tankmoves dim"
           title="What one keeper move charges this tank at today's basefee, per shape: a band re-centre, a three-shell curve re-cut, a bid-ask flank re-cut, a limit-order settlement. From the same model as the deposit form's cost line; a busy block can double it. Keep several moves' worth in the tank.">
-          one keeper move at today's gas · {SHAPE_MOVES.map(([name, st, n], i) => (
+          One keeper move at today's gas · {SHAPE_MOVES.map(([name, st, n], i) => (
             <span key={name}>{i > 0 && ' · '}{name} <em>{fmtMove(recutCostWei(recutGas(st, n), baseFee), ethUsd)}</em></span>
           ))}
         </div>
@@ -342,15 +342,15 @@ function ProfileCards({ recs, sel, onSel }: {
   const why: string[] = []
   if (recs.trend && recs.trend.hours >= 1) {
     const days = recs.trend.hours / 24
-    why.push(`the price moved ${Math.abs(recs.trend.move_pct).toFixed(0)}% in ${days >= 1.5 ? `${days.toFixed(0)} days` : `${recs.trend.hours.toFixed(0)} hours`} (${recs.trend.dvol_pct.toFixed(0)}%/day)`)
+    why.push(`The price moved ${Math.abs(recs.trend.move_pct).toFixed(0)}% in ${days >= 1.5 ? `${days.toFixed(0)} days` : `${recs.trend.hours.toFixed(0)} hours`} (${recs.trend.dvol_pct.toFixed(0)}%/day)`)
   }
   // conservative is the WIDER band (band_recommend: wider than balanced, ≤ 2 re-cuts/day,
   // and it must hold up net of IL); when balanced already sits at the widest width
   // allowed, or no wider band held up, there is none to show
-  if (!c && b) why.push('balanced is already the widest band that held up net of IL, so there is no conservative card')
+  if (!c && b) why.push('Balanced is already the widest band that held up after impermanent loss, so there is no conservative card')
   // no balanced card at all: no calmer width qualified (AI/USDG 2026-10-05: one lone AGGRESSIVE card read as a glitch)
-  if (!b && a) why.push('no calmer band held up over that window — only the aggressive shape is left, and it is not a recommendation to use it')
-  if (merged) why.push('balanced and aggressive land on the same band — one card')
+  if (!b && a) why.push('No calmer band held up over that window — only the aggressive shape is left, and it is not a recommendation to use it')
+  if (merged) why.push('Balanced and aggressive land on the same band — one card')
   return (
     <>
     <div className="profiles">
@@ -460,9 +460,9 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
         {s && (
           <span className="dim">
             {s.feeBps > 0
-              ? <>a referrer receives {(Math.min(s.shareBps, s.feeBps) / 100).toFixed(Math.min(s.shareBps, s.feeBps) % 100 ? 2 : 0)}% of the referred positions&apos; earnings
+              ? <>A referrer receives {(Math.min(s.shareBps, s.feeBps) / 100).toFixed(Math.min(s.shareBps, s.feeBps) % 100 ? 2 : 0)}% of the referred positions&apos; earnings
                   {' '}— {Math.round((Math.min(s.shareBps, s.feeBps) / s.feeBps) * 100)}% of the {(s.feeBps / 100).toFixed(0)}% fee, paid in kind to the wallet; the referred earnings are unchanged</>
-              : <>referrals pay nothing: they were paid out of the performance fee, and the vault charges none</>}
+              : <>Referrals pay nothing: they were paid out of the performance fee, and the vault charges none</>}
           </span>
         )}
       </div>
@@ -482,7 +482,7 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
                 : `${s.referred.length} wallet${s.referred.length === 1 ? '' : 's'} referred`}
               {' · '}
               {s.paid.length === 0 ? 'Nothing paid yet'
-                : <>paid: {s.paid.map((p, i) => (
+                : <>Paid: {s.paid.map((p, i) => (
                     <span key={p.token}>{i ? ' · ' : ''}{Number(formatUnits(p.amount, p.decimals)).toLocaleString(undefined, { maximumFractionDigits: 4 })} {p.symbol}</span>
                   ))}</>}
             </span>
@@ -1129,9 +1129,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       )}
       {(charged(fees, 'entryBps') > 0 || charged(fees, 'exitBps') > 0) && (
         <span className="dim depnote">
-          {charged(fees, 'entryBps') > 0 && <>entry fee: {bpsPct(fees!.entryBps)}% of what this deposit takes from your wallet, the rest goes into the pool — whatever the band refunds pays nothing</>}
+          {charged(fees, 'entryBps') > 0 && <>Entry fee: {bpsPct(fees!.entryBps)}% of what this deposit takes from your wallet, the rest goes into the pool — whatever the band refunds pays nothing</>}
           {charged(fees, 'entryBps') > 0 && charged(fees, 'exitBps') > 0 && <> · </>}
-          {charged(fees, 'exitBps') > 0 && <>exit fee: {bpsPct(fees!.exitBps)}% of the principal the position pays out when it closes (earnings are not charged)</>}
+          {charged(fees, 'exitBps') > 0 && <>Exit fee: {bpsPct(fees!.exitBps)}% of the principal the position pays out when it closes (earnings are not charged)</>}
         </span>
       )}
       <div className="deprow">
@@ -1175,10 +1175,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </label>
           <span className="dim">
             {autoWrap
-              ? <>wraps {fmt(wethGap, 18, 6)} ETH → WETH first, so the deposit has what it needs. one extra signature.</>
+              ? <>Wraps {fmt(wethGap, 18, 6)} ETH → WETH first, so the deposit has what it needs. One extra signature.</>
               : payEthOn
-              ? <>your ETH counts toward the WETH side; whatever the deposit needs beyond your WETH is wrapped first.</>
-              : <>the WETH side comes from your WETH balance only.</>}
+              ? <>Your ETH counts toward the WETH side; whatever the deposit needs beyond your WETH is wrapped first.</>
+              : <>The WETH side comes from your WETH balance only.</>}
           </span>
         </div>
       )}
@@ -1221,9 +1221,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </label>
           <span className="dim">
             {zapOn
-              ? <>swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol}
+              ? <>Swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol}
                   {' '}→ {zapGet.symbol} first, so both sides fit. one extra signature.</>
-              : <>your amounts don't match this band — the vault will refund what it can't use.</>}
+              : <>Your amounts don't match this band — the vault will refund what it can't use.</>}
           </span>
         </div>
       )}
@@ -1351,15 +1351,15 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 the largest share ({CURVE_WEIGHTS[shells].map((w) => w / 100).join(' / ')}%). Both tokens; once the price leaves the core the vault
                 re-cuts the whole group around the price — centred again while it still holds enough of both, hugging the price on one side once it
                 is mostly one token. </>}
-              {shape === STRATEGY_BIDASK && <>a bid below the price (holds {quote.symbol}) and an ask above it (holds {base.symbol}),
+              {shape === STRATEGY_BIDASK && <>A bid below the price (holds {quote.symbol}) and an ask above it (holds {base.symbol}),
                 the price&apos;s own step left empty between them. Your {quote.symbol} is the bid, your {base.symbol} is the ask. Once the price
                 has crossed a flank the vault holds one token, and from then on it keeps ONE flank of that token against the price, remade
                 each time the price crosses it. </>}
-              {shape === STRATEGY_LIMIT && <>{sell ? `sells ${base.symbol} as the price rises through the order` : `buys ${base.symbol} with ${quote.symbol} as the price falls through the order`}, earning
+              {shape === STRATEGY_LIMIT && <>{sell ? `Sells ${base.symbol} as the price rises through the order` : `Buys ${base.symbol} with ${quote.symbol} as the price falls through the order`}, earning
                 fees on the way. Never re-centred; {closeOnFill ? 'the keeper settles it to your wallet once fully crossed' : 'cancel it to settle'}{expiryH !== '' && !expiryBad ? `, or after ${expiryH} h` : ''}. </>}
               {shape === STRATEGY_LIMIT && sell && (stopOn
-                ? <>stop: if the price falls to {Number(stopPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(stopPrice)) })} instead (live and on the 5-minute average), the keeper closes the order and sells your {base.symbol} back to {quote.symbol} — never for more than {stopSlip}% under the fair price; if the pool cannot absorb the sale within that, the order stays and the keeper tries again each cycle.{stopFeeNote(fees)} </>
-                : <>the stop is optional: a price below today&apos;s at which the keeper gives up on the order and sells your {base.symbol} back to {quote.symbol} — the one case IBEX swaps, because you asked for it. </>)}
+                ? <>Stop: if the price falls to {Number(stopPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(stopPrice)) })} instead (live and on the 5-minute average), the keeper closes the order and sells your {base.symbol} back to {quote.symbol} — never for more than {stopSlip}% under the fair price; if the pool cannot absorb the sale within that, the order stays and the keeper tries again each cycle.{stopFeeNote(fees)} </>
+                : <>The stop is optional: a price below today&apos;s at which the keeper gives up on the order and sells your {base.symbol} back to {quote.symbol} — the one case IBEX swaps, because you asked for it. </>)}
               {preview && preview.length > 0 && (
                 <>
                   at today&apos;s price it mints{' '}
@@ -1396,9 +1396,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       )}
       <div className="deprow opts">
         {shape !== STRATEGY_LIMIT && (
-          <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-rebalance</label>
+          <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto-rebalance</label>
         )}
-        <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
+        <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> Auto-compound</label>
       </div>
       {vp.gauged && (() => {   // every shape: the flag rides on depositShape too
         // the numbers behind the choice: this band's measured emissions against the swap
@@ -1447,11 +1447,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             {panicWrong ? panicWrong
               // ticked with a percentage that is not 1–90: nothing is armed, and the line says so
               : !expert && panicAuto && !panicPctOk ? <span className="warn">Enter 1 to 90 — no panic sell is set until then</span>
-              : panicOn ? <>sells everything back to {quote.symbol} once the price (live and its 5-minute average) is below {Number(panicPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(panicPrice)) })}, within {STOP_DEFAULT_BPS / 100}% of the fair price — the one swap IBEX makes, because you asked for it. If the pool cannot absorb the sale, it waits and tries again each cycle.{stopFeeNote(fees)} One more signature after the deposit.</>
-              : expert ? <>optional: a price below the band at which the keeper gives up and sells everything back to {quote.symbol}.
+              : panicOn ? <>Sells everything back to {quote.symbol} once the price (live and its 5-minute average) is below {Number(panicPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(panicPrice)) })}, within {STOP_DEFAULT_BPS / 100}% of the fair price — the one swap IBEX makes, because you asked for it. If the pool cannot absorb the sale, it waits and tries again each cycle.{stopFeeNote(fees)} One more signature after the deposit.</>
+              : expert ? <>Optional: a price below the band at which the keeper gives up and sells everything back to {quote.symbol}.
                   {panicEdge != null && <> The band's lower edge is ≈{fmtShown(panicEdge)} {priceLabel(vp)} today;{' '}
                     <button type="button" className="linkish" onClick={() => { setPanicAuto(false); setPanicPrice(panicSuggestRaw!) }}>Use {panicSuggest}</button> ({panicPctOk ? Number(panicPct) : 10}% under it).</>}</>
-              : <>optional: if the price crashes through the band, the keeper gives up and sells everything back to {quote.symbol} instead of holding the falling token.</>}
+              : <>Optional: if the price crashes through the band, the keeper gives up and sells everything back to {quote.symbol} instead of holding the falling token.</>}
           </span>
         </div>
       )}
@@ -1478,7 +1478,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             )}
             <span className="dim depnote">
               {plan
-                ? <>swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol} → {zapGet.symbol} first
+                ? <>Swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol} → {zapGet.symbol} first
                     and deposits both sides in a centred band — a normal, keeper-managed position.</>
                 : declined}
             </span>
@@ -1493,9 +1493,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 const other = a0 > 0n ? vp.token1 : vp.token0
                 // token0 is laid above the pool tick; in a pool shown the other way round
                 // (quote = token0) that is below the price the user sees
-                return <>your {tok.symbol} sits just {(a0 > 0n) !== inv ? 'above' : 'below'} the price and converts
+                return <>Your {tok.symbol} sits just {(a0 > 0n) !== inv ? 'above' : 'below'} the price and converts
                   to {other.symbol} as the price moves into the band — a range order that earns fees while
-                  it fills. auto-rebalance stays off for this position so the fill is kept.</>
+                  it fills. Auto-rebalance stays off for this position so the fill is kept.</>
               })()}
             </span>
           </div>
@@ -1549,8 +1549,8 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
       {delayBad(delay) && <span className="warn">Delay: 0 to 7 days</span>}
       <label><span>Delay</span>
         <DelayField s={delay} onChange={setDelay} /></label>
-      <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-rebalance</label>
-      <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> auto-compound</label>
+      <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto-rebalance</label>
+      <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> Auto-compound</label>
       <button className="act" disabled={bad || !!busy}
         onClick={() => run('Saving parameters', () => sendTx({
           ...VAULT2_TARGET, functionName: 'updateParameters',
@@ -2609,7 +2609,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   <span className="dim">Deposit into a recommended band:</span>
                   <ProfileCards recs={recs.pools[vp.pool]} sel={null} onSel={() => {}} />
                   <span className="dim recnote">
-                    band shapes from recorded pool behaviour · updated {recAge}{!isOwner && ' · connect to deposit'}
+                    Band shapes from recorded pool behaviour · updated {recAge}{!isOwner && ' · connect to deposit'}
                   </span>
                 </div>
               )}
@@ -2705,7 +2705,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       )}
                       <span className="dim">
                         <span title="swap fees already paid out to your wallet, at claims, re-cuts and closes">
-                          paid out {fmt(p.cumulativeFees0, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} ·{' '}
+                          Paid out {fmt(p.cumulativeFees0, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} ·{' '}
                           {fmt(p.cumulativeFees1, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}
                         </span>
                         {((p.accrued0 ?? 0n) > 0n || (p.accrued1 ?? 0n) > 0n) && (
@@ -2946,7 +2946,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       </div>
 
       <footer className="afoot">
-        <a href={`https://robin.etherscan.io/address/${VAULT2}`} target="_blank" rel="noreferrer">vault</a>
+        <a href={`https://robin.etherscan.io/address/${VAULT2}`} target="_blank" rel="noreferrer">Vault</a>
         <span className="dim">{loading ? 'Refreshing…' : 'Updates every 20s'}{isOwner ? '' : ' · read-only'}</span>
         <a href="#/docs/terms">© 2026 IBEX</a>
       </footer>
