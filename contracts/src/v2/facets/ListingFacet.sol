@@ -41,7 +41,7 @@ contract ListingFacet is Base {
     address public constant LISTING_SWITCH = address(uint160(uint256(keccak256("ibex.listing.closed"))));
 
     error ListingNotOffered();     // the venue is not open to public listing, or listing is switched off
-    error NothingToUpdate();       // refreshRewardAdapter: not a public pool, removed, already has one, or no live gauge
+    error NothingToUpdate();       // refreshRewardAdapter: not a public pool, removed, has or has had one, or no live gauge the vault can stake to
     error PoolNotFound();          // the venue has no pool for these tokens and fee
     error PoolAlreadyListed();     // listed before, by the admin or the public (a removed pool stays listed)
     error TokenRefused();          // not a contract, or a contract the vault trusts in another role
@@ -88,11 +88,8 @@ contract ListingFacet is Base {
         // ring already this large).
         IObservationRing(pool).increaseObservationCardinalityNext(OBSERVATION_RING);
 
-        // emissions only where the venue has a reward adapter and the pool a live gauge right now
-        address rewardAdapter;
-        if (venue.rewardAdapter != address(0)) {
-            try IRewardAdapter(venue.rewardAdapter).validatePool(pool) { rewardAdapter = venue.rewardAdapter; } catch {}
-        }
+        address rewardAdapter = _liveRewardAdapter(venue.rewardAdapter, nftManager, pool);
+        if (rewardAdapter != address(0)) s.rewardAdapterGiven[poolId] = true;
 
         s.communityPool[poolId] = true;
         s.communityPoolIds.push(poolId);
@@ -101,9 +98,9 @@ contract ListingFacet is Base {
             positionAdapter: pa, rewardAdapter: IRewardAdapter(rewardAdapter)
         });
 
-        // the same grants an admin listing makes for the two tokens. The NFT operator rights
-        // (adapter and reward adapter over the venue's manager) were granted when the admin first
-        // listed on this venue; ListingInit refuses a venue whose manager the vault does not know.
+        // the same ERC-20 grants an admin listing makes for the two tokens. No NFT operator right is
+        // ever granted here: the adapter's was checked by ListingInit, the reward adapter's is checked
+        // in _liveRewardAdapter, and an admin revoke of either stands until the admin undoes it.
         IERC20(token0).forceApprove(positionAdapter, type(uint256).max);
         IERC20(token1).forceApprove(positionAdapter, type(uint256).max);
         if (s.stakingManager != address(0)) {
@@ -112,10 +109,6 @@ contract ListingFacet is Base {
                 IERC20(token0).forceApprove(helper, type(uint256).max);
                 IERC20(token1).forceApprove(helper, type(uint256).max);
             }
-        }
-        if (rewardAdapter != address(0) && !IERC721(nftManager).isApprovedForAll(address(this), rewardAdapter)) {
-            IERC721(nftManager).setApprovalForAll(rewardAdapter, true);
-            emit AdapterApproved(rewardAdapter, nftManager);
         }
 
         emit PoolAdded(poolId, pool, positionAdapter, rewardAdapter);
@@ -137,21 +130,27 @@ contract ListingFacet is Base {
             || s.allowedPositionManagers[token] || s.listingVenues[token].open) revert TokenRefused();
     }
 
+    /// The venue's reward adapter, if the pool has a live gauge right now AND the vault has already
+    /// given that adapter operator rights over the venue's manager; otherwise none. Nothing here
+    /// grants those rights: after an admin revoke (emergencyRevokeNFTApproval) public pools simply
+    /// get no reward adapter until the admin restores them through its own queue.
+    function _liveRewardAdapter(address venueRewardAdapter, address nftManager, address pool) internal view returns (address) {
+        if (venueRewardAdapter == address(0) || !IERC721(nftManager).isApprovedForAll(address(this), venueRewardAdapter)) return address(0);
+        try IRewardAdapter(venueRewardAdapter).validatePool(pool) { return venueRewardAdapter; } catch { return address(0); }
+    }
+
     /// @notice A public pool listed before its gauge existed gets the venue's reward adapter once the
-    ///         gauge is live. Anyone may call it. Only ever from "none" to the venue's adapter, so no
-    ///         staked range is left behind in another adapter.
+    ///         gauge is live. Anyone may call it, while listing is open. Once per pool, and only for
+    ///         a pool that never had one: if the admin later takes a pool's reward adapter away
+    ///         (updatePoolRewardAdapter(id, 0)), nobody can put it back from here.
     function refreshRewardAdapter(bytes32 poolId) external nonReentrant whenNotPaused {
         PoolConfig storage pc = s.approvedPools[poolId];
-        if (!s.communityPool[poolId] || !pc.active || address(pc.rewardAdapter) != address(0)) revert NothingToUpdate();
-        address ra = s.listingVenues[address(pc.positionAdapter)].rewardAdapter;
+        if (s.feeExempt[LISTING_SWITCH]) revert ListingNotOffered();
+        if (!s.communityPool[poolId] || !pc.active || address(pc.rewardAdapter) != address(0) || s.rewardAdapterGiven[poolId]) revert NothingToUpdate();
+        address ra = _liveRewardAdapter(s.listingVenues[address(pc.positionAdapter)].rewardAdapter, pc.positionAdapter.positionManager(), pc.pool);
         if (ra == address(0)) revert NothingToUpdate();
-        try IRewardAdapter(ra).validatePool(pc.pool) {} catch { revert NothingToUpdate(); }
+        s.rewardAdapterGiven[poolId] = true;
         pc.rewardAdapter = IRewardAdapter(ra);
-        address nftManager = pc.positionAdapter.positionManager();
-        if (!IERC721(nftManager).isApprovedForAll(address(this), ra)) {
-            IERC721(nftManager).setApprovalForAll(ra, true);
-            emit AdapterApproved(ra, nftManager);
-        }
         emit PoolRewardAdapterUpdated(poolId, ra);
     }
 

@@ -17,6 +17,7 @@ import { IPositionAdapter } from "../../src/interfaces/IPositionAdapter.sol";
 import { IRewardAdapter } from "../../src/interfaces/IRewardAdapter.sol";
 import { V2Deploy } from "./V2Deploy.sol";
 
+interface IERC721Like { function isApprovedForAll(address, address) external view returns (bool); }
 interface IRingLike { function slot0() external view returns (uint160, int24, uint16, uint16, uint16, bool); }
 interface ICLFactoryLike { function createPool(address tokenA, address tokenB, int24 tickSpacing, uint160 sqrtPriceX96) external returns (address); }
 
@@ -350,5 +351,45 @@ contract ListingTest is Test {
         admin.removePool(POOL_ID);
         vm.prank(alice); vm.expectRevert(ListingFacet.PoolAlreadyListed.selector);
         lf.listPool{ value: FEE }(address(posAdp), WETH, USDG, 10);
+    }
+
+    // ---------- nothing here undoes what the admin did to the reward adapter ----------
+
+    function test_listing_afterAnAdminRevoke_publicPoolsGetNoRewardAdapter_andNoRightIsGrantedBack() public {
+        _cut(true, address(rewAdp), FEE);
+        admin.emergencyRevokeNFTApproval(UP_NFPM, address(rewAdp));
+        vm.mockCall(address(rewAdp), abi.encodeCall(IRewardAdapter.validatePool, (pool)), "");
+        bytes32 id = _list();
+        (,,,,,,, IRewardAdapter ra) = admin.approvedPools(id);
+        assertEq(address(ra), address(0), "listed with a reward adapter the vault had revoked");
+        vm.expectRevert(ListingFacet.NothingToUpdate.selector);
+        lf.refreshRewardAdapter(id);
+        assertFalse(IERC721Like(UP_NFPM).isApprovedForAll(d, address(rewAdp)), "the operator right came back");
+    }
+
+    function test_listing_refresh_isClosedByTheSwitch_andNeverUndoesAnAdminRemoval() public {
+        _cut(true, address(rewAdp), FEE);
+        bytes32 id = _list();
+        vm.mockCall(address(rewAdp), abi.encodeCall(IRewardAdapter.validatePool, (pool)), "");
+        admin.setFeeExempt(lf.LISTING_SWITCH(), true);
+        vm.expectRevert(ListingFacet.ListingNotOffered.selector);
+        lf.refreshRewardAdapter(id);
+        admin.setFeeExempt(lf.LISTING_SWITCH(), false);
+        lf.refreshRewardAdapter(id);
+        admin.updatePoolRewardAdapter(id, address(0));           // the admin takes it away
+        vm.prank(mallory); vm.expectRevert(ListingFacet.NothingToUpdate.selector);
+        lf.refreshRewardAdapter(id);
+        (,,,,,,, IRewardAdapter ra) = admin.approvedPools(id);
+        assertEq(address(ra), address(0));
+    }
+
+    /// The same for a pool that was LISTED with a reward adapter.
+    function test_listing_aPoolListedWithARewardAdapter_cannotBeRefreshedAfterAnAdminRemoval() public {
+        _cut(true, address(rewAdp), FEE);
+        vm.mockCall(address(rewAdp), abi.encodeCall(IRewardAdapter.validatePool, (pool)), "");
+        bytes32 id = _list();
+        admin.updatePoolRewardAdapter(id, address(0));
+        vm.expectRevert(ListingFacet.NothingToUpdate.selector);
+        lf.refreshRewardAdapter(id);
     }
 }

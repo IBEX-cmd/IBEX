@@ -699,7 +699,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>1. Look first.</strong> Open <a href="#/pools">the pools page</a>. <i>Daily return</i> is
           what a $1,000 balanced band netted per day over the recorded days, against simply holding the
-          two tokens. <i>Capacity</i> is how much a pool can take before you become most of its liquidity.
+          two tokens. <i>Capacity</i> is the deposit at which you would be about 5% of the liquidity in range: above it, your
+          own size starts to pull the return below the figure shown.
         </p>
         <p>
           <strong>2. Try it on the past.</strong> Open a pool and press <i>Simulate</i>.
