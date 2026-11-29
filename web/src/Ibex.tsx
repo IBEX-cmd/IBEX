@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { formatUnits, keccak256, parseUnits, toBytes, toEventSelector, type TransactionReceipt } from 'viem'
+import { formatUnits, getAddress, keccak256, parseUnits, toBytes, toEventSelector, type TransactionReceipt } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
@@ -87,6 +87,8 @@ const fmt = (v: bigint, dec: number, places = 4) =>
   Number(formatUnits(v, dec)).toLocaleString(undefined, { maximumFractionDigits: places })
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+/** A 40-hex address in its checksum form whatever casing it arrived in; anything else unchanged. */
+const normAddr = (v: string) => (/^0x[a-fA-F0-9]{40}$/.test(v) ? getAddress(v.toLowerCase() as `0x${string}`) : v)
 
 /** Display decimals for a token amount. Only 6-decimal stables read well at
  *  two places; a 2dp cbBTC or WETH amount renders a real position as 0.00
@@ -2186,7 +2188,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const unknownFocus = focusPoolId !== null && focusPool === null
   const params = new URLSearchParams(location.search)
   const account = useAccount()
-  const [addr, setAddr] = useState(params.get('a') || lsGet('ibex.addr') || '')
+  // an address typed or pasted with a wrong upper/lower-case pattern is still that address: it is
+  // rewritten in its checksum form, so the reads do not reject it (Verify, 2026-11-29: the page
+  // showed "invalid" beside another wallet's gas tank and this wallet's closed positions)
+  const [addr, setAddrRaw] = useState(() => normAddr(params.get('a') || lsGet('ibex.addr') || ''))
+  const setAddr = (v: string) => setAddrRaw(normAddr(v))
   const [positions, setPositions] = useState<VaultPosition[]>([])
   // F8: wallet balances for EVERY vault pool's tokens, keyed by lowercased
   // address. The forms still receive a per-pool {eth, t0, t1} view (balFor),
