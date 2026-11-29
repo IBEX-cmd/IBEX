@@ -297,6 +297,8 @@ contract ListingTest is Test {
     function test_listing_theSwitch_closesListingAtOnce_andOpensItAgain() public {
         _cut(true, address(rewAdp), FEE);
         address sw = lf.LISTING_SWITCH();
+        // the literal scripts/launch_listing_cut.sh carries
+        assertEq(sw, 0x48bE1adB997f306e8820Fef64f0cF22Ce2E24616);
         admin.setFeeExempt(sw, true);
         assertFalse(lf.listingOpen());
         vm.prank(alice); vm.expectRevert(ListingFacet.ListingNotOffered.selector);
