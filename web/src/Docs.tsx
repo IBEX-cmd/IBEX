@@ -712,8 +712,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           More in <Jump to="gas">Gas</Jump>.
         </p>
         <p>
-          <strong>4. Pick a band and deposit.</strong> Conservative, balanced or aggressive: wider and
-          slower, or narrower and faster. Bring both tokens or just one; the app offers to swap the
+          <strong>4. Pick a band and deposit.</strong> Pick one of the profiles offered (up to three:
+          conservative, balanced, aggressive): wider and slower, or narrower and faster. Bring both tokens or just one; the app offers to swap the
           difference. Expect two or three wallet prompts. More in <Jump to="guide">Using IBEX</Jump> and{' '}
           <Jump to="deposit">Ways to get in</Jump>.
         </p>

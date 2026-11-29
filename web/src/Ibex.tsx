@@ -381,7 +381,7 @@ function ProfileCards({ recs, sel, onSel }: {
         )
       })}
     </div>
-    {shown.length < PROFILE_ORDER.length && why.length > 0 && <div className="dim profilewhy">{why.join(' · ')}</div>}
+    {shown.length < PROFILE_ORDER.length && why.length > 0 && <div className="dim profilewhy">{why.join('. ')}.</div>}
     </>
   )
 }
