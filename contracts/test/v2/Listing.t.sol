@@ -392,4 +392,15 @@ contract ListingTest is Test {
         vm.expectRevert(ListingFacet.NothingToUpdate.selector);
         lf.refreshRewardAdapter(id);
     }
+
+    /// ...and for a pool the ADMIN gave one to and then took it from.
+    function test_listing_aPoolTheAdminGaveARewardAdapter_cannotBeRefreshedAfterTheAdminRemovesIt() public {
+        _cut(true, address(rewAdp), FEE);
+        bytes32 id = _list();                                    // listed with none
+        admin.updatePoolRewardAdapter(id, address(rewAdp));
+        admin.updatePoolRewardAdapter(id, address(0));
+        vm.mockCall(address(rewAdp), abi.encodeCall(IRewardAdapter.validatePool, (pool)), "");
+        vm.prank(mallory); vm.expectRevert(ListingFacet.NothingToUpdate.selector);
+        lf.refreshRewardAdapter(id);
+    }
 }

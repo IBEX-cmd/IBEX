@@ -93,6 +93,9 @@ contract AdminFacet is Base {
             emit AdapterApproved(newRewardAdapter, nftManager);
         }
         pc.rewardAdapter = IRewardAdapter(newRewardAdapter);
+        // once the admin has set a pool's reward adapter either way, the public's refreshRewardAdapter
+        // is closed for it: a removal made here cannot be undone from there
+        s.rewardAdapterGiven[poolId] = true;
         emit PoolRewardAdapterUpdated(poolId, newRewardAdapter);
     }
 

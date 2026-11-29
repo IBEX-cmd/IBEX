@@ -141,8 +141,9 @@ contract ListingFacet is Base {
 
     /// @notice A public pool listed before its gauge existed gets the venue's reward adapter once the
     ///         gauge is live. Anyone may call it, while listing is open. Once per pool, and only for
-    ///         a pool that never had one: if the admin later takes a pool's reward adapter away
-    ///         (updatePoolRewardAdapter(id, 0)), nobody can put it back from here.
+    ///         a pool whose reward adapter nobody has set before: not this facet, and not the
+    ///         admin (AdminFacet.updatePoolRewardAdapter marks the pool too, so the cut that brings
+    ///         this facet in must also bring that AdminFacet). An admin's removal stands.
     function refreshRewardAdapter(bytes32 poolId) external nonReentrant whenNotPaused {
         PoolConfig storage pc = s.approvedPools[poolId];
         if (s.feeExempt[LISTING_SWITCH]) revert ListingNotOffered();
