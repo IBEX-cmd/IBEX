@@ -1112,7 +1112,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 address: GAS_BANK2!, abi: GAS_BANK_WRITE_ABI, functionName: 'depositGas',
                 args: [account], value: parseUnits(tankAmt, 18),
               })).then((ok) => { if (ok) onDone() })}>Top up the tank</button>
-            <span className="dim">About {Math.max(1, Math.floor(Number(tankAmt) / 0.0005))} keeper moves at today&apos;s gas
+            {/* priced with the gas price read from the chain, by the same model as the cost lines; no figure when it could not be read */}
+            <span className="dim">{priceInfo?.baseFee != null && Number(tankAmt) > 0
+              ? <>About {Math.max(1, Math.floor(Number(tankAmt) * 1e18 / Number(recutCostWei(recutGas(STRATEGY_SPOT, 1), priceInfo.baseFee)))).toLocaleString()} band moves at the current gas price</>
+              : <>Every keeper move is paid from this tank</>}
               {tankNudged && <> · or press deposit again to open the position anyway</>}</span>
           </div>
         </div>

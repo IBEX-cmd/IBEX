@@ -235,28 +235,27 @@ contract CutListing is CutFlowFees {
         RehearsalToken ta = new RehearsalToken(); RehearsalToken tb = new RehearsalToken();
         address pool = ICLFactoryMake(IAdapterFactory(c.upAdapter).factory()).createPool(address(ta), address(tb), int24(200), 79228162514264337593543950336);
 
+        // The launch sets the listing switch before the cut executes, so this can run with listing
+        // closed on chain. The rehearsal needs it open (in simulation only) for every refusal below to
+        // be reached for its own reason; the switch's own refusal is tested first.
+        address sw = lf.LISTING_SWITCH();
+        bytes memory listNew = abi.encodeCall(ListingFacet.listPool, (c.upAdapter, address(ta), address(tb), 200));
+        vm.prank(c.satellite); admin.setFeeExempt(sw, true);
+        _refused(c, user, listNew, ListingFacet.ListingNotOffered.selector, "listed while the switch was on");
+        vm.prank(c.satellite); admin.setFeeExempt(sw, false);
         // a pool the admin listed is closed to the public
         {
-            (address p0, address t0, address t1, uint24 fee,,, IPositionAdapter pa,) = admin.approvedPools(admin.poolIds(0));
-            p0;
-            vm.prank(user);
-            (bool ok, ) = c.diamond.call{ value: c.feeWei }(abi.encodeCall(ListingFacet.listPool, (address(pa), t0, t1, fee)));
-            require(!ok, "an admin-listed pool was listed again by the public");
+            (, address t0, address t1, uint24 fee,,, IPositionAdapter pa,) = admin.approvedPools(admin.poolIds(0));
+            _refused(c, user, abi.encodeCall(ListingFacet.listPool, (address(pa), t0, t1, fee)), ListingFacet.PoolAlreadyListed.selector,
+                "an admin-listed pool was listed again by the public");
         }
-        // the switch closes listing at once, and opens it again
-        address sw = lf.LISTING_SWITCH();
-        vm.prank(c.satellite); admin.setFeeExempt(sw, true);
-        vm.prank(user);
-        { (bool ok, ) = c.diamond.call{ value: c.feeWei }(abi.encodeCall(ListingFacet.listPool, (c.upAdapter, address(ta), address(tb), 200))); require(!ok, "listed while the switch was on"); }
-        vm.prank(c.satellite); admin.setFeeExempt(sw, false);
         // the listing
         vm.prank(user);
         bytes32 id = lf.listPool{ value: c.feeWei }(c.upAdapter, address(ta), address(tb), 200);
         require(id == lf.poolIdOf(c.upAdapter, pool) && lf.isCommunityPool(id) && lf.communityPoolIdsCount() == 1, "the listing is not recorded");
         require(b.treasury.balance == b.treasuryEth + c.feeWei, "the treasury was not paid the listing fee");
         require(admin.poolIdsCount() == b.pools, "the admin's pool list changed");
-        vm.prank(user);
-        { (bool ok, ) = c.diamond.call{ value: c.feeWei }(abi.encodeCall(ListingFacet.listPool, (c.upAdapter, address(ta), address(tb), 200))); require(!ok, "listed twice"); }
+        _refused(c, user, listNew, ListingFacet.PoolAlreadyListed.selector, "listed twice");
         // a position on it opens and exits (after the pool's five minutes of price history)
         ta.mint(user, 100 ether); tb.mint(user, 100 ether);
         vm.startPrank(user);
@@ -269,9 +268,17 @@ contract CutListing is CutFlowFees {
         require(ta.balanceOf(c.diamond) == 0 && tb.balanceOf(c.diamond) == 0, "the rehearsal left tokens in the diamond");
         // the admin's kill switch, and no way back in for the public
         vm.prank(c.satellite); admin.removePool(id);
-        vm.prank(user);
-        { (bool ok, ) = c.diamond.call{ value: c.feeWei }(abi.encodeCall(ListingFacet.listPool, (c.upAdapter, address(ta), address(tb), 200))); require(!ok, "a removed pool was listed again"); }
+        _refused(c, user, listNew, ListingFacet.PoolAlreadyListed.selector, "a removed pool was listed again");
         console2.log("listing rehearsed: listed, deposited, withdrawn, removed; switch and refusals hold");
+    }
+
+    /// The call must fail, and for THIS reason: a refusal that happens for another one proves nothing.
+    function _refused(Cfg memory c, address user, bytes memory callData, bytes4 reason, string memory what) internal {
+        vm.prank(user);
+        (bool ok, bytes memory ret) = c.diamond.call{ value: c.feeWei }(callData);
+        require(!ok, what);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        require(ret.length >= 4 && bytes4(ret) == reason, string.concat(what, ": refused, but not for the expected reason"));
     }
 
     /// Every live position still reads, and its owner can withdraw (simulation only).
@@ -343,6 +350,10 @@ contract CheckListingCut is CutListing {
             require(cut[i].action == IDiamondCut.FacetCutAction.Replace, "a Replace was expected");
             require(keccak256(abi.encode(cut[i].functionSelectors)) == keccak256(abi.encode(live[i])), string.concat(art[i], ": selectors are not the live set"));
             _sameL(cut[i].facetAddress, art[i]);
+            // ...and the code on chain names LIB itself: the comparison above is against the artifact as
+            // --libraries linked it, which proves nothing if --libraries named another address than LIB.
+            // Every facet but the admin one calls the library.
+            if (i > 0) require(_contains(cut[i].facetAddress.code, c.lib), string.concat(art[i], ": the code on chain is not linked to LIB"));
         }
         require(cut[6].action == IDiamondCut.FacetCutAction.Add
              && keccak256(abi.encode(cut[6].functionSelectors)) == keccak256(abi.encode(added)), "the Add is not the listing facet's ten selectors");
