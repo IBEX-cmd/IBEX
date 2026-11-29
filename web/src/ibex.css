@@ -295,13 +295,13 @@ button.act.newpos { margin-left: 12px; }
 .bbrand:hover .bmark { background: var(--ib-green, #3ddc84); }
 .vmark { display: inline-flex; align-items: center; gap: 7px; }
 .vmark img { border-radius: 4px; display: block; }
-.boardlinks { display: flex; align-items: baseline; gap: 16px; font-size: 13px; margin-left: 10px; }
+.boardlinks { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; font-size: 13px; margin-left: 10px; }
 .boardlinks a { color: var(--ib-dim, #8b9a92); text-decoration: none; }
 .boardlinks a:hover { color: var(--ib-green, #3ddc84); }
 .boardhead { margin: 26px 0 4px; display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+.boardhead h1 { font-size: 26px; font-weight: 600; margin: 0 0 8px; }
 .boardhead p { max-width: 560px; font-size: 14px; line-height: 1.55; margin: 0; }
 .boardhead > div:first-child { flex: 1 1 0; min-width: 0; }
-@media (max-width: 1399px) { }
 .poolcard {
   position: relative;
   display: grid; gap: 12px; align-content: start; text-align: left; cursor: pointer;
@@ -354,7 +354,7 @@ button.act.newpos { margin-left: 12px; }
 .depchoice .depnote { flex: 1 1 320px; max-width: 640px; line-height: 1.5; }
 /* pool header: name · gauged · + new position on the left, price on the right */
 .pooltitle { display: flex; align-items: center; flex-wrap: wrap; }
-.recstamp { color: var(--ib-dim, #8b9a92); opacity: 0.75; white-space: nowrap; }
+.recstamp { color: var(--ib-dim, #8b9a92); opacity: 0.75; }
 
 /* the emissions-or-fees choice on the deposit form (2026-09-16) */
 .stakechoice { align-items: baseline; flex-wrap: wrap; gap: 8px 12px; }
@@ -397,13 +397,14 @@ button.act.newpos { margin-left: 12px; }
 .tkicon { width: 22px; height: 22px; border-radius: 50%; display: block; background: var(--ib-panel, #111714); box-shadow: 0 0 0 1.5px var(--ib-bg, #0b0f0d); }
 .tkicon + .tkicon { margin-left: -7px; }
 .tkletter { display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--ib-dim, #8b9a92); border: 1px solid var(--ib-line, #1e2b25); box-sizing: border-box; }
-.pname { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.prname { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .pnamebtn { background: none; border: 0; padding: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--ib-text, #dfe7e2); cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ptags { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--ib-dim, #8b9a92); }
-.ptag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+/* short tags in small capitals (owner saw and kept that look, 2026-11-29); a warning reads as a sentence */
+.ptag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; letter-spacing: 0.07em; text-transform: uppercase; }
 .ptag img { border-radius: 3px; }
 .ptag.pick { color: var(--ib-green, #3ddc84); }
-.ptag.warn { white-space: normal; }
+.ptag.warn { white-space: normal; letter-spacing: 0; text-transform: none; }
 .pnum { text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pnum.cap { color: var(--ib-green, #3ddc84); font-weight: 600; }
 .pnum.neg { color: var(--ib-red, #e06c6c); }

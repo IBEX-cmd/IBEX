@@ -755,7 +755,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           much of the time it stayed in range.
         </p>
         <p>
-          <strong>The APR figure is income, not return.</strong> Each pool card
+          <strong>The APR figure is income, not return.</strong> Each pool row
           shows an annualised percentage: the swap fees and UP emissions the
           recorder measured for the balanced band over the recorded window,
           expressed per year. Emissions are measured exactly, from the
@@ -1045,7 +1045,7 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="guide">Using IBEX</h2>
         <p>
-          The app is two screens: <a href="#/pools">the board</a>, where you
+          The app is two screens: <a href="#/pools">the pools page</a>, where you
           pick a pool, and your dashboard, which opens on the pool you picked
           and shows your positions. You can look before you commit: paste any
           address into the dashboard&apos;s box and it fills in read-only,
@@ -1097,11 +1097,11 @@ export default function Docs({ onHome, scrollTo = null }: {
         <h3>Reading the position card</h3>
         <p>
           The badges say how the position is configured.{' '}
-          <span className="chip-ish">auto-rebalance</span> means the keeper
+          <span className="chip-ish">Auto-rebalance</span> means the keeper
           moves the band for you; without it the card says{' '}
-          <span className="chip-ish">manual</span> and the band stays where you
+          <span className="chip-ish">Manual</span> and the band stays where you
           put it.{' '}
-          <span className="chip-ish">auto-compound</span> means trading fees
+          <span className="chip-ish">Auto-compound</span> means trading fees
           are folded back in at each rebalance rather than paid out; emissions
           are paid out in UP either way. They are two independent settings.
         </p>
@@ -1112,7 +1112,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           from — the position is not broken, it is waiting or due a rebalance.
         </p>
         <p>
-          The pool&apos;s <span className="chip-ish">chart</span> button shows the
+          The pool&apos;s <span className="chip-ish">Chart</span> button shows the
           same thing over time: price candles with your band shaded across them
           and the live pool price on top, so you can see where the price sits
           inside the band and how it got there. The candles come from
@@ -1530,7 +1530,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>Tokenized stocks are a special case.</strong> NVDA, TSLA, SPY
-          and the other stock tokens on the board are Robinhood&apos;s own:
+          and the other stock tokens on the pools page are Robinhood&apos;s own:
           tokenised debt securities issued by Robinhood Assets (Jersey)
           Limited, each backed one to one by a share held at a US custodian.
           What you hold is a claim on that issuer, not the share — no vote, no

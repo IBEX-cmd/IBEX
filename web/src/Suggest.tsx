@@ -61,7 +61,7 @@ export default function Suggest({ onHome, onBoard }: { onHome: () => void; onBoa
       </header>
 
       {state === 'sent' ? (
-        <p className="ok suggestdone">Sent — thank you. If it fits, you&apos;ll see it on the board.</p>
+        <p className="ok suggestdone">Sent — thank you. If it fits, you&apos;ll see it on the pools page.</p>
       ) : (
         <form className="suggest" onSubmit={submit}>
           <label>
@@ -91,7 +91,7 @@ export default function Suggest({ onHome, onBoard }: { onHome: () => void; onBoa
             website<input tabIndex={-1} value={website} onChange={(e) => setWebsite(e.target.value)} />
           </label>
           <button type="submit" className="act primaryact" disabled={!ready}>
-            {state === 'sending' ? 'sending…' : 'send suggestion'}
+            {state === 'sending' ? 'Sending…' : 'Send suggestion'}
           </button>
           {state === 'error' && <p className="err">couldn&apos;t send: {err}</p>}
         </form>

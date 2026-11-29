@@ -15,21 +15,41 @@ const SIZE = 64
 const MAX_BYTES = 200_000
 // what the file must start with, by extension: only raster images are accepted
 const MAGIC = { png: [0x89, 0x50, 0x4e, 0x47], jpg: [0xff, 0xd8, 0xff], webp: [0x52, 0x49, 0x46, 0x46] }
-const kind = (b) => Object.keys(MAGIC).find((k) => MAGIC[k].every((v, i) => b[i] === v))
+// a WebP is RIFF....WEBP: RIFF alone is also a WAV or an AVI
+const kind = (b) => Object.keys(MAGIC).find((k) => MAGIC[k].every((v, i) => b[i] === v)
+  && (k !== 'webp' || b.subarray(8, 12).toString('latin1') === 'WEBP'))
+// an address from a remote answer becomes part of a file path and a URL: it must be exactly an address
+const ADDR = /^0x[0-9a-f]{40}$/
+// a download must END on the host it was checked for, whatever it was redirected through
+const getImage = async (u, accept) => {
+  const r = await fetch(u, { headers: { accept, 'user-agent': 'token-icons/1.0' } })
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  const end = new URL(r.url)
+  if (end.protocol !== 'https:' || end.hostname !== u.hostname) throw new Error(`redirected to ${end.hostname}`)
+  return Buffer.from(await r.arrayBuffer())
+}
 
 mkdirSync(DIR, { recursive: true })
 const have = () => Object.fromEntries(readdirSync(DIR)
   .filter((f) => /^0x[0-9a-f]{40}\.(png|jpg|webp)$/.test(f)).map((f) => [f.slice(0, 42), `/tokens/${f}`]))
 
-const pools = [...new Set([...readFileSync('src/vaultdata.ts', 'utf8').matchAll(/pool: '(0x[0-9a-fA-F]{40})'/g)].map((m) => m[1]))]
+const src = readFileSync('src/vaultdata.ts', 'utf8')
+const pools = [...new Set([...src.matchAll(/pool: '(0x[0-9a-fA-F]{40})'/g)].map((m) => m[1]))]
 const tokens = new Map()   // lowercase address → { symbol, image }
+// every listed token, from the pool list itself: a pool DexScreener does not know still gets its
+// tokens looked up at the second source
+const consts = Object.fromEntries([...src.matchAll(/const (\w+) = '(0x[0-9a-fA-F]{40})' as const/g)].map((m) => [m[1], m[2].toLowerCase()]))
+for (const m of src.matchAll(/symbol: '([^']+)', decimals: \d+, addr: (\w+)/g)) {
+  if (consts[m[2]] && !tokens.has(consts[m[2]])) tokens.set(consts[m[2]], { symbol: m[1], image: null })
+}
 for (let i = 0; i < pools.length; i += 30) {
   const r = await fetch(`https://api.dexscreener.com/latest/dex/pairs/robinhood/${pools.slice(i, i + 30).join(',')}`,
     { headers: { accept: 'application/json', 'user-agent': 'token-icons/1.0' } })
   if (!r.ok) throw new Error(`DexScreener answered ${r.status}`)
   for (const p of (await r.json()).pairs ?? []) {
     for (const t of [p.baseToken, p.quoteToken]) {
-      const a = t.address.toLowerCase()
+      const a = String(t.address).toLowerCase()
+      if (!ADDR.test(a)) throw new Error(`DexScreener sent a token address that is not one: ${JSON.stringify(t.address).slice(0, 80)}`)
       if (!tokens.has(a)) tokens.set(a, { symbol: t.symbol, image: null })
     }
     // the pair's logo is its base token's
@@ -46,9 +66,7 @@ for (const [addr, t] of tokens) {
     const u = new URL(t.image)
     if (u.protocol !== 'https:' || u.hostname !== 'cdn.dexscreener.com') throw new Error(`unexpected host ${u.hostname}`)
     u.searchParams.set('width', String(SIZE)); u.searchParams.set('height', String(SIZE)); u.searchParams.set('format', 'png')
-    const r = await fetch(u, { headers: { accept: 'image/png,image/jpeg,image/webp', 'user-agent': 'token-icons/1.0' } })
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    const b = Buffer.from(await r.arrayBuffer())
+    const b = await getImage(u, 'image/png,image/jpeg,image/webp')
     const k = kind(b)
     if (!k) throw new Error('not a PNG, JPEG or WebP')
     if (b.length > MAX_BYTES) throw new Error(`${b.length} bytes, over the ${MAX_BYTES} limit`)
@@ -72,9 +90,7 @@ for (const [addr, t] of tokens) {
     if (!image) continue
     const u = new URL(image)
     if (u.protocol !== 'https:' || u.hostname !== 'coin-images.coingecko.com') throw new Error(`unexpected host ${u.hostname}`)
-    const r = await fetch(u, { headers: { accept: 'image/png,image/jpeg,image/webp' } })
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    const b = Buffer.from(await r.arrayBuffer())
+    const b = await getImage(u, 'image/png,image/jpeg,image/webp')
     if (!kind(b)) throw new Error('not a PNG, JPEG or WebP')
     if (b.length > 2_000_000) throw new Error(`${b.length} bytes`)
     const tmp = `${DIR}/.${addr}.tmp`

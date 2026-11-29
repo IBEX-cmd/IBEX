@@ -104,6 +104,8 @@ export default function Pools({ onOpen, onHome }: {
   // four tiers, each by net: picks, other measured pools, thin books, then the
   // unmeasured in listing order — so "thin and unmeasured at the bottom" is true
   const picks = recs ? lane.filter(isPick).sort(byNet) : []
+  // the ranks come from EVERY listed pool: a venue tab, a search or a filter never renumbers a pick
+  const allPicks = recs ? VAULT_POOLS.filter(isPick).sort(byNet) : []
   const tiers = [
     picks,
     lane.filter((p) => !isPick(p) && balOf(p) && !thinOf(p)).sort(byNet),
@@ -137,7 +139,7 @@ export default function Pools({ onOpen, onHome }: {
     <button className={`pth ${cls} ${sort === k ? 'on' : ''}`} onClick={() => sortBy(k)} disabled={!recs}
       aria-label={`sort by ${label}`}>{label}{sort === k && k !== 'picks' ? (desc ? ' ↓' : ' ↑') : ''}</button>
   )
-  const pickRank = new Map(picks.slice(0, PICK_TOP).map((p, i) => [p.poolId, i + 1] as const))
+  const pickRank = new Map(allPicks.slice(0, PICK_TOP).map((p, i) => [p.poolId, i + 1] as const))
 
   return (
     <div className="ibex">
@@ -250,7 +252,7 @@ export default function Pools({ onOpen, onHome }: {
                   <TokenIcon addr={vp.token0.addr} symbol={vp.token0.symbol} />
                   <TokenIcon addr={vp.token1.addr} symbol={vp.token1.symbol} />
                 </span>
-                <span className="pname">
+                <span className="prname">
                   <button className="pnamebtn" onClick={(e) => { e.stopPropagation(); onOpen(vp.poolId) }}>{vp.label}</button>
                   <span className="ptags">
                     {venue && <span className="ptag"><img src={venue.mark} alt="" width={12} height={12} />{venue.label}</span>}
