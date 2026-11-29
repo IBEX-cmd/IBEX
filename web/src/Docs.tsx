@@ -240,7 +240,7 @@ const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
 /** The sections, grouped for the sidebar, in reading order. The ids are the h2 ids below and the
  *  page's addresses: '#/docs/<id>' shows that section (one at a time since 2026-11-29). */
 const GROUPS: [string, [string, string][]][] = [
-  ['Start here', [['what', 'What IBEX does']]],
+  ['Start here', [['start', 'Start here'], ['what', 'What IBEX does']]],
   ['Concepts', [['mm', 'Liquidity is market making'], ['bands', 'Bands and width'], ['snuggle', 'Not a rebalancer'], ['emissions', 'Emissions']]],
   ['Pools', [['pools', 'The pools']]],
   ['Using IBEX', [['deposit', 'Ways to get in'], ['guide', 'Using IBEX'], ['keeping', 'Keeping'], ['compound', 'Compounding and claiming'], ['shapes', 'Shapes (V2)']]],
@@ -684,13 +684,50 @@ export default function Docs({ onHome, scrollTo = null }: {
       <div className="dlayout">
       <Toc active={active} />
       <main className="dbody">
-        <Sec id="what" active={active}>
+        <Sec id="start" active={active}>
         <h1>How IBEX works</h1>
         <p className="dlede">
           Everything below describes what the contracts actually do today.
           Where something is planned rather than built, it says so.
         </p>
 
+        <h2 id="start">Start here</h2>
+        <p>
+          IBEX puts your liquidity in a price band on Robinhood Chain and a keeper moves the band
+          when the price leaves it. The position stays yours; you can withdraw at any time.
+        </p>
+        <p>
+          <strong>1. Look first.</strong> Open <a href="#/pools">the pools page</a>. <i>Daily return</i> is
+          what a $1,000 balanced band netted per day over the recorded days, against simply holding the
+          two tokens. <i>Capacity</i> is how much a pool can take before you become most of its liquidity.
+        </p>
+        <p>
+          <strong>2. Try it on the past.</strong> Open a pool and press <i>Simulate</i>.
+          Pick a period, a band width and an amount, and see what that band would have done, with keeper
+          gas and IBEX&apos;s fees taken off. The past is not a forecast.
+        </p>
+        <p>
+          <strong>3. Connect and fill the gas tank.</strong> The keeper spends gas on your behalf from a
+          tank you fund; 0.002 ETH is a sensible start for a band. It is yours and you can withdraw it.
+          More in <Jump to="gas">Gas</Jump>.
+        </p>
+        <p>
+          <strong>4. Pick a band and deposit.</strong> Conservative, balanced or aggressive: wider and
+          slower, or narrower and faster. Bring both tokens or just one; the app offers to swap the
+          difference. Expect two or three wallet prompts. More in <Jump to="guide">Using IBEX</Jump> and{' '}
+          <Jump to="deposit">Ways to get in</Jump>.
+        </p>
+        <p>
+          <strong>5. Watch it.</strong> Your dashboard shows the band, the price, what the position holds
+          and what it has earned. <i>PnL</i> compares it with having held the two tokens, which is the
+          number that matters.
+        </p>
+        <p>
+          Before you put money in, read <Jump to="risk">What this does not protect you from</Jump> and{' '}
+          <Jump to="fees">Fees</Jump>.
+        </p>
+        </Sec>
+        <Sec id="what" active={active}>
         <h2 id="what">What IBEX does</h2>
         <p>
           IBEX runs concentrated liquidity positions on Robinhood Chain so you
