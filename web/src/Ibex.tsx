@@ -20,7 +20,9 @@ import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } fro
 import './ibex.css'
 // the chart library is its own chunk, fetched the first time a chart opens
 const BandChart = lazy(() => import('./BandChart'))
+const Simulator = lazy(() => import('./Simulator'))
 import { ago, Brand, since } from './ui'
+import type { SimBand } from './Simulator'
 
 /** Slippage floor on the zap's swap leg. 1% is loose enough to survive a
  *  block of drift on these books and tight enough to stop a sandwich. */
@@ -2443,6 +2445,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     ? pools.find((vp) => (byPool[vp.pool] ?? []).length > 0)?.poolId ?? null
     : chartOpen
   const toggleChart = (poolId: string) => setChartOpen(chartShown === poolId ? null : poolId)
+  // the simulator: one pool at a time; its bands are drawn on that pool's chart, which it opens
+  const [simOpen, setSimOpen] = useState<string | null>(null)
+  const [simBands, setSimBands] = useState<SimBand[] | null>(null)
 
   const recAge = recs ? ago(recs.generated) : ''
 
@@ -2545,6 +2550,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   <button className="act newpos" onClick={() => toggleChart(vp.poolId)}>
                     {chartShown === vp.poolId ? 'Hide chart' : 'Chart'}
                   </button>
+                  <button className="act newpos" onClick={() => { setSimBands(null); setSimOpen(simOpen === vp.poolId ? null : vp.poolId) }}>
+                    {simOpen === vp.poolId ? 'Hide simulator' : 'Simulate'}
+                  </button>
                 </div>
                 <div className="poolprice">
                   {st ? <>{shownPrice(vp, price).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(shownPrice(vp, price)) })} {priceLabel(vp).replace(' per ', ' / ')}</> : '…'}
@@ -2590,9 +2598,18 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                 )}
               </header>
 
-              {chartShown === vp.poolId && (
+              {(chartShown === vp.poolId || simOpen === vp.poolId) && (
                 <Suspense fallback={<div className="chartwrap"><div className="bandchart" /></div>}>
-                  <BandChart vp={vp} positions={mine} tick={st?.tick ?? null} preview={openForm === vp.poolId ? preview : null} />
+                  <BandChart vp={vp} positions={mine} tick={st?.tick ?? null} preview={openForm === vp.poolId ? preview : null}
+                    sim={simOpen === vp.poolId ? simBands : null} />
+                </Suspense>
+              )}
+              {simOpen === vp.poolId && (
+                <Suspense fallback={<div className="simbox dim">Loading the simulator…</div>}>
+                  <Simulator key={vp.poolId} vp={vp} gas={recs?.pools[vp.pool]?.gas}
+                    entryBps={charged(ownerFees, 'entryBps')} exitBps={charged(ownerFees, 'exitBps')}
+                    defaultWidthBps={recs?.pools[vp.pool]?.profiles.balanced?.width_bps} defaultDelayS={recs?.pools[vp.pool]?.profiles.balanced?.delay_s}
+                    onBands={setSimBands} />
                 </Suspense>
               )}
 

@@ -116,19 +116,87 @@ class BandPrimitive implements ISeriesPrimitive<Time> {
   }
 }
 
-export default function BandChart({ vp, positions, tick, preview }: {
+/** The simulator's bands: each one covers a stretch of TIME as well as a price range, so the
+ *  chart shows where the simulated position sat and every move the keeper would have made.
+ *  A band's ends are drawn at the nearest candles: on a daily chart a move inside one day
+ *  starts at that day's candle. */
+class SimPrimitive implements ISeriesPrimitive<Time> {
+  private bands: { from: number; to: number; lo: number; hi: number }[] = []
+  private times: number[] = []
+  private series: ISeriesApi<'Candlestick'> | null = null
+  private chart: IChartApi | null = null
+  private requestUpdate: (() => void) | null = null
+  private readonly view: IPrimitivePaneView = { zOrder: () => 'bottom', renderer: () => this.renderer() }
+
+  attached(p: SeriesAttachedParameter<Time>) {
+    this.series = p.series as ISeriesApi<'Candlestick'>
+    this.chart = p.chart as IChartApi
+    this.requestUpdate = p.requestUpdate
+  }
+  detached() { this.series = null; this.chart = null; this.requestUpdate = null }
+  paneViews() { return [this.view] }
+  autoscaleInfo() {
+    if (!this.bands.length) return null
+    return { priceRange: { minValue: Math.min(...this.bands.map((b) => b.lo)), maxValue: Math.max(...this.bands.map((b) => b.hi)) } }
+  }
+  /** `bands` in shown prices and chart time; `times` = the candles' times, ascending */
+  set(bands: { from: number; to: number; lo: number; hi: number }[], times: number[]) {
+    this.bands = bands; this.times = times; this.requestUpdate?.()
+  }
+
+  /** the last candle at or before t, clamped to the first */
+  private candleAt(t: number): number {
+    const ts = this.times
+    let a = 0, b = ts.length - 1
+    while (a < b) { const m = (a + b + 1) >> 1; if (ts[m] <= t) a = m; else b = m - 1 }
+    return ts[a]
+  }
+
+  private renderer(): IPrimitivePaneRenderer | null {
+    const s = this.series, c = this.chart, ts = this.times
+    if (!s || !c || !this.bands.length || !ts.length) return null
+    const rects: { x1: number; x2: number; top: number; bottom: number }[] = []
+    for (const b of this.bands) {
+      if (b.to < ts[0] || b.from > ts[ts.length - 1] + 86400) continue   // wholly outside the candles shown
+      const x1 = c.timeScale().timeToCoordinate(this.candleAt(b.from) as Time), x2 = c.timeScale().timeToCoordinate(this.candleAt(b.to) as Time)
+      const y1 = s.priceToCoordinate(b.hi), y2 = s.priceToCoordinate(b.lo)
+      if (x1 == null || x2 == null || y1 == null || y2 == null) continue
+      rects.push({ x1, x2: Math.max(x2, x1 + 2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) })
+    }
+    if (!rects.length) return null
+    return {
+      draw: (target) => target.useBitmapCoordinateSpace(({ context, horizontalPixelRatio, verticalPixelRatio }) => {
+        for (const r of rects) {
+          const x = Math.round(r.x1 * horizontalPixelRatio), w = Math.max(1, Math.round((r.x2 - r.x1) * horizontalPixelRatio))
+          const y = Math.round(r.top * verticalPixelRatio), h = Math.max(1, Math.round((r.bottom - r.top) * verticalPixelRatio))
+          context.fillStyle = 'rgba(178,132,255,0.16)'
+          context.fillRect(x, y, w, h)
+          context.strokeStyle = 'rgba(178,132,255,0.75)'
+          context.lineWidth = Math.max(1, Math.round(horizontalPixelRatio))
+          context.strokeRect(x + 0.5, y + 0.5, w, h)
+        }
+      }),
+    }
+  }
+}
+
+export default function BandChart({ vp, positions, tick, preview, sim }: {
   vp: VaultPool
   positions: VaultPosition[]
   /** live pool tick, null while the pool state is still loading */
   tick: number | null
   /** the deposit form's shape, drawn before it is signed (expert mode) */
   preview?: ShapeRange[] | null
+  /** the simulator's bands (ticks, unix seconds), drawn across the time each was held */
+  sim?: { from: number; to: number; lower: number; upper: number }[] | null
 }) {
   const box = useRef<HTMLDivElement>(null)
   const chart = useRef<IChartApi | null>(null)
   const candles = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const volume = useRef<ISeriesApi<'Histogram'> | null>(null)
   const bands = useRef<BandPrimitive | null>(null)
+  const simBands = useRef<SimPrimitive | null>(null)
+  const candleTimes = useRef<number[]>([])
   const lines = useRef<IPriceLine[]>([])
   const fitRef = useRef<() => void>(() => {})
   const capsRef = useRef<() => void>(() => {})
@@ -209,7 +277,9 @@ export default function BandChart({ vp, positions, tick, preview }: {
     c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 }, visible: false })
     const bp = new BandPrimitive()
     cs.attachPrimitive(bp)
-    chart.current = c; candles.current = cs; volume.current = vs; bands.current = bp
+    const sp = new SimPrimitive()
+    cs.attachPrimitive(sp)
+    chart.current = c; candles.current = cs; volume.current = vs; bands.current = bp; simBands.current = sp
     // On a resize (phone rotated, full screen, a tab that was in the
     // background while it loaded — browsers hold ResizeObserver back there, so
     // the chart is still tiny when the candles arrive) the library keeps the
@@ -286,7 +356,7 @@ export default function BandChart({ vp, positions, tick, preview }: {
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
       lines.current = []
-      chart.current = null; candles.current = null; volume.current = null; bands.current = null
+      chart.current = null; candles.current = null; volume.current = null; bands.current = null; simBands.current = null
       c.remove()
     }
   }, [vp.pool])
@@ -321,6 +391,7 @@ export default function BandChart({ vp, positions, tick, preview }: {
         const prec = pricePrecision(rows[rows.length - 1].close)
         cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 10 ** -prec } })
         cs.setData(rows.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })))
+        candleTimes.current = rows.map((r) => r.time as number)
         vs.setData(rows.map((r) => ({ time: r.time, value: r.volume, color: r.close >= r.open ? 'rgba(61,220,132,0.35)' : 'rgba(217,95,95,0.35)' })))
         if (!touched.current) fitRef.current()   // every refresh, until the user takes the view over
         else capsRef.current()                   // their view stays; the zoom cap follows the new candle count
@@ -452,6 +523,18 @@ export default function BandChart({ vp, positions, tick, preview }: {
       line(shownPrice(vp, price), inAny || positions.length === 0 ? GREEN : WARN, 'now', LineStyle.Dotted)
     }
   }, [positions, tick, price, dec0, dec1, vp, lastClose, preview])   // lastClose: re-run once candles exist, so the lines land on a scaled chart
+
+  // the simulator's bands: redrawn when the result or the candles change. Candle times are
+  // shifted to the viewer's clock (see fetchCandles), so the bands' times are shifted the same way
+  useEffect(() => {
+    const sp = simBands.current
+    if (!sp) return
+    const shift = -new Date().getTimezoneOffset() * 60
+    sp.set((sim ?? []).map((b) => {
+      const a = shownPrice(vp, tickToPrice(b.lower, dec0, dec1)), z = shownPrice(vp, tickToPrice(b.upper, dec0, dec1))
+      return { from: b.from + shift, to: b.to + shift, lo: Math.min(a, z), hi: Math.max(a, z) }
+    }), candleTimes.current)
+  }, [sim, vp, dec0, dec1, lastClose, tf])
 
   return (
     <div className="chartwrap" ref={wrap}>

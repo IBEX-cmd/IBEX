@@ -1,0 +1,183 @@
+// The Simulate panel on a pool's page (2026-11-29): replays one band over the pool's recorded
+// history in the browser (sim.ts, a port of the box's yield model) and says what it would
+// have done against simply holding the two tokens. The history is the per-pool file the box
+// publishes (scripts/sim_history.py). Display only: nothing here reads a wallet or sends a
+// transaction.
+import { useEffect, useMemo, useState } from 'react'
+import { simulate, type SimHist, type SimResult, type SimRow } from './sim'
+import { centredWidth } from './zap'
+import type { PoolGas, VaultPool } from './vaultdata'
+
+const SIM_BASE = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/sim/'
+const COLS = 'ts,tick,L,sL,rRate,pFin,f0,f1,usd0,usd1,up'
+/** the vault's own cap on a band's width (maxRangeWidthBps) */
+const WIDTH_MAX_BPS = 24000
+const SPANS = [{ d: 1, label: '1 day' }, { d: 3, label: '3 days' }, { d: 7, label: '7 days' }, { d: 14, label: '14 days' }, { d: 30, label: '30 days' }]
+const DELAYS = [{ s: 0, label: 'No delay' }, { s: 300, label: '5 min' }, { s: 900, label: '15 min' }, { s: 3600, label: '1 hour' }, { s: 14400, label: '4 hours' }, { s: 86400, label: '24 hours' }]
+
+/** A band the simulated position held, in ticks, for the chart: from / to in unix seconds. */
+export interface SimBand { from: number; to: number; lower: number; upper: number }
+
+/** The published history of one pool, or null when there is none or it is not the shape this
+ *  build reads. Every row is checked: the engine must never be handed a malformed number. */
+async function fetchHist(pool: string, signal: AbortSignal): Promise<SimHist | null> {
+  const r = await fetch(`${SIM_BASE}${pool.toLowerCase()}.json`, { signal })
+  if (r.status === 404) return null
+  if (!r.ok) throw new Error(`history ${r.status}`)
+  const j = await r.json() as SimHist
+  const m = j?.meta
+  if (j?.v !== 1 || !Array.isArray(j.cols) || j.cols.join(',') !== COLS || !Array.isArray(j.rows) || !m) return null
+  if (typeof j.pool !== 'string' || j.pool.toLowerCase() !== pool.toLowerCase()) return null
+  if (![m.dec0, m.dec1, m.tickSpacing].every((v) => Number.isInteger(v) && v >= 0 && v <= 100000) || m.tickSpacing < 1 || typeof m.gauged !== 'boolean') return null
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v)
+  const opt = (v: unknown) => v === null || num(v)
+  let last = 0
+  const rows: SimRow[] = []
+  for (const x of j.rows as unknown[]) {
+    if (!Array.isArray(x) || x.length !== 11) return null
+    const ok = num(x[0]) && Number.isInteger(x[1]) && num(x[2]) && x[2] > 0 && opt(x[3]) && opt(x[4]) && opt(x[5]) && opt(x[6]) && opt(x[7])
+      && num(x[8]) && x[8] >= 0 && num(x[9]) && x[9] >= 0 && num(x[10]) && x[10] >= 0 && x[0] > last
+    if (!ok) return null
+    last = x[0]
+    rows.push(x as SimRow)
+  }
+  return rows.length >= 2 ? { ...j, rows } : null
+}
+
+const usd = (v: number) => {
+  const a = Math.abs(v)
+  return `${v < 0 ? '−' : ''}$${a.toLocaleString(undefined, { minimumFractionDigits: a < 100 ? 2 : 0, maximumFractionDigits: a < 100 ? 2 : 0 })}`
+}
+const signed = (v: number) => (v >= 0 ? '+' : '') + usd(v)
+const pct = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(Math.abs(v) < 10 ? 2 : 1)}%`
+
+export default function Simulator({ vp, gas, entryBps, exitBps, defaultWidthBps, defaultDelayS, onBands }: {
+  vp: VaultPool
+  /** the pool's metered keeper gas per move, from the band file; undefined = no gas line */
+  gas?: PoolGas
+  /** IBEX's fees as this visitor is charged them */
+  entryBps: number; exitBps: number
+  /** where the controls start: the balanced card's band when the pool has one */
+  defaultWidthBps?: number; defaultDelayS?: number
+  /** every band the simulated position held, for the chart; null when there is no result */
+  onBands: (b: SimBand[] | null) => void
+}) {
+  const [hist, setHist] = useState<SimHist | null | undefined>(undefined)   // undefined = loading
+  const [err, setErr] = useState('')
+  const [days, setDays] = useState(7)
+  const [widthPct, setWidthPct] = useState(() => String((defaultWidthBps ?? 1000) / 100))
+  const [delayS, setDelayS] = useState(defaultDelayS ?? 900)
+  const [amount, setAmount] = useState('1000')
+  const [staked, setStaked] = useState(true)
+  const [more, setMore] = useState(false)
+
+  useEffect(() => {
+    const ctl = new AbortController()
+    setHist(undefined); setErr('')
+    fetchHist(vp.pool, ctl.signal).then((h) => { if (!ctl.signal.aborted) setHist(h) })
+      .catch((e) => { if (!ctl.signal.aborted) { setHist(null); setErr(String((e as Error)?.message ?? e).slice(0, 80)) } })
+    return () => ctl.abort()
+  }, [vp.pool])
+
+  const widthBps = Number(widthPct) * 100
+  const size = Number(amount)
+  const widthOk = Number.isFinite(widthBps) && widthBps > 0 && widthBps <= WIDTH_MAX_BPS
+  const sizeOk = Number.isFinite(size) && size >= 1 && size <= 1e9
+  // the band the deposit form would mint for this width: whole spacings, an odd count when narrow
+  const ticks = widthOk ? centredWidth(Math.max(widthBps, vp.tickSpacing), vp.tickSpacing, WIDTH_MAX_BPS) : 0
+  const spacings = ticks / vp.tickSpacing
+
+  const out = useMemo(() => {
+    if (!hist || !widthOk || !sizeOk || spacings < 1) return null
+    const end = hist.rows[hist.rows.length - 1][0]
+    const startTs = end - days * 86400
+    const r: SimResult | null = simulate(hist, { widthSpacings: spacings, sizeUsd: size, delayS, startTs, staked })
+    if (!r) return null
+    // keeper gas the way the band file prices it: a move is a tracking call plus the re-cut, an
+    // exit that came back by itself is two tracking calls
+    const wobbles = Math.max(r.exits - r.rebalances, 0)
+    const gasUsd = gas ? (r.rebalances * (gas.rebalance_gas + gas.track_gas) + wobbles * 2 * gas.track_gas) * gas.gwei * 1e9 * gas.eth_usd / 1e18 : null
+    // IBEX's fees: entry on what the deposit takes, exit on the principal the close pays out
+    const entryUsd = size * entryBps / 1e4, exitUsd = r.finalUsd * exitBps / 1e4
+    return { r, gasUsd, entryUsd, exitUsd, after: r.netUsd - (gasUsd ?? 0) - entryUsd - exitUsd }
+  }, [hist, widthOk, sizeOk, spacings, size, delayS, days, staked, gas, entryBps, exitBps])
+
+  // the bands go up to the chart; cleared when the panel closes or there is no result
+  useEffect(() => {
+    if (!out) { onBands(null); return }
+    const b = out.r.bands
+    onBands(b.map(([from, lower, upper], i) => ({ from, to: i + 1 < b.length ? b[i + 1][0] : out.r.toTs, lower, upper })))
+  }, [out, onBands])
+  useEffect(() => () => onBands(null), [onBands])
+
+  if (hist === undefined) return <div className="simbox dim">Loading this pool&apos;s recorded history…</div>
+  if (hist === null) {
+    return <div className="simbox dim">{err ? `The recorded history could not be loaded (${err}). Try again in a minute.` : 'No recorded history is published for this pool yet, so there is nothing to replay.'}</div>
+  }
+  const span = (hist.rows[hist.rows.length - 1][0] - hist.rows[0][0]) / 86400
+  const r = out?.r
+  const income = r ? r.emissionsUsd + r.feesUsd : 0
+  const vsHold = r ? r.finalUsd - r.hodlUsd : 0
+  return (
+    <div className="simbox">
+      <div className="simrow">
+        <label>Start
+          <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            {SPANS.filter((s) => s.d <= Math.max(1, Math.ceil(span))).map((s) => <option key={s.d} value={s.d}>{s.label} ago</option>)}
+          </select>
+        </label>
+        <label>Band width %
+          <input value={widthPct} inputMode="decimal" onChange={(e) => setWidthPct(e.target.value.trim())} aria-invalid={!widthOk} />
+        </label>
+        <label>Rebalance delay
+          <select value={delayS} onChange={(e) => setDelayS(Number(e.target.value))}>
+            {DELAYS.map((d) => <option key={d.s} value={d.s}>{d.label}</option>)}
+          </select>
+        </label>
+        <label>Amount $
+          <input value={amount} inputMode="decimal" onChange={(e) => setAmount(e.target.value.trim())} aria-invalid={!sizeOk} />
+        </label>
+        {hist.meta.gauged && (
+          <label>Earn
+            <select value={staked ? 'up' : 'fees'} onChange={(e) => setStaked(e.target.value === 'up')}>
+              <option value="up">UP emissions</option>
+              <option value="fees">Swap fees</option>
+            </select>
+          </label>
+        )}
+      </div>
+      {!widthOk && <div className="warn simnote">Enter a band width between {(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 2)}% and {WIDTH_MAX_BPS / 100}%.</div>}
+      {!sizeOk && <div className="warn simnote">Enter an amount of at least $1.</div>}
+      {widthOk && sizeOk && !r && <div className="dim simnote">Not enough recorded history in that window to replay this band.</div>}
+      {r && out && (
+        <>
+          <div className="simresult">
+            Over {r.days.toFixed(r.days < 10 ? 1 : 0)} days, {usd(size)} in a {(ticks / 100).toFixed(ticks >= 1000 ? 0 : 1)}% band would be{' '}
+            <b>{usd(r.finalUsd + income)}</b> with its income, against <b>{usd(r.hodlUsd)}</b> for just holding the two tokens:{' '}
+            <b className={r.netUsd >= 0 ? 'ok' : 'warn'}>{signed(r.netUsd)} ({pct(100 * r.netUsd / size)})</b>
+            <span className="dim"> · after keeper gas and IBEX&apos;s fees{' '}
+              <b className={out.after >= 0 ? 'ok' : 'warn'}>{signed(out.after)}</b></span>
+            {' '}<button className="linkbtn" onClick={() => setMore(!more)} aria-expanded={more}>{more ? 'Hide detail' : 'Detail'}</button>
+          </div>
+          {more && (
+            <div className="simdetail dim">
+              <span>Income {usd(income)} ({hist.meta.gauged && staked ? 'UP emissions' : 'swap fees'})</span>
+              <span>Position against holding {signed(vsHold)}</span>
+              <span>{r.rebalances} rebalance{r.rebalances === 1 ? '' : 's'} · in range {r.inRangePct.toFixed(0)}% of the time</span>
+              <span>Keeper gas {out.gasUsd == null ? 'not known for this pool' : `≈ ${usd(out.gasUsd)}`}</span>
+              <span>IBEX fees ≈ {usd(out.entryUsd + out.exitUsd)}{entryBps + exitBps > 0 ? ` (${entryBps / 100}% in, ${exitBps / 100}% out)` : ''}</span>
+              {r.bookSharePct >= 5 && <span className="warn">This amount would be {r.bookSharePct.toFixed(0)}% of the liquidity in range: the income figure is less reliable at that size</span>}
+              {r.feeCappedIntervals > 0 && <span>{r.feeCappedIntervals} fee reading{r.feeCappedIntervals === 1 ? '' : 's'} looked implausible and {r.feeCappedIntervals === 1 ? 'was' : 'were'} cut to 1% of the deposit</span>}
+              {hist.meta.gauged && !staked && !r.feesIfUnstakedMeasurable && <span className="warn">Most of this pool&apos;s liquidity is staked, so its swap fees could not be measured: the income shown is a floor</span>}
+            </div>
+          )}
+        </>
+      )}
+      <div className="dim simnote">
+        A replay of this pool&apos;s recorded history in 5-minute steps, with the keeper&apos;s rebalances as the vault makes them; the purple
+        boxes on the chart are the bands the position held. Income is an estimate; a plain band only (no shapes, no stop). The past is
+        not a forecast.
+      </div>
+    </div>
+  )
+}

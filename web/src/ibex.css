@@ -427,3 +427,13 @@ button.act.newpos { margin-left: 12px; }
 .pfilters .pfcheck { color: var(--ib-text, #dfe7e2); }
 .addpool { font-size: 13px; color: var(--ib-green, #3ddc84); text-decoration: none; border: 1px solid var(--ib-green-dim, #1f7a4c); border-radius: 8px; padding: 7px 14px; white-space: nowrap; }
 .addpool:hover { border-color: var(--ib-green, #3ddc84); }
+/* the Simulate panel under a pool's chart (2026-11-29) */
+.simbox { margin: 8px 0 4px; padding: 10px 12px; border: 1px solid var(--ib-line, #1e2b25); border-radius: 10px; font-size: 13px; }
+.simrow { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; color: var(--ib-dim, #8b9a92); font-size: 12px; }
+.simrow label { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.simrow select, .simrow input { background: var(--ib-bg, #0b0f0d); color: var(--ib-text, #dfe7e2); border: 1px solid var(--ib-line, #1e2b25); border-radius: 6px; padding: 4px 6px; font: inherit; }
+.simrow input { width: 76px; font-variant-numeric: tabular-nums; }
+.simrow input[aria-invalid="true"] { border-color: var(--ib-red, #e06c6c); }
+.simresult { margin-top: 10px; line-height: 1.6; font-variant-numeric: tabular-nums; }
+.simdetail { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; }
+.simnote { margin-top: 8px; font-size: 12px; line-height: 1.5; }
