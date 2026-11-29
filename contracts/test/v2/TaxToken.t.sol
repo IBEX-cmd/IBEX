@@ -3,6 +3,12 @@ pragma solidity ^0.8.20;
 
 import "./Listing.t.sol";
 
+import { KeeperFacet } from "../../src/v2/facets/KeeperFacet.sol";
+import { RewardsFacet } from "../../src/v2/facets/RewardsFacet.sol";
+interface ISwapRouterLike2 {
+    struct ExactInputSingleParams { address tokenIn; address tokenOut; int24 tickSpacing; address recipient; uint256 deadline; uint256 amountIn; uint256 amountOutMinimum; uint160 sqrtPriceLimitX96; }
+    function exactInputSingle(ExactInputSingleParams calldata) external payable returns (uint256);
+}
 interface INFPMLike {
     struct MintParams { address token0; address token1; int24 tickSpacing; int24 tickLower; int24 tickUpper; uint256 amount0Desired; uint256 amount1Desired; uint256 amount0Min; uint256 amount1Min; address recipient; uint256 deadline; uint160 sqrtPriceX96; }
     function mint(MintParams calldata) external payable returns (uint256, uint128, uint256, uint256);
@@ -88,5 +94,61 @@ contract TaxTokenTest is ListingTest {
         (bool ok,) = _deposit();
         assertFalse(ok);
         assertEq(tx_.balanceOf(alice), a); assertEq(other.balanceOf(alice), b); assertEq(tx_.balanceOf(d), 0);
+    }
+
+    address constant ROUTER_ = 0xC062b870E813fcA720f1e002c234369Ab3aB9415;
+    function _swap(address tin, address tout, uint256 amt) internal {
+        address bob = makeAddr("bob");
+        PlainToken(tin).mint(bob, amt);
+        vm.startPrank(bob);
+        PlainToken(tin).approve(ROUTER_, type(uint256).max);
+        ISwapRouterLike2(ROUTER_).exactInputSingle(ISwapRouterLike2.ExactInputSingleParams(tin, tout, SPACING, bob, vm.getBlockTimestamp() + 600, amt, 0, 0));
+        vm.stopPrank();
+    }
+
+    /// A buy tax, and the keeper moves the band: the collect arrives 5% short of the venue's figures.
+    function test_tax_onThePoolsPayouts_theKeeperRebalances() public {
+        _make(2);
+        vm.prank(alice);
+        uint256 pos = pf.deposit(tid, 10 ether, 10 ether, 2000, 0, true, false, vm.getBlockTimestamp() + 600, address(0));
+        // someone else's residual of the tax token sits in the vault: it must not be spent on alice's re-mint
+        tx_.mint(d, 3 ether);
+        // other people's liquidity across a wide range, so a sale moves the price without emptying the pool
+        (address t0, address t1) = address(tx_) < address(other) ? (address(tx_), address(other)) : (address(other), address(tx_));
+        vm.prank(alice);
+        INFPMLike(UP_NFPM).mint(INFPMLike.MintParams(t0, t1, SPACING, -20000, 20000, 300 ether, 300 ether, 0, 0, alice, vm.getBlockTimestamp() + 600, 0));
+        _swap(address(tx_), address(other), 120 ether);       // the tax token is sold: the price leaves the band and the position holds only the tax token
+        skip(6 minutes);
+        vm.startPrank(keeper);
+        KeeperFacet(d).executeKeeperAction(pos, 1);
+        KeeperFacet(d).executeKeeperAction(pos, 2);
+        vm.stopPrank();
+        assertEq(tx_.balanceOf(d), 3 ether, "the re-mint drew on (or added to) the vault's pooled balance of the token");
+        skip(61);
+        uint256 a = tx_.balanceOf(alice); uint256 b = other.balanceOf(alice);
+        vm.prank(alice);
+        pf.withdraw(pos, false);
+        assertGt(tx_.balanceOf(alice) - a + other.balanceOf(alice) - b, 0);
+        assertEq(tx_.balanceOf(d), 3 ether, "the exit drew on the vault's pooled balance of the token");
+    }
+
+    /// A buy tax, and the owner harvests swap fees: the fees arrive short of the venue's figures,
+    /// and the owner is paid what arrived, not the figure.
+    function test_tax_onThePoolsPayouts_aHarvestPaysWhatArrived() public {
+        _make(2);
+        vm.prank(alice);
+        uint256 pos = pf.deposit(tid, 10 ether, 10 ether, 2000, 0, false, false, vm.getBlockTimestamp() + 600, address(0));
+        tx_.mint(d, 3 ether);                                 // someone else's residual
+        (address t0, address t1) = address(tx_) < address(other) ? (address(tx_), address(other)) : (address(other), address(tx_));
+        vm.prank(alice);
+        INFPMLike(UP_NFPM).mint(INFPMLike.MintParams(t0, t1, SPACING, -20000, 20000, 300 ether, 300 ether, 0, 0, alice, vm.getBlockTimestamp() + 600, 0));
+        // trades both ways inside the band leave fees in both tokens
+        _swap(address(tx_), address(other), 5 ether);
+        _swap(address(other), address(tx_), 5 ether);
+        uint256 a = tx_.balanceOf(alice);
+        vm.prank(alice);
+        RewardsFacet(d).harvest(pos);
+        assertGt(tx_.balanceOf(alice), a, "no fee in the tax token reached the owner");
+        assertEq(tx_.balanceOf(d), 3 ether, "the harvest drew on the vault's pooled balance of the token");
     }
 }

@@ -226,7 +226,7 @@ contract ShapeKeeperFacet is PositionBase {
             oldIds[i] = tid;
             (uint256 rw, uint256 f0, uint256 f1) = _unstake(pc, pos.ranges[i].manager, tid);
             rewards += rw; fees0 += f0; fees1 += f1;
-            (uint256 c0, uint256 c1) = pc.positionAdapter.collect(tid, address(this));
+            (uint256 c0, uint256 c1) = _collectHere(pc, tid);
             fees0 += c0; fees1 += c1;
         }
         (pos.cumulativeFees0, pos.cumulativeFees1, pos.cumulativeRewards,,) =
@@ -236,7 +236,7 @@ contract ShapeKeeperFacet is PositionBase {
             (,,,,, uint128 liq) = pc.positionAdapter.getPosition(tid);
             if (liq > 0) {
                 pc.positionAdapter.decreaseLiquidity(tid, liq, 0, 0, block.timestamp + 1 hours);
-                (uint256 a0, uint256 a1) = pc.positionAdapter.collect(tid, address(this));
+                (uint256 a0, uint256 a1) = _collectHere(pc, tid);
                 tot0 += a0; tot1 += a1;
             }
             delete s.nftToPosition[LibAppStorage.nftKey(pos.ranges[i].manager, tid)];
@@ -387,7 +387,7 @@ contract ShapeKeeperFacet is PositionBase {
         uint256 tid = rs.tokenId;
         IRewardAdapter via = _stakedVia(pc, rs.manager, tid);   // before the unstake clears the note (gate 2 M-1)
         (uint256 rewards, uint256 fees0, uint256 fees1) = _unstake(pc, rs.manager, tid);
-        (uint256 c0, uint256 c1) = pc.positionAdapter.collect(tid, address(this));
+        (uint256 c0, uint256 c1) = _collectHere(pc, tid);
         fees0 += c0; fees1 += c1;
         uint256 total0; uint256 total1;
         (,,, total0, total1) = SnuggleRebalanceLib.processAllEarnings(_earnings(positionId, pos, pc, via, rewards, fees0, fees1));
@@ -442,14 +442,14 @@ contract ShapeKeeperFacet is PositionBase {
         // the sale pull more than the diamond holds on every partially filled order)
         IRewardAdapter via = _stakedVia(pc, rs.manager, tid);
         (uint256 rewards, uint256 fees0, uint256 fees1) = _unstake(pc, rs.manager, tid);
-        (uint256 c0, uint256 c1) = pc.positionAdapter.collect(tid, address(this));
+        (uint256 c0, uint256 c1) = _collectHere(pc, tid);
         SnuggleRebalanceLib.processAllEarnings(_earnings(positionId, pos, pc, via, rewards, fees0 + c0, fees1 + c1));
         // the principal, collected HERE instead of to the owner: the sale needs it
         uint256 have0; uint256 have1;
         (,,,,, uint128 liq) = pc.positionAdapter.getPosition(tid);
         if (liq > 0) {
             pc.positionAdapter.decreaseLiquidity(tid, liq, 0, 0, block.timestamp + 1 hours);
-            (have0, have1) = pc.positionAdapter.collect(tid, address(this));
+            (have0, have1) = _collectHere(pc, tid);
         }
         // a sell holds token0, a buy holds token1: that is what gets sold, into the other
         (address tokenIn, address tokenOut) = sell ? (pc.token0, pc.token1) : (pc.token1, pc.token0);

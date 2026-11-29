@@ -138,7 +138,7 @@ contract RewardsFacet is PositionBase {
         for (uint256 i = 0; i < pos.ranges.length; i++) {
             uint256 tid = pos.ranges[i].tokenId;
             if (_isStaked(pc, pos.ranges[i].manager, tid)) revert UseClaimStakingRewards();
-            (uint256 f0, uint256 f1) = pc.positionAdapter.collect(tid, address(this));
+            (uint256 f0, uint256 f1) = _collectHere(pc, tid);
             fees0 += f0; fees1 += f1;
         }
         if (fees0 == 0 && fees1 == 0) revert NoFeesToHarvest();

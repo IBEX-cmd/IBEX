@@ -127,7 +127,7 @@ contract PositionFacet is PositionBase {
             uint256 tid = pos.ranges[i].tokenId;
             (uint256 rw, uint256 f0, uint256 f1) = _unstake(pc, pos.ranges[i].manager, tid);
             rewards += rw; fees0 += f0; fees1 += f1;
-            (uint256 c0, uint256 c1) = pc.positionAdapter.collect(tid, address(this));
+            (uint256 c0, uint256 c1) = _collectHere(pc, tid);
             fees0 += c0; fees1 += c1;
         }
         // leg 3: one earnings split for the whole position (performance fee, referral, remainder to owner)

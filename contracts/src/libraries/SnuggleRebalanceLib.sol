@@ -313,7 +313,7 @@ library SnuggleRebalanceLib {
         // Amount returned is deterministic for the current tick. Slippage protection is on the mint (Step 6).
         (,,,,, uint128 liquidity) = ctx.adapter.getPosition(tokenId);
         ctx.adapter.decreaseLiquidity(tokenId, liquidity, 0, 0, block.timestamp + 1 hours);
-        (uint256 amount0, uint256 amount1) = ctx.adapter.collect(tokenId, address(this));
+        (uint256 amount0, uint256 amount1) = _collectArrived(ctx.adapter, ctx.token0, ctx.token1, tokenId);
 
         // Step 4: Total amounts (principal + compounded fees)
         uint256 remainingAmount0 = amount0 + compound0;
@@ -404,7 +404,7 @@ library SnuggleRebalanceLib {
 
         (,,,,, uint128 liquidity) = ctx.adapter.getPosition(tokenId);
         ctx.adapter.decreaseLiquidity(tokenId, liquidity, 0, 0, block.timestamp + 1 hours);
-        (uint256 amount0, uint256 amount1) = ctx.adapter.collect(tokenId, address(this));
+        (uint256 amount0, uint256 amount1) = _collectArrived(ctx.adapter, ctx.token0, ctx.token1, tokenId);
         uint256 remainingAmount0 = amount0 + compound0;
         uint256 remainingAmount1 = amount1 + compound1;
 
@@ -514,7 +514,7 @@ library SnuggleRebalanceLib {
         }
 
         // Step 1: Collect accrued trading fees to vault
-        (uint256 collectFees0, uint256 collectFees1) = ctx.adapter.collect(tokenId, address(this));
+        (uint256 collectFees0, uint256 collectFees1) = _collectArrived(ctx.adapter, ctx.token0, ctx.token1, tokenId);
 
         // Combine trading fees from unstake (PancakeSwap) and collect (Uniswap/Aerodrome)
         uint256 fees0 = ctx.unstakeFees0 + collectFees0;
@@ -581,6 +581,21 @@ library SnuggleRebalanceLib {
     ///      NOT catch the empty-returndata decode revert for a no-return token (verified under solc
     ///      0.8.33/via-IR), which would revert the whole withdraw and trap principal — the very thing the
     ///      wrap exists to prevent. This low-level form (same return-check as SafeERC20) closes that gap.
+    /// Collect a position's owed tokens to this vault and return what ARRIVED: the balance delta
+    /// around the call, not the venue's own figures. A token that takes a cut when the pool pays
+    /// out (a buy tax) arrives short of those figures; re-minting or paying out the figure would
+    /// draw the difference from other positions' residuals held here, or revert when there are
+    /// none. (2026-11, with public listing; PositionBase._collectHere is the facets' twin.)
+    function _collectArrived(IPositionAdapter adapter, address token0, address token1, uint256 tokenId)
+        private returns (uint256 got0, uint256 got1)
+    {
+        uint256 b0 = IERC20(token0).balanceOf(address(this));
+        uint256 b1 = IERC20(token1).balanceOf(address(this));
+        adapter.collect(tokenId, address(this));
+        got0 = IERC20(token0).balanceOf(address(this)) - b0;
+        got1 = IERC20(token1).balanceOf(address(this)) - b1;
+    }
+
     function _tryTransfer(address token, address to, uint256 amount) internal returns (bool) {
         (bool success, bytes memory data) = token.call(abi.encodeWithSelector(IERC20.transfer.selector, to, amount));
         // V35-01: decode the return word as uint256 (total — any 32 bytes is valid), NOT as bool.
