@@ -52,6 +52,8 @@ contract AdminFacet is Base {
         IERC721(nftManager).setApprovalForAll(positionAdapter, true);
         IERC20(token0).forceApprove(positionAdapter, type(uint256).max);
         IERC20(token1).forceApprove(positionAdapter, type(uint256).max);
+        s.approvalRevoked[token0][positionAdapter] = false;
+        s.approvalRevoked[token1][positionAdapter] = false;
         // the StakingManager's fee helper pays owners' trading fees out of this vault by
         // allowance; V1 granted it through "phantom" listings per token pair, and a pool
         // whose tokens lacked one stranded its owners' fees silently (gate review). Grant
@@ -61,6 +63,8 @@ contract AdminFacet is Base {
             if (helper != address(0)) {
                 IERC20(token0).forceApprove(helper, type(uint256).max);
                 IERC20(token1).forceApprove(helper, type(uint256).max);
+                s.approvalRevoked[token0][helper] = false;
+                s.approvalRevoked[token1][helper] = false;
             }
         }
         s.allowedPositionManagers[nftManager] = true;
@@ -180,6 +184,8 @@ contract AdminFacet is Base {
 
     function emergencyRevokeApproval(address token, address spender) external onlyAdminSatellite {
         IERC20(token).forceApprove(spender, 0);
+        // remembered, so a public listing cannot grant it back (ListingFacet); an admin listing can
+        s.approvalRevoked[token][spender] = true;
         emit ApprovalRevoked(token, spender);
     }
 

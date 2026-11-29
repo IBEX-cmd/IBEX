@@ -5,6 +5,12 @@ import "./Listing.t.sol";
 
 import { KeeperFacet } from "../../src/v2/facets/KeeperFacet.sol";
 import { RewardsFacet } from "../../src/v2/facets/RewardsFacet.sol";
+import { StrategyFacet } from "../../src/v2/facets/StrategyFacet.sol";
+import { FundsFacet } from "../../src/v2/facets/FundsFacet.sol";
+import { LibShapes } from "../../src/v2/libraries/LibShapes.sol";
+import { Strategy } from "../../src/v2/AppStorage.sol";
+import { IbexZap } from "../../src/IbexZap.sol";
+import { StopInit } from "../../src/v2/StopInit.sol";
 interface ISwapRouterLike2 {
     struct ExactInputSingleParams { address tokenIn; address tokenOut; int24 tickSpacing; address recipient; uint256 deadline; uint256 amountIn; uint256 amountOutMinimum; uint160 sqrtPriceLimitX96; }
     function exactInputSingle(ExactInputSingleParams calldata) external payable returns (uint256);
@@ -150,5 +156,110 @@ contract TaxTokenTest is ListingTest {
         RewardsFacet(d).harvest(pos);
         assertGt(tx_.balanceOf(alice), a, "no fee in the tax token reached the owner");
         assertEq(tx_.balanceOf(d), 3 ether, "the harvest drew on the vault's pooled balance of the token");
+    }
+
+    // ---------- shapes, limit orders, stops and the owner's remint on a buy-tax token ----------
+    // Each starts with another holder's residual of the tax token in the vault and ends with it
+    // untouched: what the pool paid out short was not made up from it.
+
+    StrategyFacet sf_; IbexZap zap_;
+    function _shapes() internal {
+        V2Deploy.addStrategyFacet(o.diamond);
+        sf_ = StrategyFacet(d);
+        _make(2);
+        zap_ = new IbexZap();
+        zap_.setRouter(ROUTER_, true);
+        address[] memory adps = new address[](1); adps[0] = address(posAdp);
+        address[] memory routers = new address[](1); routers[0] = ROUTER_;
+        uint8[] memory kinds = new uint8[](1); kinds[0] = 1;
+        IDiamondCut(d).diamondCut(new IDiamondCut.FacetCut[](0), address(new StopInit()), abi.encodeCall(StopInit.init, (address(zap_), adps, routers, kinds)));
+        tx_.mint(d, 3 ether);                                     // someone else's residual
+        // other people's liquidity across a wide range, so a sale moves the price without emptying the pool
+        (address t0, address t1) = _sorted();
+        vm.prank(alice);
+        INFPMLike(UP_NFPM).mint(INFPMLike.MintParams(t0, t1, SPACING, -20000, 20000, 300 ether, 300 ether, 0, 0, alice, vm.getBlockTimestamp() + 600, 0));
+    }
+    function _sorted() internal view returns (address t0, address t1) {
+        (t0, t1) = address(tx_) < address(other) ? (address(tx_), address(other)) : (address(other), address(tx_));
+    }
+    function _taxIs0() internal view returns (bool) { return address(tx_) < address(other); }
+    function _untouched(string memory what) internal view {
+        assertEq(tx_.balanceOf(d), 3 ether, what);
+        assertEq(other.balanceOf(d), 0, "the plain token was left in the vault");
+    }
+    function _shape(Strategy st, uint256 a0, uint256 a1, int24 width, uint8 shells, LibShapes.Side side) internal view returns (StrategyFacet.ShapeParams memory p) {
+        p = StrategyFacet.ShapeParams({ poolId: tid, strategy: st, amount0Desired: a0, amount1Desired: a1, widthSpacings: width, shells: shells,
+            side: side, rebalanceDelay: 0, autoSnuggle: true, autoCompound: false, closeOnFill: false, expiry: 0,
+            deadline: vm.getBlockTimestamp() + 600, ref: address(0) });
+    }
+
+    function test_tax_onThePoolsPayouts_theKeeperRebalancesACurve() public {
+        _shapes();
+        vm.prank(alice);
+        uint256 pos = sf_.depositShape(_shape(Strategy.Curve, 10 ether, 10 ether, 2, 2, LibShapes.Side.Buy));
+        _swap(address(tx_), address(other), 150 ether);          // the tax token is sold: the price leaves every shell, the group holds only the tax token
+        skip(6 minutes);
+        vm.startPrank(keeper);
+        KeeperFacet(d).executeKeeperAction(pos, 1);
+        KeeperFacet(d).executeKeeperAction(pos, 2);
+        vm.stopPrank();
+        _untouched("the group re-mint drew on the vault's pooled balance of the token");
+        skip(61);
+        vm.prank(alice);
+        pf.withdraw(pos, false);
+        _untouched("the group's exit drew on the vault's pooled balance of the token");
+    }
+
+    function test_tax_onThePoolsPayouts_aLimitOrderThatBoughtTheTaxToken_closesOnFill() public {
+        _shapes();
+        // an order that pays in the plain token and fills into the tax token, so its close collects the tax token
+        StrategyFacet.ShapeParams memory p = _taxIs0()
+            ? _shape(Strategy.Limit, 0, 5 ether, 2, 0, LibShapes.Side.Buy)
+            : _shape(Strategy.Limit, 5 ether, 0, 2, 0, LibShapes.Side.Sell);
+        p.closeOnFill = true;
+        vm.prank(alice);
+        uint256 pos = sf_.depositShape(p);
+        uint256 a = tx_.balanceOf(alice);
+        _swap(address(tx_), address(other), 150 ether);          // sold through the whole order
+        skip(6 minutes);
+        vm.prank(keeper);
+        KeeperFacet(d).executeKeeperAction(pos, 4);
+        assertEq(pf.positionOwner(pos), address(0), "closed");
+        assertGt(tx_.balanceOf(alice), a, "the owner received the tax token the order bought");
+        _untouched("the limit close drew on the vault's pooled balance of the token");
+    }
+
+    function test_tax_onThePoolsPayouts_aStopSellsWhatArrived() public {
+        _shapes();
+        vm.prank(alice);
+        uint256 pos = pf.deposit(tid, 10 ether, 10 ether, 2000, 0, false, false, vm.getBlockTimestamp() + 600, address(0));
+        Position memory p = pf.getPosition(pos);
+        // the stop sits beyond the band on the side where the band ends up holding only the tax token
+        int24 stopTick = _taxIs0() ? p.ranges[0].lower - 400 : p.ranges[0].upper + 400;
+        vm.prank(alice);
+        sf_.setStop(pos, stopTick, 500);
+        uint256 a = tx_.balanceOf(alice); uint256 b = other.balanceOf(alice);
+        _swap(address(tx_), address(other), 200 ether);          // through the band and past the stop
+        skip(6 minutes);
+        vm.prank(keeper);
+        KeeperFacet(d).executeKeeperAction(pos, 5);
+        assertEq(pf.positionOwner(pos), address(0), "closed");
+        // (the swap fees the band earned in the tax token are paid to the owner as they are, not sold)
+        assertLt(tx_.balanceOf(alice) - a, 0.1 ether, "the band's tax tokens were not sold");
+        assertGt(other.balanceOf(alice), b, "...for the plain token");
+        _untouched("the stop drew on the vault's pooled balance of the token");
+        assertEq(tx_.balanceOf(address(zap_)), 0); assertEq(other.balanceOf(address(zap_)), 0);
+    }
+
+    function test_tax_onThePoolsPayouts_theOwnersRemint() public {
+        _shapes();
+        vm.prank(alice);
+        uint256 pos = pf.deposit(tid, 10 ether, 10 ether, 2000, 0, false, false, vm.getBlockTimestamp() + 600, address(0));
+        skip(61);
+        vm.startPrank(alice);
+        FundsFacet(d).updateParameters(pos, 0, 3000, false, false);
+        KeeperFacet(d).remint(pos);
+        vm.stopPrank();
+        _untouched("the remint drew on the vault's pooled balance of the token");
     }
 }

@@ -47,6 +47,7 @@ contract ListingFacet is Base {
     error TokenRefused();          // not a contract, or a contract the vault trusts in another role
     error WrongListingFee();       // msg.value is not the listing fee
     error ListingFeeNotPaid();     // the treasury refused the fee
+    error ApprovalWithheld();      // the admin revoked this token's allowance to the adapter or the fee helper: only an admin listing restores it
 
     event CommunityPoolListed(bytes32 indexed poolId, address indexed pool, address indexed lister,
         address token0, address token1, uint24 fee, int24 tickSpacing, address positionAdapter, address rewardAdapter);
@@ -101,11 +102,15 @@ contract ListingFacet is Base {
         // the same ERC-20 grants an admin listing makes for the two tokens. No NFT operator right is
         // ever granted here: the adapter's was checked by ListingInit, the reward adapter's is checked
         // in _liveRewardAdapter, and an admin revoke of either stands until the admin undoes it.
+        // an allowance the admin revoked (emergencyRevokeApproval) is a brake: a listing that would
+        // set it back to max is refused whole
+        if (s.approvalRevoked[token0][positionAdapter] || s.approvalRevoked[token1][positionAdapter]) revert ApprovalWithheld();
         IERC20(token0).forceApprove(positionAdapter, type(uint256).max);
         IERC20(token1).forceApprove(positionAdapter, type(uint256).max);
         if (s.stakingManager != address(0)) {
             address helper = address(StakingManager(s.stakingManager).feeTransferHelper());
             if (helper != address(0)) {
+                if (s.approvalRevoked[token0][helper] || s.approvalRevoked[token1][helper]) revert ApprovalWithheld();
                 IERC20(token0).forceApprove(helper, type(uint256).max);
                 IERC20(token1).forceApprove(helper, type(uint256).max);
             }

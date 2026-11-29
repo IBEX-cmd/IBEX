@@ -11,11 +11,13 @@ interface IERC721Min { function isApprovedForAll(address owner, address operator
 ///         that brings the facet in. There is no setter (the satellite admits no new
 ///         selectors): opening or closing a venue, or changing the fee, is another cut
 ///         (queue -> 1 h -> execute) with this initializer. Running it again is safe: it
-///         only sets what it is given, and `open = false` closes a venue.
+///         sets the venues it is given (`open = false` closes one), adds to the refused
+///         list, and sets the fee unless it is given KEEP_FEE.
 contract ListingInit {
     AppStorage internal s;
 
     uint256 internal constant MAX_LISTING_FEE = 0.05 ether;   // = ListingFacet.MAX_LISTING_FEE
+    uint256 public constant KEEP_FEE = type(uint256).max;
 
     error ListingFeeTooHigh();
     error VenueInvalid();
@@ -29,7 +31,8 @@ contract ListingInit {
     /// @param refused contracts that must never be accepted as a pool's token (both venues' position
     ///                managers, adapters, routers, the zap, the gas bank, the staking manager and its helper...)
     function init(Venue[] calldata venues, address[] calldata refused, uint256 feeWei) external {
-        if (feeWei > MAX_LISTING_FEE) revert ListingFeeTooHigh();
+        // KEEP_FEE leaves the fee as it is: a run that only opens or closes a venue must not have to restate it
+        if (feeWei != KEEP_FEE && feeWei > MAX_LISTING_FEE) revert ListingFeeTooHigh();
         for (uint256 i; i < venues.length; ++i) {
             Venue calldata v = venues[i];
             if (v.open) {
@@ -47,7 +50,9 @@ contract ListingInit {
             emit ListingVenueSet(v.positionAdapter, v.open, v.open ? v.rewardAdapter : address(0));
         }
         for (uint256 i; i < refused.length; ++i) s.refusedToken[refused[i]] = true;
-        s.listingFeeWei = feeWei;
-        emit ListingFeeSet(feeWei);
+        if (feeWei != KEEP_FEE) {
+            s.listingFeeWei = feeWei;
+            emit ListingFeeSet(feeWei);
+        }
     }
 }

@@ -141,6 +141,7 @@ struct AppStorage {
     mapping(bytes32 => bool) communityPool;              // pool id -> listed by the public (listPool), not by the admin
     bytes32[] communityPoolIds;                          // one entry per public listing, ever
     uint256 listingFeeWei;                               // paid to the treasury with a public listing
+    mapping(address => mapping(address => bool)) approvalRevoked;   // token -> spender: the admin revoked this ERC-20 allowance (emergencyRevokeApproval); only an admin listing grants it again, never a public one
     mapping(bytes32 => bool) rewardAdapterGiven;         // a public pool that has ever had a reward adapter: refreshRewardAdapter gives one once, so an admin's later removal stands
 }
 

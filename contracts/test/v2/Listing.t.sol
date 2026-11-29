@@ -18,6 +18,7 @@ import { IRewardAdapter } from "../../src/interfaces/IRewardAdapter.sol";
 import { V2Deploy } from "./V2Deploy.sol";
 
 interface IERC721Like { function isApprovedForAll(address, address) external view returns (bool); }
+interface IERC20Allow { function allowance(address, address) external view returns (uint256); }
 interface IRingLike { function slot0() external view returns (uint160, int24, uint16, uint16, uint16, bool); }
 interface ICLFactoryLike { function createPool(address tokenA, address tokenB, int24 tickSpacing, uint160 sqrtPriceX96) external returns (address); }
 
@@ -402,5 +403,37 @@ contract ListingTest is Test {
         vm.mockCall(address(rewAdp), abi.encodeCall(IRewardAdapter.validatePool, (pool)), "");
         vm.prank(mallory); vm.expectRevert(ListingFacet.NothingToUpdate.selector);
         lf.refreshRewardAdapter(id);
+    }
+
+    // ---------- an allowance the admin revoked, and the fee on a re-run ----------
+
+    function test_listing_neverRestoresAnAllowanceTheAdminRevoked() public {
+        _cut(true, address(rewAdp), FEE);
+        // WETH's allowance to the venue's adapter is revoked; a new WETH pool on the venue would set it back
+        admin.emergencyRevokeApproval(WETH, address(posAdp));
+        ICLFactoryLike(UP_CL_FACTORY).createPool(WETH, address(ta), SPACING, PRICE_ONE);
+        vm.prank(mallory); vm.expectRevert(ListingFacet.ApprovalWithheld.selector);
+        lf.listPool{ value: FEE }(address(posAdp), WETH, address(ta), 200);
+        assertEq(IERC20Allow(WETH).allowance(d, address(posAdp)), 0, "the revoked allowance came back");
+        // the fee helper's too
+        admin.emergencyRevokeApproval(address(tb), address(fth));
+        vm.prank(mallory); vm.expectRevert(ListingFacet.ApprovalWithheld.selector);
+        lf.listPool{ value: FEE }(address(posAdp), address(ta), address(tb), 200);
+        // an admin listing is the one way back, and it clears the mark
+        admin.addPoolDirect(keccak256("up:WETH/TA"), UP_FACTORY_POOL(WETH, address(ta)), WETH < address(ta) ? WETH : address(ta),
+            WETH < address(ta) ? address(ta) : WETH, 200, SPACING, address(posAdp), address(0), UP_NFPM);
+        assertEq(IERC20Allow(WETH).allowance(d, address(posAdp)), type(uint256).max);
+    }
+
+    function UP_FACTORY_POOL(address a, address b) internal view returns (address) {
+        return IPositionAdapter(address(posAdp)).getPool(a < b ? a : b, a < b ? b : a, 200);
+    }
+
+    function test_listing_init_keepsTheFee_whenToldTo() public {
+        _cut(true, address(rewAdp), FEE);
+        _reinit(false, address(0), type(uint256).max);         // a run that only closes the venue
+        assertEq(lf.listingFee(), FEE, "the fee changed on a run that was told to keep it");
+        _reinit(true, address(rewAdp), 0);
+        assertEq(lf.listingFee(), 0);
     }
 }
