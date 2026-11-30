@@ -5,7 +5,7 @@ import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK_WRITE_ABI, incomeApr,
   DEPOSIT_VAULT, GAS_BANK2, VAULT2, VAULT2_ABI, VAULT2_TARGET, VAULT2_WRITE_ABI,
-  isStockPool, netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, VAULT_POOLS,
+  isStockPool, netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, allPools,
   STOP_DEFAULT_BPS, STOP_SLIPPAGE_MAX_BPS, STOP_SLIPPAGE_MIN_BPS,
   STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
   ZAP, ZAP_ABI, ZAP_ROUTER,
@@ -13,6 +13,7 @@ import {
   type VaultPool, type VaultPosition,
   fetchClosedPositions, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
 } from './vaultdata'
+import { usePools, usePoolsSettled } from './poollist'
 import { centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, TRACK_GAS, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { connect, disconnect, errText, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
@@ -520,6 +521,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
 }) {
   const [v0, setV0] = useState('')
   const [v1, setV1] = useState('')
+  // a community pool takes no deposit from this form until the visitor has ticked, once per pool
+  // and browser, that nobody at IBEX reviewed it
+  const ackKey = `ibex.community.ack.${vp.poolId.toLowerCase()}`
+  const [ack, setAck] = useState(() => lsGet(ackKey) === '1')
   const [widthPct, setWidthPct] = useState('2')
   const [own, setOwn] = useState(false)   // simple mode: a typed width instead of a profile card (user, 2026-09-29)
   const [delay, setDelay] = useState(900)
@@ -700,7 +705,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     : shape !== STRATEGY_SPOT ? !(a0 > 0n && a1 > 0n) : false
   const expiryBad = shape === STRATEGY_LIMIT && expiryH !== '' && !(Number(expiryH) > 0 && Number(expiryH) <= 24 * 365)
   const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || widthTooNarrow || widthTooWide || delayBad(delay)
-    || curveTooWide || amountsWrong || expiryBad
+    || curveTooWide || amountsWrong || expiryBad || (!!vp.community && !ack)
   // the shape the diamond would mint at today's tick, for the chart and the text below
   const widthSpacings = Math.max(1, Math.round(effWidth / vp.tickSpacing))
   const preview = useMemo<ShapeRange[] | null>(() => {
@@ -1469,6 +1474,23 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </span>
         </div>
       )}
+      {vp.community && (
+        <div className="deprow communityack">
+          <p>
+            <b>Community pool.</b> A user listed this pool; nobody at IBEX checked it or its tokens. A token can
+            carry any name, block selling or take a tax on trades. Check both addresses before you deposit:{' '}
+            {[vp.token0, vp.token1].map((t, i) => (
+              <span key={t.addr}>{i > 0 && ' · '}{t.symbol}{' '}
+                <a href={`https://robin.etherscan.io/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr}</a></span>
+            ))}
+          </p>
+          {vp.lookalike && <p className="warn">One of these tokens carries the name of a token IBEX lists, from another address.</p>}
+          <label className="checkline">
+            <input type="checkbox" checked={ack} onChange={(e) => { setAck(e.target.checked); lsSet(ackKey, e.target.checked ? '1' : '') }} />
+            {' '}I checked the tokens myself and understand that IBEX did not review this pool
+          </label>
+        </div>
+      )}
       {shape !== STRATEGY_SPOT ? (
         <div className="deprow">
           <button className="act primaryact" disabled={bad || !!busy} onClick={submitShape}>
@@ -2195,11 +2217,14 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   focusPoolId: string | null
   onBoard: () => void
 }) {
+  const listed = usePools()
+  const poolsSettled = usePoolsSettled()
   const focusPool = useMemo(() => focusPoolId
-    ? VAULT_POOLS.find((p) => p.poolId.toLowerCase() === focusPoolId.toLowerCase()) ?? null
-    : null, [focusPoolId])
+    ? listed.find((p) => p.poolId.toLowerCase() === focusPoolId.toLowerCase()) ?? null
+    : null, [focusPoolId, listed])
   // a deep link that doesn't resolve is said out loud, not silently rerouted
-  const unknownFocus = focusPoolId !== null && focusPool === null
+  // not before the community list has been read: until then the id may be a community pool
+  const unknownFocus = focusPoolId !== null && focusPool === null && poolsSettled
   const params = new URLSearchParams(location.search)
   const account = useAccount()
   // an address typed or pasted with a wrong upper/lower-case pattern is still that address: it is
@@ -2290,13 +2315,13 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const pools = useMemo(() => {
     if (focusPool) return [focusPool]
     const held = new Set(positions.map((p) => p.poolId.toLowerCase()))
-    return VAULT_POOLS.filter((p) => held.has(p.poolId.toLowerCase()))
-  }, [focusPool, positions])
+    return listed.filter((p) => held.has(p.poolId.toLowerCase()))
+  }, [focusPool, positions, listed])
   // positions whose pool this build doesn't list — the empty state must not
   // claim "no positions" about money that is in the vault
   const unlistedCount = useMemo(() => positions.filter(
-    (p) => !VAULT_POOLS.some((v) => v.poolId.toLowerCase() === p.poolId.toLowerCase())).length,
-    [positions])
+    (p) => !listed.some((v) => v.poolId.toLowerCase() === p.poolId.toLowerCase())).length,
+    [positions, listed])
 
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
 
@@ -2305,7 +2330,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const totalUsd = useMemo(() => {
     let sum = 0, priced = 0, unpriced = 0
     for (const p of positions) {
-      const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === p.poolId.toLowerCase())
+      const vp = listed.find((v) => v.poolId.toLowerCase() === p.poolId.toLowerCase())
       const st = vp ? poolState[vp.pool] : undefined
       const amt = vp && st ? positionHoldings(p, st.tick) : null
       if (!vp || !st || !amt) { unpriced++; continue }   // same guard as the card
@@ -2316,7 +2341,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       priced++
     }
     return { sum, priced, unpriced }
-  }, [positions, poolState, upPrice, ethUsd])
+  }, [positions, poolState, upPrice, ethUsd, listed])
 
   const refreshSeq = useRef(0)
   /** Audit 2026-09-01 rewrite. Phases run in dependency order and each has
@@ -2351,7 +2376,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     }
 
     // 2. pool state, only for the pools this view will actually show
-    const active = focusPool ? [focusPool] : VAULT_POOLS.filter((vp) =>
+    // read at this moment, not from the render that built this callback: fetchVaultPositions
+    // above has just read the community list
+    const active = focusPool ? [focusPool] : allPools().filter((vp) =>
       freshPositions.some((p) => p.poolId.toLowerCase() === vp.poolId.toLowerCase()))
     if (active.length > 0) {
       try {
@@ -2447,11 +2474,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const byPool = useMemo(() => {
     const m: Record<string, VaultPosition[]> = {}
     positions.forEach((p) => {
-      const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === p.poolId.toLowerCase())
+      const vp = listed.find((v) => v.poolId.toLowerCase() === p.poolId.toLowerCase())
       if (vp) (m[vp.pool] ??= []).push(p)
     })
     return m
-  }, [positions])
+  }, [positions, listed])
 
   const chartShown = chartOpen === undefined
     ? pools.find((vp) => (byPool[vp.pool] ?? []).length > 0)?.poolId ?? null

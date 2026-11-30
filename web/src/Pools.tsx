@@ -4,7 +4,8 @@ import upMark from './assets/up-mark.svg'
 import uniMark from './assets/uniswap-mark.png'
 import { ago, Brand } from './ui'
 import tokenIcons from './tokenicons.json'
-import { fmtApr, fmtNetDay, incomeApr, netPctDay, VAULT_POOLS, fetchBandRecs, type BandRecs, type VaultPool, type Venue } from './vaultdata'
+import { fetchListingOpen, fmtApr, fmtNetDay, incomeApr, isCuratedToken, netPctDay, VAULT_POOLS, fetchBandRecs, type BandRecs, type VaultPool, type Venue } from './vaultdata'
+import { usePools } from './poollist'
 
 /** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
  *  landing → pools → per-pool dashboard). The content decision is settled:
@@ -54,6 +55,7 @@ function TokenIcon({ addr, symbol }: { addr: string; symbol: string }) {
 }
 /** Pair chart per pool address; DexScreener's chain slug for 4663 is "robinhood". */
 const DEXSCREENER = 'https://dexscreener.com/robinhood'
+const EXPLORER = 'https://robin.etherscan.io'
 
 const fmtUsd = (v: number | undefined) =>
   v == null ? '—'
@@ -79,6 +81,9 @@ export default function Pools({ onOpen, onHome }: {
   // search by ticker or contract address (a token's or the pool's); a query looks across both venues
   const [query, setQuery] = useState('')
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
+  // the link to the listing form is offered only while the vault says listing is open
+  const [listingOpen, setListingOpen] = useState(false)
+  useEffect(() => { fetchListingOpen().then(setListingOpen) }, [])
 
   const balOf = (vp: VaultPool) => {
     const pr = recs?.pools[vp.pool]?.profiles
@@ -141,6 +146,11 @@ export default function Pools({ onOpen, onHome }: {
       aria-label={`sort by ${label}`}>{label}{sort === k && k !== 'picks' ? (desc ? ' ↓' : ' ↑') : ''}</button>
   )
   const pickRank = new Map(allPicks.slice(0, PICK_TOP).map((p, i) => [p.poolId, i + 1] as const))
+  // Community pools: read from the vault, shown in their own section under the curated table.
+  // They take the venue tab and the search, never the figure filters or a pick rank, and a
+  // removed pool is not offered (a position in one is still on the dashboard).
+  const community = usePools().filter((p) => p.community && p.active !== false
+    && (q || venue === 'all' || p.venue === venue) && matches(p))
 
   return (
     <div className="ibex">
@@ -228,11 +238,30 @@ export default function Pools({ onOpen, onHome }: {
         {shown.length === 0 && (
           <div className="pempty dim">
             {pools.length > 0 ? 'No pool passes these filters'
-              : q ? 'No listed pool matches — a pool has to be listed on IBEX before it can be used'
+              : q ? (community.length > 0 ? 'No pool chosen by IBEX matches — see Community pools below'
+                : 'No listed pool matches — a pool has to be listed on IBEX before it can be used')
               : venue === 'v4' ? 'No Uniswap V4 pools yet' : 'No pools here yet'}
           </div>
         )}
-        {shown.map((vp) => {
+        {shown.map(row)}
+      </div>
+
+      <div className="pooltable pcommunity">
+        <div className="pchead">
+          {listingOpen && <a className="addpool" href="#/list">List a pool</a>}
+          <h2>Community pools</h2>
+          <p className="dim">
+            Listed by users, not by IBEX. Nobody at IBEX checked these pools or their tokens: a token can carry
+            any name, so check its address before you deposit.
+          </p>
+        </div>
+        {community.length === 0 && <div className="pempty dim">{q ? 'No community pool matches' : 'No community pools yet'}</div>}
+        {community.map(row)}
+      </div>
+    </div>
+  )
+
+  function row(vp: VaultPool) {
           // Three honest states (audit 2026-09-01): still LOADING the recs file, loaded but this
           // pool has NO recorded history yet, and measured.
           const loading = recs === null
@@ -258,6 +287,14 @@ export default function Pools({ onOpen, onHome }: {
                   <span className="ptags">
                     {venue && <span className="ptag"><img src={venue.mark} alt="" width={12} height={12} />{venue.label}</span>}
                     {vp.gauged && <span className="ptag">Gauged</span>}
+                    {vp.community && <span className="ptag warn">Community · not reviewed</span>}
+                    {vp.community && [vp.token0, vp.token1].filter((t) => !isCuratedToken(t.addr)).map((t) => (
+                      <a key={t.addr} className="ptag" href={`${EXPLORER}/token/${t.addr}`} target="_blank" rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()} title={`${t.symbol} is what this token calls itself. Its address: ${t.addr}`}>
+                        {t.symbol} {t.addr.slice(0, 6)}…{t.addr.slice(-4)} ↗
+                      </a>
+                    ))}
+                    {vp.lookalike && <span className="ptag warn">Carries the name of a token IBEX lists, from another address</span>}
                     {rank && (
                       <span className="ptag pick" title={`Clears the same thresholds the scout applies (capacity ≥ $${PICK_MIN_CAPACITY_USD.toLocaleString()}, in range ≥ ${PICK_MIN_IN_RANGE}%, daily return ≥ ${PICK_MIN_NET_PCT_DAY}% after impermanent loss over the recorded window; keeper gas is separate) and ranks #${rank} by daily return. Still a statistic, not a promise.`}>
                         IBEX pick #{rank}
@@ -284,8 +321,5 @@ export default function Pools({ onOpen, onHome }: {
                 onClick={(e) => e.stopPropagation()} title="Price chart on DexScreener">Chart ↗</a>
             </div>
           )
-        })}
-      </div>
-    </div>
-  )
+  }
 }

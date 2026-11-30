@@ -6,6 +6,7 @@ import Ops from './App'
 import Docs from './Docs'
 import Pools from './Pools'
 import Suggest from './Suggest'
+import ListPool from './ListPool'
 import { captureRef } from './referral'
 import './index.css'
 
@@ -34,6 +35,9 @@ function Router() {
   }
   if (hash.startsWith('#/pools')) {
     return <Pools onHome={() => go('#/')} onOpen={(id) => go(`#/app/${id}`)} />
+  }
+  if (hash.startsWith('#/list')) {
+    return <ListPool onHome={() => go('#/')} onBoard={() => go('#/pools')} onOpen={(id) => go(`#/app/${id}`)} />
   }
   if (hash.startsWith('#/suggest')) {
     return <Suggest onHome={() => go('#/')} onBoard={() => go('#/pools')} />

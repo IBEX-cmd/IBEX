@@ -10,7 +10,7 @@
 // show a referrer what came of it.
 import { isAddress, getAddress, parseAbiItem } from 'viem'
 import { client, logClient, UP_TOKEN } from './chain'
-import { VAULT2, VAULT2_DEPLOY_BLOCK, VAULT_ABI, VAULT_POOLS } from './vaultdata'
+import { allPools, loadCommunityPools, VAULT2, VAULT2_DEPLOY_BLOCK, VAULT_ABI, VAULT_POOLS } from './vaultdata'
 
 const REF_KEY = 'ibex.ref'
 
@@ -135,9 +135,13 @@ async function paidFrom(vault: `0x${string}`, sm: `0x${string}`, fromBlock: bigi
   const redirected = await retry(() => logClient.getLogs({ address: sm, event: REF_REDIRECTED, args: { referrer: addr }, fromBlock, toBlock: 'latest' }))
   for (const l of [...failed, ...redirected]) if (l.args.amount) add(l.args.token!, -l.args.amount)
   const out: ReferralStats['paid'] = []
+  // a community pool's tokens are known only from the chain: their real decimals, not a guess of 18
+  await loadCommunityPools()
+  const community = new Map(allPools().filter((p) => p.community).flatMap((p) => [p.token0, p.token1])
+    .map((k) => [k.addr.toLowerCase(), { symbol: k.symbol, decimals: k.decimals }] as const))
   for (const [t, amount] of sum) {
     if (amount <= 0n) continue
-    const meta = TOKENS[t] ?? { symbol: `${t.slice(0, 6)}…`, decimals: 18 }
+    const meta = TOKENS[t] ?? community.get(t) ?? { symbol: `${t.slice(0, 6)}…`, decimals: 18 }
     out.push({ token: getAddress(t), symbol: meta.symbol, decimals: meta.decimals, amount })
   }
   return out

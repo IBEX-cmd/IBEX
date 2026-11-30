@@ -437,3 +437,29 @@ button.act.newpos { margin-left: 12px; }
 .simresult { margin-top: 10px; line-height: 1.6; font-variant-numeric: tabular-nums; }
 .simdetail { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; }
 .simnote { margin-top: 8px; font-size: 12px; line-height: 1.5; }
+
+/* the community pools: their own table under the curated one */
+.pcommunity { margin-top: -16px; }
+.pchead { padding: 14px 16px 12px; border-bottom: 1px solid var(--ib-line, #1e2b25); }
+.pchead h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.pchead p { margin: 0; font-size: 13px; max-width: 70ch; }
+a.ptag { text-decoration: none; color: inherit; text-transform: none; letter-spacing: 0; font-family: ui-monospace, "IBM Plex Mono", monospace; }
+a.ptag:hover { text-decoration: underline; }
+
+/* the acknowledgement a community pool asks for before a first deposit */
+.communityack { display: block; border: 1px solid var(--ib-warn, #d9a441); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.communityack p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.communityack a { font-family: ui-monospace, "IBM Plex Mono", monospace; font-size: 12px; }
+.communityack .checkline { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+.communityack .checkline input { width: auto; flex: none; margin: 0; }
+
+/* the list-a-pool page */
+.listnote { padding: 0 4px; }
+.listterms { margin: 0 0 6px; padding-left: 18px; font-size: 13px; display: grid; gap: 6px; max-width: 72ch; }
+.listfound { border: 1px solid var(--ib-line, #1e2b25); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.listfound p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.listfound .listtok a { font-family: ui-monospace, "IBM Plex Mono", monospace; font-size: 12px; }
+.listfound .checkline { display: flex; gap: 8px; align-items: baseline; cursor: pointer; margin-top: 8px; }
+.listfound .checkline input { width: auto; flex: none; margin: 0; }
+.listconnect { display: flex; gap: 8px; }
+.pchead .addpool { float: right; }

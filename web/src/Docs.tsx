@@ -33,6 +33,7 @@ const FACET_ROLES: [label: string, selector: `0x${string}`, name: string][] = [
   ['Code upgrades (admin timelock, an hour of notice)', '0x1f931c1c', 'DiamondCutFacet'], // diamondCut(...)
   ['This list of facets', '0x7a0ed627', 'DiamondLoupeFacet'],                        // facets()
   ['Ownership', '0x79ba5097', 'OwnershipTwoStepFacet'],                              // acceptOwnership()
+  ['Public pool listing', '0x7b48c99b', 'ListingFacet'],                             // listPool(address,address,address,uint24)
 ]
 const LOUPE_ABI = [
   { name: 'facetAddress', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes4' }], outputs: [{ type: 'address' }] },
@@ -242,7 +243,7 @@ const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
 const GROUPS: [string, [string, string][]][] = [
   ['Start here', [['start', 'Start here'], ['what', 'What IBEX does']]],
   ['Concepts', [['mm', 'Liquidity is market making'], ['bands', 'Bands and width'], ['snuggle', 'Not a rebalancer'], ['emissions', 'Emissions']]],
-  ['Pools', [['pools', 'The pools']]],
+  ['Pools', [['pools', 'The pools'], ['community', 'Community pools']]],
   ['Using IBEX', [['deposit', 'Ways to get in'], ['guide', 'Using IBEX'], ['keeping', 'Keeping'], ['compound', 'Compounding and claiming'], ['shapes', 'Shapes (V2)']]],
   ['Costs', [['gas', 'Gas'], ['fees', 'Fees'], ['referrals', 'Referrals']]],
   ['Safety', [['risk', 'What it does not protect you from'], ['custody', 'Custody'], ['contracts', 'Contracts'], ['audit', 'Security review']]],
@@ -1011,6 +1012,51 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
 
         </Sec>
+        <Sec id="community" active={active}>
+        <h2 id="community">Community pools</h2>
+        <p>
+          The pools in the main table were chosen by IBEX. A <strong>community pool</strong> was
+          listed by a user: anyone can list a pool of the up. exchange or of Uniswap V3, for a
+          small fee in ETH that the listing page shows. It appears in its own section of the pools
+          page straight away, and anyone can deposit into it.
+        </p>
+        <p>
+          <strong>What the vault checks when a pool is listed:</strong> that the pool really is a
+          pool of that exchange, that both tokens are contracts and not contracts the vault itself
+          relies on, and that the pool was never listed before. That is all.
+        </p>
+        <p>
+          <strong>What nobody checks:</strong> the tokens. Not their code, their supply, who can
+          mint them, whether they can be sold, or how deep the pool is. A token can carry any
+          name, including the name of a well-known token, so the app shows each
+          token&apos;s address and asks you to confirm you checked it before your first deposit
+          into a community pool. Figures such as capacity and daily return appear only once the
+          pool has recorded history, and dollar values may be missing for a token the app cannot
+          price.
+        </p>
+        <p>
+          <strong>What stays the same:</strong> the vault, the fees and your rights. A position
+          in a community pool is held exactly like any other, and you can withdraw it at any
+          time, including after the pool has been removed or while the vault is paused.
+        </p>
+        <p>
+          <strong>The keeper is stricter.</strong> It works community pools too, but when an
+          action on one fails on chain it stops working that pool for some hours, and longer
+          each time it fails again. A stop or panic sell is still attempted. So a token that
+          misbehaves can leave a position unattended: rebalances and compounding stop, and your
+          withdrawal still works.
+        </p>
+        <p>
+          <strong>IBEX can remove a community pool</strong> at once, without notice. A removed
+          pool takes no new deposits and the keeper no longer acts on it, stops included; open
+          positions can be withdrawn, with no exit fee. A removed pool cannot be listed again.
+        </p>
+        <p>
+          <strong>Taxed tokens.</strong> A token that takes a tax on buys works. A token that
+          taxes every transfer, or transfers between wallets, does not: deposits into its pool
+          fail.
+        </p>
+        </Sec>
         <Sec id="emissions" active={active}>
         <h2 id="emissions">Emissions</h2>
         <p>
@@ -1639,8 +1685,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           What you hold is a claim on that issuer, not the share — no vote, no
           shareholder rights, and dividends arrive as a multiplier on the token
           rather than as cash. Every stock token we list is checked against the
-          issuer&apos;s contract before listing; there are no look-alikes on the
-          pools page. Two clocks matter. The share trades in US hours. The
+          issuer&apos;s contract before listing; there are no look-alikes among the
+          pools IBEX lists. A community pool is different: nobody checks its tokens, and one
+          can carry a stock&apos;s name (see <Jump to="community">Community pools</Jump>). Two clocks matter. The share trades in US hours. The
           token&apos;s primary market — the single authorised participant that
           mints and redeems — and its on-chain Chainlink price feed both run on
           Robinhood&apos;s 24-hour market: Sunday 20:00 to Friday 20:00 New York
@@ -1720,19 +1767,21 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           The admin timelock is the only thing that can change the vault. It
           owns the vault and the upgrade path, and every change that could
-          touch your position — a new pool, a new keeper, a treasury or code
-          change — has to be queued there and sits in public view for an hour
-          before it can run. Anyone watching the contract sees it coming. The
+          touch your position — a new keeper, a treasury or code
+          change, a pool IBEX lists — has to be queued there and sits in public view for an hour
+          before it can run. Anyone watching the contract sees it coming. A community pool is
+          the exception: anyone can list one at once, and a new pool cannot touch a position
+          in another pool. The
           instant admin powers are the brakes — pause, removing a pool,
           revoking a keeper, revoking a token allowance — and three small
-          knobs: position caps, fee exemptions and clearing a referrer. None
+          knobs: position caps, fee exemptions (the switch that opens or closes public listing
+          is one of these) and clearing a referrer. None
           of them can stop a withdrawal, and none of them can move funds.
           Pausing, or removing a pool, does pause the keeper&apos;s automatic
           stop-loss sells until it is undone; your own withdrawal is never
-          paused. One switch sits outside the timelock: the zap that stop-loss
-          sells route through is owned by the operator&apos;s wallet, which can
-          turn those routes off at once. That can pause stop-loss sells; it
-          cannot move funds or stop a withdrawal. The
+          paused. The zap that stop-loss sells route through is owned by the
+          timelock too, since 29 November 2026: changing its routes takes the
+          same hour. The
           fee rates and the tuning
           settings — allowed band widths, the price-check and slippage bounds
           — are queued too, so a fee change gets the same hour of notice as

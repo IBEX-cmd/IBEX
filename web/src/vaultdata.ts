@@ -179,6 +179,12 @@ export interface VaultPool {
   token1: { symbol: string; decimals: number; addr: `0x${string}` }
   tickSpacing: number
   gauged: boolean
+  /** listed by the public through ListingFacet, read from the chain: nobody at IBEX chose it */
+  community?: boolean
+  /** community pools only: false once the pool was removed (positions stay withdrawable) */
+  active?: boolean
+  /** community pools only: a token answers a curated token's symbol from a different address */
+  lookalike?: boolean
 }
 
 // Curated-pool tokens (2026-08-31 listing; all 18 decimals except USDG's 6)
@@ -810,6 +816,161 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
   },
 ]
 
+// ── Community pools: listed by anyone through ListingFacet.listPool, read from the vault ──────
+//
+// VAULT_POOLS above is the curated list, built into the page. A community pool exists only on
+// chain, so the page reads the vault's own list (communityPoolIds) and each pool's config.
+// Everything about such a pool is somebody else's text: the token symbols are whatever the
+// token contract answers, and a token may call itself WETH. So:
+//  - a symbol is cut to printable ASCII and 12 characters;
+//  - a token whose address is a curated token's gets the curated symbol and decimals;
+//  - a token that answers a curated SYMBOL from another address is flagged (`lookalike`);
+//  - nothing that prices a hub token (fetchHubUsdAt, the WETH/USDG lookups) reads this list:
+//    those keep VAULT_POOLS, so no listing can move a price the page shows elsewhere.
+
+export const LISTING_ABI = [
+  { name: 'communityPoolIdsCount', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'communityPoolIds', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'bytes32' }] },
+  { name: 'listingOpen', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] },
+  { name: 'listingFee', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'listingVenue', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }],
+    outputs: [{ name: 'open', type: 'bool' }, { name: 'rewardAdapter', type: 'address' }] },
+  { name: 'poolIdOf', type: 'function', stateMutability: 'pure', inputs: [{ type: 'address' }, { type: 'address' }], outputs: [{ type: 'bytes32' }] },
+  { name: 'listPool', type: 'function', stateMutability: 'payable',
+    inputs: [{ name: 'positionAdapter', type: 'address' }, { name: 'tokenA', type: 'address' }, { name: 'tokenB', type: 'address' }, { name: 'fee', type: 'uint24' }],
+    outputs: [{ type: 'bytes32' }] },
+] as const
+const TOKEN_META_ABI = [
+  { name: 'symbol', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] },
+  { name: 'decimals', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint8' }] },
+] as const
+
+/** The venues' position adapters on mainnet: the address a public listing names, and how a
+ *  community pool's venue is told. */
+export const VENUE_ADAPTER: Record<Venue, `0x${string}`> = {
+  up: '0x42e6f1C48e3581998609E368CC4CF2e62c72558f',
+  uni: '0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1',
+}
+
+const ZERO_ADDR = '0x0000000000000000000000000000000000000000'
+/** a token's symbol as the page will print it: printable ASCII only, at most 12 characters */
+export const cleanSymbol = (raw: unknown): string =>
+  (typeof raw === 'string' ? raw : '').replace(/[^\x21-\x7e]/g, '').slice(0, 12)
+const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+const CURATED_TOKENS: Map<string, { symbol: string; decimals: number }> = new Map(
+  VAULT_POOLS.flatMap((p) => [p.token0, p.token1]).map((t) => [t.addr.toLowerCase(), { symbol: t.symbol, decimals: t.decimals }]))
+/** is this token one the curated pools use (so its symbol on the page is IBEX's, not the token's own word)? */
+export const isCuratedToken = (addr: string): boolean => CURATED_TOKENS.has(addr.toLowerCase())
+const CURATED_SYMBOLS = new Set([...CURATED_TOKENS.values()].map((t) => t.symbol.toLowerCase()))
+
+/** Is public listing open right now (the vault's own answer)? false when the chain did not
+ *  answer or the vault has no listing facet: the page then offers no listing form. */
+export async function fetchListingOpen(): Promise<boolean> {
+  try { return await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingOpen' }) === true }
+  catch { return false }
+}
+
+let communityList: VaultPool[] = []
+let everyPool: VaultPool[] = VAULT_POOLS
+let communityAt = 0
+let communityLoad: Promise<VaultPool[]> | null = null
+let communityTried = false
+const poolSubs = new Set<() => void>()
+/** for useSyncExternalStore: called when the community list changed */
+export const subscribePools = (f: () => void) => { poolSubs.add(f); return () => { poolSubs.delete(f) } }
+/** the curated pools, then the community pools read so far (the same array until the list changes) */
+export const allPools = (): VaultPool[] => everyPool
+export const communityPools = (): VaultPool[] => communityList
+/** true once the first read of the community list has ended, answered or not: until then a
+ *  pool id the page does not know may still be a community pool */
+export const poolsSettled = (): boolean => communityTried
+/** a pool by its id, curated or community; undefined while a community list has not arrived */
+export const findPool = (poolId: string): VaultPool | undefined => {
+  const k = poolId.toLowerCase()
+  return everyPool.find((p) => p.poolId.toLowerCase() === k)
+}
+
+/** Read the vault's community pools. A pool whose config, venue or token decimals cannot be
+ *  read is left out rather than guessed. Removed pools stay in (active: false): a position in
+ *  one must still be shown and withdrawn. A vault without the listing facet answers nothing:
+ *  an empty list. Cached for a minute; `force` re-reads. Never throws. */
+export function loadCommunityPools(force = false): Promise<VaultPool[]> {
+  if (communityLoad) return communityLoad
+  if (!force && communityAt && Date.now() - communityAt < 60_000) return Promise.resolve(communityList)
+  communityLoad = (async () => {
+    try {
+      const v = { address: VAULT2, abi: LISTING_ABI } as const
+      const n = Number(await client.readContract({ ...v, functionName: 'communityPoolIdsCount' }))
+      const ids = n === 0 ? [] : await client.multicall({
+        contracts: Array.from({ length: n }, (_, i) => ({ ...v, functionName: 'communityPoolIds', args: [BigInt(i)] } as const)),
+        allowFailure: false,
+      }) as `0x${string}`[]
+      const cfgs = ids.length === 0 ? [] : await client.multicall({
+        contracts: ids.map((id) => ({ address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [id] } as const)),
+        allowFailure: true,
+      })
+      const tokens = new Set<string>()
+      cfgs.forEach((c) => { if (c.status === 'success') { tokens.add((c.result as readonly unknown[])[1] as string); tokens.add((c.result as readonly unknown[])[2] as string) } })
+      const need = [...tokens].filter((t) => !CURATED_TOKENS.has(t.toLowerCase()))
+      const metaRes = need.length === 0 ? [] : await client.multicall({
+        contracts: need.flatMap((t) => [
+          { address: t as `0x${string}`, abi: TOKEN_META_ABI, functionName: 'symbol' } as const,
+          { address: t as `0x${string}`, abi: TOKEN_META_ABI, functionName: 'decimals' } as const]),
+        allowFailure: true,
+      })
+      const meta = new Map<string, { symbol: string; decimals: number; lookalike: boolean }>()
+      need.forEach((t, i) => {
+        const sym = metaRes[2 * i], dec = metaRes[2 * i + 1]
+        if (dec.status !== 'success') return                       // no decimals: no amounts can be shown
+        const d = Number(dec.result)
+        if (!Number.isInteger(d) || d < 0 || d > 36) return
+        const clean = sym.status === 'success' ? cleanSymbol(sym.result) : ''
+        meta.set(t.toLowerCase(), { symbol: clean || shortAddr(t), decimals: d, lookalike: CURATED_SYMBOLS.has(clean.toLowerCase()) })
+      })
+      const tok = (a: string) => {
+        const c = CURATED_TOKENS.get(a.toLowerCase())
+        if (c) return { symbol: c.symbol, decimals: c.decimals, addr: a as `0x${string}`, lookalike: false }
+        const m = meta.get(a.toLowerCase())
+        return m ? { symbol: m.symbol, decimals: m.decimals, addr: a as `0x${string}`, lookalike: m.lookalike } : null
+      }
+      const curatedIds = new Set(VAULT_POOLS.map((p) => p.poolId.toLowerCase()))
+      const out: VaultPool[] = []
+      ids.forEach((id, i) => {
+        const c = cfgs[i]
+        if (c.status !== 'success' || curatedIds.has(id.toLowerCase())) return
+        const [pool, t0, t1, fee, spacing, active, adapter, reward] = c.result as readonly [`0x${string}`, string, string, number, number, boolean, string, string]
+        const venue: Venue | null = adapter.toLowerCase() === VENUE_ADAPTER.up.toLowerCase() ? 'up'
+          : adapter.toLowerCase() === VENUE_ADAPTER.uni.toLowerCase() ? 'uni' : null
+        const a = tok(t0), b = tok(t1)
+        if (!venue || !a || !b || pool.toLowerCase() === ZERO_ADDR || !(Number(spacing) > 0)) return
+        out.push({
+          poolId: id, venue, pool,
+          // Uniswap names a pool by its fee tier; the up. venue by its tick spacing
+          label: `${a.symbol} / ${b.symbol} · ${venue === 'uni' ? `${Number(fee) / 10000}%` : `spacing ${Number(spacing)}`}`,
+          token0: { symbol: a.symbol, decimals: a.decimals, addr: a.addr },
+          token1: { symbol: b.symbol, decimals: b.decimals, addr: b.addr },
+          tickSpacing: Number(spacing), gauged: reward.toLowerCase() !== ZERO_ADDR,
+          community: true, active, lookalike: a.lookalike || b.lookalike,
+        })
+      })
+      const same = out.length === communityList.length && out.every((p, i) => {
+        const q = communityList[i]
+        return q.poolId === p.poolId && q.active === p.active && q.gauged === p.gauged && q.label === p.label
+      })
+      communityAt = Date.now()
+      if (!same) {
+        communityList = out
+        everyPool = out.length ? [...VAULT_POOLS, ...out] : VAULT_POOLS
+        poolSubs.forEach((f) => f())
+      }
+    } catch { /* the chain did not answer: keep what we had */ }
+    communityLoad = null
+    if (!communityTried) { communityTried = true; poolSubs.forEach((f) => f()) }
+    return communityList
+  })()
+  return communityLoad
+}
+
 export interface VaultPosition {
   /** the key every action takes: the V2 position id */
   id: bigint
@@ -889,6 +1050,8 @@ export function positionHoldings(p: VaultPosition, tick: number): { amount0: num
  *  failure throws to the caller — a flaky RPC must never masquerade as an
  *  empty account. Cap matches the vault's own 500-per-user limit. */
 export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosition[]> {
+  // a position may sit in a community pool: the venue and the gauge are looked up in the merged list
+  await loadCommunityPools()
   return fetchV2Positions(who)
 }
 
@@ -900,7 +1063,7 @@ async function fetchLiquidity(entries: { poolId: string; tokenId: bigint; manage
   const liq = await client.multicall({
     contracts: entries.map((e) => {
       // V2 records the manager each range was minted on; V1 is inferred from the venue
-      const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === e.poolId.toLowerCase())
+      const vp = findPool(e.poolId)
       return { address: e.manager ?? (vp?.venue === 'uni' ? UNI_NFPM : UP_NFPM),
                abi: NFPM_MIN_ABI, functionName: 'positions', args: [e.tokenId] } as const
     }),
@@ -914,7 +1077,7 @@ async function fetchLiquidity(entries: { poolId: string; tokenId: bigint; manage
  *  "earned 0" while the gauge already held 0.011 UP for it). */
 async function attachPendingUp(positions: VaultPosition[]) {
   await Promise.all(positions.map(async (pos) => {
-    const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === pos.poolId.toLowerCase())
+    const vp = findPool(pos.poolId)
     if (!vp) return
     const vault = VAULT2
     if (pos.ranges) {
@@ -1002,7 +1165,7 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
   // reads !noStake, true by default), so its fees sit in the NFT too — the owner's uni
   // WALLET/WETH band showed "accruing" nothing for three hours of $13/day (2026-10-04)
   const accrued = await Promise.all(kept.map(async ({ p }, i) => {
-    const gauged = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === p.poolId.toLowerCase())?.gauged ?? true
+    const gauged = findPool(p.poolId)?.gauged ?? true
     if (enabled[i] !== false && gauged) return null
     let a0 = 0n, a1 = 0n
     for (const r of p.ranges) {
@@ -1348,7 +1511,8 @@ export async function fetchDepositBase(
   const poolId = created[0].args.poolId as `0x${string}`
   // a position created in a different pool than the card's means the trace is wrong
   if (expectPoolId && poolId.toLowerCase() !== expectPoolId.toLowerCase()) return null
-  const vp = VAULT_POOLS.find((v) => v.poolId.toLowerCase() === poolId.toLowerCase())
+  await loadCommunityPools()
+  const vp = findPool(poolId)
   if (!vp) return null
 
   const rcpt = await client.getTransactionReceipt({ hash: created[0].transactionHash })
@@ -1804,7 +1968,7 @@ async function fetchRecsFrom(url: string): Promise<BandRecs | null> {
     // the checksum. One hand-typed listing with the wrong letter case had no cards for nine
     // days (uni WETH/VIRTUAL, found 2026-10-01): alias every listed pool by a case-blind match.
     const byLower = new Map(Object.keys(d.pools).map((k) => [k.toLowerCase(), k] as const))
-    for (const vp of VAULT_POOLS) {
+    for (const vp of allPools()) {
       const k = byLower.get(vp.pool.toLowerCase())
       if (k && k !== vp.pool && !d.pools[vp.pool]) d.pools[vp.pool] = d.pools[k]
     }
