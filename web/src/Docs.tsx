@@ -1040,7 +1040,11 @@ export default function Docs({ onHome, scrollTo = null }: {
           and not its price. A pool trades at whatever price its creator and its traders set, and
           a deposit trades at that price. Where IBEX lists the same tokens itself, the app compares
           the two prices and takes no deposit into a community pool that is 5% or more away;
-          where it has nothing to compare with, it says so and the check is yours. A token can carry any
+          where it has nothing to compare with, it says so and the check is yours. That check is made
+          when money goes in, not afterwards. In a small pool one trader can move the price and
+          hold it there, and automatic rebalancing follows the pool&apos;s own price: a position can be
+          moved to a made-up price and bought from there for far less than it is worth. The fewer
+          other depositors a pool has, the cheaper that is to do. A token can carry any
           name, including the name of a well-known token, so the app shows each
           token&apos;s address, shows a token that copies a listed name with part of its address
           (WETH·62b2, not WETH), and asks you to confirm you checked the tokens before your first

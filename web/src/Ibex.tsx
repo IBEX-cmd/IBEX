@@ -528,17 +528,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // ...nor while its price is far from the market, or could not be compared with it: the vault
   // prices a pool only against itself, so a pool created at a made-up price would sell the
   // deposit to its creator at that price (Auditor pass 2). Re-read every half minute.
-  const [priceCheck, setPriceCheck] = useState<PriceCheck | null>(null)
-  useEffect(() => {
-    if (!vp.community) return
-    let live = true
-    const read = () => fetchPriceCheck(vp).then((c) => { if (live) setPriceCheck(c) })
-    read()
-    const t = setInterval(read, 30_000)
-    return () => { live = false; clearInterval(t) }
-  }, [vp])
-  const priceBlocked = !!vp.community && (priceCheck === null || priceCheck.state === 'failed'
-    || (priceCheck.state === 'ok' && Math.abs(priceCheck.gapPct) >= PRICE_GAP_BLOCK_PCT))
+  const [priceCheck, priceBlocked] = usePriceCheck(vp)
   const [widthPct, setWidthPct] = useState('2')
   const [own, setOwn] = useState(false)   // simple mode: a typed width instead of a profile card (user, 2026-09-29)
   const [delay, setDelay] = useState(900)
@@ -1508,6 +1498,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             : Math.abs(priceCheck.gapPct) >= PRICE_GAP_BLOCK_PCT ? <p className="warn"><b>This pool&apos;s price is {Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(0)}% away from the market price</b> of these tokens in the pools IBEX lists. A deposit here would trade your tokens at this pool&apos;s price, so deposits are off while the gap is {PRICE_GAP_BLOCK_PCT}% or more.</p>
             : Math.abs(priceCheck.gapPct) >= PRICE_GAP_BLOCK_PCT / 2 ? <p className="warn">This pool&apos;s price is {Math.abs(priceCheck.gapPct).toFixed(1)}% away from the market price of these tokens in the pools IBEX lists.</p>
             : <p className="dim">This pool&apos;s price is within {Math.max(0.1, Math.abs(priceCheck.gapPct)).toFixed(1)}% of the market price of these tokens in the pools IBEX lists.</p>}
+          <p>
+            The price is checked when you deposit, not afterwards. In a small pool one trader can move the
+            price and hold it there, and automatic rebalancing follows the pool&apos;s own price: your position
+            can be moved to a made-up price and bought from there for far less than it is worth.
+          </p>
           <label className="checkline">
             <input type="checkbox" checked={ack} onChange={(e) => { setAck(e.target.checked); lsSet(ackKey, e.target.checked ? '1' : '') }} />
             {' '}I checked the tokens myself and understand that IBEX did not review this pool
@@ -1653,6 +1648,24 @@ function remintRefusal(e: unknown): string {
   return errText(e)
 }
 
+/** A community pool's price against the market, re-read every half minute, and whether it
+ *  holds money back: unanswered, failed, or PRICE_GAP_BLOCK_PCT or more away. A curated pool
+ *  is never checked and never blocked. */
+function usePriceCheck(vp: VaultPool): [PriceCheck | null, boolean] {
+  const [priceCheck, setPriceCheck] = useState<PriceCheck | null>(null)
+  useEffect(() => {
+    if (!vp.community) return
+    let live = true
+    const read = () => fetchPriceCheck(vp).then((c) => { if (live) setPriceCheck(c) })
+    read()
+    const t = setInterval(read, 30_000)
+    return () => { live = false; clearInterval(t) }
+  }, [vp])
+  const blocked = !!vp.community && (priceCheck === null || priceCheck.state === 'failed'
+    || (priceCheck.state === 'ok' && Math.abs(priceCheck.gapPct) >= PRICE_GAP_BLOCK_PCT))
+  return [priceCheck, blocked]
+}
+
 /** Add funds to a position that already exists, without closing it.
  *  The vault unstakes from the gauge, splits whatever rewards that releases,
  *  adds the liquidity, hands back what the band could not use, and restakes —
@@ -1714,7 +1727,10 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
   )
   // No price means no verdict, and the chain's verdict is the unreadable one:
   // hold the button rather than let that window through.
-  const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || !need || !!short
+  // a community pool whose price has since left the market takes no more money either
+  // (Auditor re-check, 2026-11-30: the gate was on the new-position form only)
+  const [priceCheck, priceBlocked] = usePriceCheck(vp)
+  const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || !need || !!short || priceBlocked
 
   /** Typing one side fills the other at the band's ratio, with a touch over so
    *  rounding cannot leave it a hair short — the surplus comes straight back.
@@ -1839,6 +1855,9 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
       <button className="act" disabled={bad || !!busy} onClick={submit}>Add</button>
       <span className="dim depnote">
         {!need ? 'Reading the pool price…'
+          : priceBlocked ? (priceCheck === null ? 'Checking this pool\u2019s price against the market…'
+            : priceCheck.state === 'ok' ? `This pool\u2019s price is ${Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(0)}% away from the market price of these tokens in the pools IBEX lists, so adds are off while the gap is ${PRICE_GAP_BLOCK_PCT}% or more. Withdrawing is not affected.`
+            : 'This pool\u2019s price could not be checked against the market just now, so adds are off. It is tried again every half minute.')
           : short ? `Add some ${short} too — at this price the band cannot mint without it`
           : clamped ? `Your ${clamped} balance caps this — the rest of the other side comes back`
           : 'Keeps the same band — whatever it cannot use comes straight back'}
