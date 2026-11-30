@@ -210,13 +210,16 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
               <li>Tokens with a tax on buys work. A token that taxes every transfer, or transfers between wallets, does not: deposits into its pool fail.</li>
               <li>A token that refuses to be transferred can lock depositors&apos; funds in its pool. IBEX can remove such a pool but cannot recover what is locked.</li>
               <li>The site takes no deposit into a pool whose price is {PRICE_GAP_BLOCK_PCT}% or more away from the market price of its tokens, where it has one to compare with.</li>
+              <li>In a small pool one trader can move the price and hold it there. Depositors with automatic rebalancing can lose money that way; the fewer depositors a pool has, the cheaper it is to do.</li>
               <li>On the up. exchange, a pool with a live gauge earns UP emissions from the start.</li>
             </ul>
             <label>
               <span>Pool contract address</span>
               <input className="addr" value={addr} onChange={(e) => setAddr(e.target.value.trim())}
                 placeholder="0x…" spellCheck={false} autoComplete="off" />
-              {addr && !isAddress(addr) && <small className="warn">not a valid address</small>}
+              {addr && !isAddress(addr) && <small className="warn">{/^0x[0-9a-fA-F]{64}$/.test(addr)
+                ? 'This looks like a Uniswap V4 pool id. Only pools of the up. exchange and of Uniswap V3 can be listed.'
+                : 'This is not a valid address.'}</small>}
               {look.state === 'looking' && <small className="dim">looking the pool up…</small>}
               {look.state === 'no' && <small className="warn">{look.why}</small>}
             </label>
@@ -226,7 +229,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                   {found.venue === 'uni' ? ` · fee ${found.key / 10000}%` : ` · tick spacing ${found.key}`}</p>
                 {[found.token0, found.token1].map((t) => (
                   <p key={t.addr} className="listtok">
-                    {t.symbol}{isCuratedToken(t.addr) ? '' : ' (the token’s own name, not checked; a name IBEX already lists is shown with part of the address)'}{' '}
+                    {t.symbol}{isCuratedToken(t.addr) ? '' : ': the name the token gives itself. Nobody checked it.'}{' '}
                     <a href={`${EXPLORER}/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr}</a>
                   </p>
                 ))}

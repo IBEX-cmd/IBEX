@@ -1501,7 +1501,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           <p>
             The price is checked when you deposit, not afterwards. In a small pool one trader can move the
             price and hold it there, and automatic rebalancing follows the pool&apos;s own price: your position
-            can be moved to a made-up price and bought from there for far less than it is worth.
+            can be moved to a made-up price, where that trader buys your tokens for far less than they are worth.
           </p>
           <label className="checkline">
             <input type="checkbox" checked={ack} onChange={(e) => { setAck(e.target.checked); lsSet(ackKey, e.target.checked ? '1' : '') }} />
