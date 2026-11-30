@@ -1690,15 +1690,22 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
         if (best === null || usd > best.usd) best = { usd, level: c.tokIs0 ? base + r.avg : base - r.avg, avg: r.avg, spot: r.spot }
       }
       let out: number | null = null
-      if (best !== null && best.usd >= PRICE_REF_MIN_USD) {
-        // the chosen reference is moving, or being moved: no verdict from it
+      if (best !== null) {
+        // the deepest candidate is moving, or being moved: no verdict from it. Asked BEFORE the
+        // floor: a pool traded off its own liquidity must read as moving, not as "no reference"
+        // (Auditor re-check of pass 3)
         if (Math.abs(best.avg - best.spot) > PRICE_REF_MAX_DRIFT_TICKS) throw new Error('reference moving')
-        out = best.level
+        if (best.usd >= PRICE_REF_MIN_USD) out = best.level
       }
       levels.set(key, out)
       return out
     }
     const l0 = level(vp.token0.addr), l1 = level(vp.token1.addr)
+    // a token that had a reference in this browser within the last day and has none now is not
+    // "nothing to compare with": its reference pool may have been drained to switch the check
+    // off (the keeper keeps the same memory on disk). It blocks, like a read that failed.
+    const lost = [[vp.token0.addr, l0] as const, [vp.token1.addr, l1] as const].filter(([t, lv]) => !refRemember(t, lv !== null))
+    if (lost.length) return { state: 'failed' }
     if (l0 === null || l1 === null) return { state: 'none' }
     const gapTicks = Number((here as readonly unknown[])[1]) - (l0 - l1)
     if (!Number.isFinite(gapTicks)) return { state: 'failed' }
@@ -1717,6 +1724,35 @@ const PRICE_REF_MIN_USD = 1_000
  *  cut the tick reads of a busy pool into dozens of requests, every 30 s per open form (Checker on
  *  62de3eb: 232 initialised ticks within 5% of the finest WETH/USDG pool today, 977 at most). */
 const PRICE_REF_BATCH_BYTES = 48_000
+/** How long "this token had a reference" is remembered (the keeper's PUBLIC_REF_MEMORY_S). */
+const PRICE_REF_MEMORY_MS = 24 * 3600 * 1000
+const REF_SEEN_KEY = 'ibex.ref.seen.v1'
+let refSeen: Record<string, number> | null = null
+/** Note that a token has a reference now (true), or say whether its having none can be taken at
+ *  its word: false when this browser saw it with one within the last day. Kept in localStorage,
+ *  written at most every ten minutes per token; without storage it lasts the page load. */
+function refRemember(tok: string, has: boolean): boolean {
+  if (refSeen === null) {
+    refSeen = {}
+    try {
+      const kept = JSON.parse(localStorage.getItem(REF_SEEN_KEY) ?? '{}') as unknown
+      if (kept && typeof kept === 'object' && !Array.isArray(kept)) {
+        for (const [a, v] of Object.entries(kept as Record<string, unknown>).slice(0, 2000)) {
+          if (/^0x[0-9a-f]{40}$/.test(a) && typeof v === 'number' && Number.isFinite(v)) refSeen[a] = v
+        }
+      }
+    } catch { /* no storage: the memory lasts the page load */ }
+  }
+  const key = tok.toLowerCase(), now = Date.now()
+  // a stamp from the future (a clock set back, or a tampered store) counts as just seen
+  const age = now - Math.min(refSeen[key] ?? 0, now)
+  if (!has) return age >= PRICE_REF_MEMORY_MS
+  if (age >= 600_000) {
+    refSeen[key] = now
+    try { localStorage.setItem(REF_SEEN_KEY, JSON.stringify(refSeen)) } catch { /* as above */ }
+  }
+  return true
+}
 /** the count of a reference pool's depth stops here (the keeper's PUBLIC_REF_CAP_USD) */
 const PRICE_REF_CAP_USD = 25_000
 /** the move a reference's depth is measured over: 5% in ticks */
