@@ -179,10 +179,13 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
 
       <header className="boardhead">
         <h1>List a pool</h1>
-        <p className="dim">
-          Anyone can list a pool of the up. exchange or of Uniswap V3. It appears under Community pools at once and
-          anyone can deposit into it. IBEX does not review it.
-        </p>
+        {/* said only while the vault says listing is open: closed, it would read as an offer */}
+        {terms !== null && terms !== 'failed' && terms.open && (
+          <p className="dim">
+            Anyone can list a pool of the up. exchange or of Uniswap V3. It appears under Community pools at once and
+            anyone can deposit into it. IBEX does not review it.
+          </p>
+        )}
       </header>
 
       {terms === null ? <p className="dim listnote">Loading…</p>
@@ -206,6 +209,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
               <li>A pool created less than five minutes ago takes no deposit until it is five minutes old.</li>
               <li>Tokens with a tax on buys work. A token that taxes every transfer, or transfers between wallets, does not: deposits into its pool fail.</li>
               <li>A token that refuses to be transferred can lock depositors&apos; funds in its pool. IBEX can remove such a pool but cannot recover what is locked.</li>
+              <li>The site takes no deposit into a pool whose price is {5}% or more away from the market price of its tokens, where it has one to compare with.</li>
               <li>On the up. exchange, a pool with a live gauge earns UP emissions from the start.</li>
             </ul>
             <label>

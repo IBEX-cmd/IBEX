@@ -1,7 +1,7 @@
 import './docs.css'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
-import { fetchFlowFees, type FlowFees } from './vaultdata'
+import { fetchFlowFees, fetchListingState, type FlowFees } from './vaultdata'
 import head from './assets/ibex-head-dark.png'
 import wordmark from './assets/ibex-wordmark-dark.png'
 import feather from './assets/feather-dark.png'
@@ -172,6 +172,14 @@ function ReferralTerms() {
       </p>
     </>
   )
+}
+
+/** Said only while the vault itself answers that public listing is closed: the section below
+ *  describes listing as it works when open. */
+function ListingClosedNote() {
+  const [open, setOpen] = useState<boolean | null>(null)
+  useEffect(() => { fetchListingState().then(setOpen) }, [])
+  return open === false ? <p><strong>Public listing is not open yet.</strong> This page describes how it works once it is.</p> : null
 }
 
 function VaultCode() {
@@ -1014,6 +1022,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         </Sec>
         <Sec id="community" active={active}>
         <h2 id="community">Community pools</h2>
+        <ListingClosedNote />
         <p>
           The pools in the main table were chosen by IBEX. A <strong>community pool</strong> was
           listed by a user: anyone can list a pool of the up. exchange or of Uniswap V3, for a
@@ -1026,8 +1035,12 @@ export default function Docs({ onHome, scrollTo = null }: {
           relies on, and that the pool was never listed before. That is all.
         </p>
         <p>
-          <strong>What nobody checks:</strong> the tokens. Not their code, their supply, who can
-          mint them, whether they can be sold, or how deep the pool is. A token can carry any
+          <strong>What nobody checks:</strong> the tokens and the pool. Not the tokens&apos; code,
+          their supply, who can mint them or whether they can be sold; not how deep the pool is,
+          and not its price. A pool trades at whatever price its creator and its traders set, and
+          a deposit trades at that price. Where IBEX lists the same tokens itself, the app compares
+          the two prices and takes no deposit into a community pool that is 5% or more away;
+          where it has nothing to compare with, it says so and the check is yours. A token can carry any
           name, including the name of a well-known token, so the app shows each
           token&apos;s address, shows a token that copies a listed name with part of its address
           (WETH·62b2, not WETH), and asks you to confirm you checked the tokens before your first
@@ -1049,7 +1062,10 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>The keeper is stricter.</strong> It works community pools too, but when an
           action on one fails on chain it stops working that pool for some hours, and longer
-          each time it fails again. A stop or panic sell is still attempted. So a token that
+          each time it fails again. There is also a daily limit across all community pools
+          together: once actions on them have failed ten times within a day, the keeper does
+          nothing more on any community pool, stops apart, until that day has passed. So trouble
+          in other people&apos;s pools can pause the keeping of yours. A stop or panic sell is still attempted. So a token that
           misbehaves can leave a position unattended: rebalances and compounding stop. Your
           withdrawal does not depend on the keeper.
         </p>
@@ -1780,9 +1796,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           the exception: anyone can list one at once, and a new pool cannot touch a position
           in another pool. The
           instant admin powers are the brakes — pause, removing a pool,
-          revoking a keeper, revoking a token allowance — and three small
-          knobs: position caps, fee exemptions (the switch that opens or closes public listing
-          is one of these) and clearing a referrer. None
+          revoking a keeper, revoking a token allowance — and four small
+          knobs: position caps, fee exemptions, clearing a referrer, and opening or closing
+          public listing. None
           of them can stop a withdrawal, and none of them can move funds.
           Pausing, or removing a pool, does pause the keeper&apos;s automatic
           stop-loss sells until it is undone; your own withdrawal is never

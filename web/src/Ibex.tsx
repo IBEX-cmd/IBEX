@@ -5,7 +5,7 @@ import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK_WRITE_ABI, incomeApr,
   DEPOSIT_VAULT, GAS_BANK2, VAULT2, VAULT2_ABI, VAULT2_TARGET, VAULT2_WRITE_ABI,
-  hubOf, isStockPool, netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, allPools,
+  fetchPriceCheck, hubOf, isCuratedToken, isStockPool, netPctDay, PRICE_GAP_BLOCK_PCT, readUntrusted, type PriceCheck, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, allPools,
   STOP_DEFAULT_BPS, STOP_SLIPPAGE_MAX_BPS, STOP_SLIPPAGE_MIN_BPS,
   STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
   ZAP, ZAP_ABI, ZAP_ROUTER,
@@ -525,6 +525,20 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // and browser, that nobody at IBEX reviewed it
   const ackKey = `ibex.community.ack.${vp.poolId.toLowerCase()}`
   const [ack, setAck] = useState(() => lsGet(ackKey) === '1')
+  // ...nor while its price is far from the market, or could not be compared with it: the vault
+  // prices a pool only against itself, so a pool created at a made-up price would sell the
+  // deposit to its creator at that price (Auditor pass 2). Re-read every half minute.
+  const [priceCheck, setPriceCheck] = useState<PriceCheck | null>(null)
+  useEffect(() => {
+    if (!vp.community) return
+    let live = true
+    const read = () => fetchPriceCheck(vp).then((c) => { if (live) setPriceCheck(c) })
+    read()
+    const t = setInterval(read, 30_000)
+    return () => { live = false; clearInterval(t) }
+  }, [vp])
+  const priceBlocked = !!vp.community && (priceCheck === null || priceCheck.state === 'failed'
+    || (priceCheck.state === 'ok' && Math.abs(priceCheck.gapPct) >= PRICE_GAP_BLOCK_PCT))
   const [widthPct, setWidthPct] = useState('2')
   const [own, setOwn] = useState(false)   // simple mode: a typed width instead of a profile card (user, 2026-09-29)
   const [delay, setDelay] = useState(900)
@@ -705,7 +719,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     : shape !== STRATEGY_SPOT ? !(a0 > 0n && a1 > 0n) : false
   const expiryBad = shape === STRATEGY_LIMIT && expiryH !== '' && !(Number(expiryH) > 0 && Number(expiryH) <= 24 * 365)
   const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || widthTooNarrow || widthTooWide || delayBad(delay)
-    || curveTooWide || amountsWrong || expiryBad || (!!vp.community && !ack)
+    || curveTooWide || amountsWrong || expiryBad || (!!vp.community && !ack) || priceBlocked
   // the shape the diamond would mint at today's tick, for the chart and the text below
   const widthSpacings = Math.max(1, Math.round(effWidth / vp.tickSpacing))
   const preview = useMemo<ShapeRange[] | null>(() => {
@@ -1488,6 +1502,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             ))}
           </p>
           {vp.lookalike && <p className="warn">One of these tokens uses the name of a token IBEX lists, from another address. It is shown with part of its address.</p>}
+          {priceCheck === null ? <p className="dim">Checking this pool&apos;s price against the market…</p>
+            : priceCheck.state === 'failed' ? <p className="warn">This pool&apos;s price could not be checked against the market just now, so deposits are off. It is tried again every half minute.</p>
+            : priceCheck.state === 'none' ? <p className="warn">IBEX has no other price for these tokens, so this pool&apos;s price cannot be checked against the market. A pool trades at whatever price its creator and its traders set: compare it with a price you trust before you deposit.</p>
+            : Math.abs(priceCheck.gapPct) >= PRICE_GAP_BLOCK_PCT ? <p className="warn"><b>This pool&apos;s price is {Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(0)}% away from the market price</b> of these tokens in the pools IBEX lists. A deposit here would trade your tokens at this pool&apos;s price, so deposits are off while the gap is {PRICE_GAP_BLOCK_PCT}% or more.</p>
+            : Math.abs(priceCheck.gapPct) >= PRICE_GAP_BLOCK_PCT / 2 ? <p className="warn">This pool&apos;s price is {Math.abs(priceCheck.gapPct).toFixed(1)}% away from the market price of these tokens in the pools IBEX lists.</p>
+            : <p className="dim">This pool&apos;s price is within {Math.max(0.1, Math.abs(priceCheck.gapPct)).toFixed(1)}% of the market price of these tokens in the pools IBEX lists.</p>}
           <label className="checkline">
             <input type="checkbox" checked={ack} onChange={(e) => { setAck(e.target.checked); lsSet(ackKey, e.target.checked ? '1' : '') }} />
             {' '}I checked the tokens myself and understand that IBEX did not review this pool
@@ -2413,18 +2433,23 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       try {
         const tokenAddrs = [...new Set(active.flatMap(
           (vp) => [vp.token0.addr.toLowerCase(), vp.token1.addr.toLowerCase()]))]
-        const [eth, tokRes] = await Promise.all([
+        // a community token's balanceOf is somebody else's code: it is asked alone, with a gas
+        // limit and a timer, so it can fail only itself (Auditor pass 2). The curated tokens share a read.
+        const trusted = tokenAddrs.filter((a) => isCuratedToken(a)), untrusted = tokenAddrs.filter((a) => !isCuratedToken(a))
+        const [eth, tokRes, loose] = await Promise.all([
           client.getBalance({ address: account }),
           client.multicall({
-            contracts: tokenAddrs.map((a) => ({
+            contracts: trusted.map((a) => ({
               address: a as `0x${string}`, abi: ERC20_ABI as never,
               functionName: 'balanceOf', args: [account],
             })),
             allowFailure: true,
           }),
+          Promise.all(untrusted.map((a) => readUntrusted({ address: a as `0x${string}`, abi: ERC20_ABI as never, functionName: 'balanceOf', args: [account] }))),
         ])
         const byToken: Record<string, bigint> = {}
-        tokRes.forEach((r, i) => { if (r.status === 'success') byToken[tokenAddrs[i]] = r.result as bigint })
+        tokRes.forEach((r, i) => { if (r.status === 'success') byToken[trusted[i]] = r.result as bigint })
+        loose.forEach((r, i) => { if (typeof r === 'bigint') byToken[untrusted[i]] = r })
         // a token whose read failed must not become a zero: the form then
         // offered to wrap ETH the wallet already held as WETH (audit
         // 2026-09-07). Merge per token: a read that succeeded updates, one

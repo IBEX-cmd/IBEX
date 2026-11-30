@@ -4,7 +4,7 @@
 import { client, logClient, POOL_ABI, priceLogClient, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, UP_TOKEN, WETH, USDG } from './chain'
 import { IS_TESTNET, NET, TESTNET_POOL } from './net'
 
-import { ContractFunctionExecutionError, ContractFunctionRevertedError, decodeFunctionResult, encodeFunctionData, keccak256, toBytes } from 'viem'
+import { ContractFunctionExecutionError, ContractFunctionRevertedError, decodeFunctionResult, encodeFunctionData, keccak256, toBytes, type Abi } from 'viem'
 
 /** poolId = keccak256 of the registration preimage used at addPoolDirect
  *  ("up:<T0>/<T1>:ts<N>" / "uni:<T0>/<T1>:f<fee>"; the two originals predate
@@ -893,11 +893,28 @@ export function communitySymbol(addr: string, raw: unknown): { symbol: string; l
 /** token metadata already read, by lower-case address: a token is asked once per page load */
 const tokenMeta = new Map<string, { symbol: string; decimals: number | null; lookalike: boolean }>()
 
-/** Is public listing open right now (the vault's own answer)? false when the chain did not
- *  answer or the vault has no listing facet: the page then offers no listing form. */
-export async function fetchListingOpen(): Promise<boolean> {
+/** Is public listing open right now (the vault's own answer)? null when the chain did not
+ *  answer or the vault has no listing facet. */
+export async function fetchListingState(): Promise<boolean | null> {
   try { return await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingOpen' }) === true }
-  catch { return false }
+  catch { return null }
+}
+/** ...as a yes or no: anything but a clear yes offers no listing form. */
+export const fetchListingOpen = async (): Promise<boolean> => (await fetchListingState()) === true
+
+/** Call a contract nobody at IBEX reviewed (a community token) and survive it: its own eth_call
+ *  with a gas limit, raced against a timer. One such contract in a shared multicall fails every
+ *  read packed with it, and on a node with a high call-gas ceiling holds the read as long as it
+ *  likes. undefined = no answer (reverted, out of gas, too slow, undecodable, or the RPC). */
+export async function readUntrusted(req: { address: `0x${string}`; abi: Abi; functionName: string; args?: readonly unknown[] },
+  gas = 200_000n, ms = 8_000): Promise<unknown> {
+  try {
+    const r = await Promise.race([
+      client.call({ to: req.address, data: encodeFunctionData(req as never), gas }),
+      new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), ms)),
+    ])
+    return r.data ? decodeFunctionResult({ ...req, data: r.data } as never) : undefined
+  } catch { return undefined }
 }
 
 let communityList: VaultPool[] = []
@@ -949,15 +966,8 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
       // whole read for as long as it likes (tried on a fork: the list never came back). An
       // ANSWER is kept for the page load; a read that failed may be the RPC and not the token,
       // so it is asked again on the next read of the list (Checker on 1ab02bc and d5555e5).
-      const ask = async (t: string, functionName: 'symbol' | 'decimals'): Promise<unknown> => {
-        try {
-          const r = await Promise.race([
-            client.call({ to: t as `0x${string}`, data: encodeFunctionData({ abi: TOKEN_META_ABI, functionName }), gas: 200_000n }),
-            new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 8_000)),
-          ])
-          return r.data ? decodeFunctionResult({ abi: TOKEN_META_ABI, functionName, data: r.data }) : undefined
-        } catch { return undefined }
-      }
+      const ask = (t: string, functionName: 'symbol' | 'decimals') =>
+        readUntrusted({ address: t as `0x${string}`, abi: TOKEN_META_ABI as unknown as Abi, functionName })
       for (let i = 0; i < need.length; i += 8) {
         await Promise.all(need.slice(i, i + 8).map(async (t) => {
           const [sym, dec] = await Promise.all([ask(t, 'symbol'), ask(t, 'decimals')])
@@ -1213,10 +1223,15 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
     let a0 = 0n, a1 = 0n
     for (const r of p.ranges) {
       try {
-        const { result } = await client.simulateContract({
-          address: r.manager, abi: NFPM_COLLECT_ABI, functionName: 'collect', account: vault,
-          args: [{ tokenId: r.tokenId, recipient: vault, amount0Max: MAX_U128, amount1Max: MAX_U128 }],
-        })
+        // a collect runs the pool's two tokens' own transfer code: a gas limit and a timer, so a
+        // community token that burns gas there cannot hold the whole position list (Auditor pass 2)
+        const { result } = await Promise.race([
+          client.simulateContract({
+            address: r.manager, abi: NFPM_COLLECT_ABI, functionName: 'collect', account: vault, gas: 3_000_000n,
+            args: [{ tokenId: r.tokenId, recipient: vault, amount0Max: MAX_U128, amount1Max: MAX_U128 }],
+          }),
+          new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 6_000)),
+        ])
         a0 += result[0]; a1 += result[1]
       } catch { /* a range the manager refuses to quote: shown as nothing accrued */ }
     }
@@ -1497,6 +1512,52 @@ export async function fetchEthPrice(): Promise<number | null> {
 }
 
 
+
+/** Is a community pool's price where the market is? The vault and the form price a pool only
+ *  against itself, so a pool of two genuine tokens created at a made-up price (WETH/USDG at 1
+ *  USDG per WETH) would sell a depositor's tokens to its creator at that price (Auditor pass 2).
+ *  Each token is priced in dollars from what IBEX itself lists: a hub token by its hub price,
+ *  any other through a CURATED pool that pairs it with a hub. `gapPct` is how far the pool's
+ *  price is from the ratio of those two dollar prices (+ = token0 dearer here than elsewhere).
+ *  'none': a token has no curated price, nothing to compare with. 'failed': a read failed. */
+export type PriceCheck = { state: 'ok'; gapPct: number } | { state: 'none' } | { state: 'failed' }
+export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
+  try {
+    const same = (a: { addr: string }, b: { addr: string }) => a.addr.toLowerCase() === b.addr.toLowerCase()
+    const pref = { USDG: 0, WETH: 1, UP: 2 } as const
+    // the curated pool that prices a non-hub token: it pairs the token with a hub (dollar pool first)
+    const refOf = (t: { addr: string }) => VAULT_POOLS
+      .filter((p) => (same(p.token0, t) && hubOf(p.token1)) || (same(p.token1, t) && hubOf(p.token0)))
+      .sort((a, b) => pref[hubOf(same(a.token0, t) ? a.token1 : a.token0)!] - pref[hubOf(same(b.token0, t) ? b.token1 : b.token0)!])[0]
+    const refs = [vp.token0, vp.token1].map((t) => hubOf(t) ? null : refOf(t) ?? undefined)
+    if (refs.some((r) => r === undefined)) return { state: 'none' }
+    const pools = [vp, ...refs.filter((r): r is VaultPool => !!r)]
+    const [ethUsd, upUsd, slots] = await Promise.all([
+      fetchEthPrice(), fetchUpPrice(),
+      client.multicall({
+        contracts: pools.map((p) => ({ address: p.pool, abi: p.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI, functionName: 'slot0' } as const)),
+        allowFailure: false,
+      }),
+    ])
+    const tickOf = new Map(pools.map((p, i) => [p.pool.toLowerCase(), Number((slots[i] as readonly unknown[])[1])] as const))
+    const hubUsd = (h: 'WETH' | 'USDG' | 'UP') => h === 'USDG' ? 1 : h === 'WETH' ? ethUsd : upUsd
+    const usd = (t: { addr: string }, ref: VaultPool | null | undefined): number | null => {
+      const h = hubOf(t)
+      if (h) return hubUsd(h)
+      if (!ref) return null
+      const px = tickToPrice(tickOf.get(ref.pool.toLowerCase())!, ref.token0.decimals, ref.token1.decimals)   // token1 per token0
+      if (!(px > 0)) return null
+      const other = hubUsd(hubOf(same(ref.token0, t) ? ref.token1 : ref.token0)!)
+      return other == null ? null : same(ref.token0, t) ? px * other : other / px
+    }
+    const u0 = usd(vp.token0, refs[0]), u1 = usd(vp.token1, refs[1])
+    const here = tickToPrice(tickOf.get(vp.pool.toLowerCase())!, vp.token0.decimals, vp.token1.decimals)
+    if (u0 == null || u1 == null || !(u0 > 0) || !(u1 > 0) || !(here > 0)) return { state: 'failed' }
+    return { state: 'ok', gapPct: (here / (u0 / u1) - 1) * 100 }
+  } catch { return { state: 'failed' } }
+}
+/** a community pool this far from the market takes no deposit from the form; half of it is said out loud */
+export const PRICE_GAP_BLOCK_PCT = 5
 
 const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 
