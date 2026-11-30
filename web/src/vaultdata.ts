@@ -853,6 +853,7 @@ export const LISTING_ABI = [
   { name: 'listingVenue', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }],
     outputs: [{ name: 'open', type: 'bool' }, { name: 'rewardAdapter', type: 'address' }] },
   { name: 'poolIdOf', type: 'function', stateMutability: 'pure', inputs: [{ type: 'address' }, { type: 'address' }], outputs: [{ type: 'bytes32' }] },
+  { name: 'refreshRewardAdapter', type: 'function', stateMutability: 'nonpayable', inputs: [{ name: 'poolId', type: 'bytes32' }], outputs: [] },
   { name: 'listPool', type: 'function', stateMutability: 'payable',
     inputs: [{ name: 'positionAdapter', type: 'address' }, { name: 'tokenA', type: 'address' }, { name: 'tokenB', type: 'address' }, { name: 'fee', type: 'uint24' }],
     outputs: [{ type: 'bytes32' }] },
@@ -943,6 +944,20 @@ export async function readUntrusted(req: { address: `0x${string}`; abi: Abi; fun
     ])
     return r.data ? decodeFunctionResult({ ...req, data: r.data } as never) : undefined
   } catch { return undefined }
+}
+
+/** Would ListingFacet.refreshRewardAdapter go through for this pool right now? True only for a
+ *  public pool that was listed before its gauge existed and whose gauge is live now (the vault
+ *  decides; it reverts NothingToUpdate otherwise). A simulated call with a gas and a time limit;
+ *  any failure, the chain not answering included, is "no". */
+export async function canRefreshGauge(poolId: `0x${string}`): Promise<boolean> {
+  try {
+    await Promise.race([
+      client.call({ to: VAULT2, data: encodeFunctionData({ abi: LISTING_ABI, functionName: 'refreshRewardAdapter', args: [poolId] }), gas: 1_500_000n }),
+      new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 8_000)),
+    ])
+    return true
+  } catch { return false }
 }
 
 let communityList: VaultPool[] = []

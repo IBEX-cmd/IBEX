@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { formatUnits, getAddress, keccak256, parseUnits, toBytes, toEventSelector, type TransactionReceipt } from 'viem'
+import { formatUnits, getAddress, keccak256, parseUnits, toBytes, toEventSelector, type Abi, type TransactionReceipt } from 'viem'
 import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK_WRITE_ABI, incomeApr,
   DEPOSIT_VAULT, GAS_BANK2, VAULT2, VAULT2_ABI, VAULT2_TARGET, VAULT2_WRITE_ABI,
-  fetchPriceCheck, hubOf, isCuratedToken, isStockPool, netPctDay, PRICE_GAP_BLOCK_PCT, readUntrusted, type PriceCheck, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, allPools,
+  canRefreshGauge, LISTING_ABI, loadCommunityPools, fetchPriceCheck, hubOf, isCuratedToken, isStockPool, netPctDay, PRICE_GAP_BLOCK_PCT, readUntrusted, type PriceCheck, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, allPools,
   STOP_DEFAULT_BPS, STOP_SLIPPAGE_MAX_BPS, STOP_SLIPPAGE_MIN_BPS,
   STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
   ZAP, ZAP_ABI, ZAP_ROUTER,
@@ -1694,6 +1694,36 @@ function RebalanceNow({ p, vp, busy, run }: { p: VaultPosition; vp: VaultPool; b
   )
 }
 
+/** A public pool listed before its gauge existed earns no UP until someone tells the vault the
+ *  gauge is live (ListingFacet.refreshRewardAdapter: anyone, once per pool, gas only). Shown
+ *  only while the vault itself says the call would go through. */
+function GaugeRefresh({ vp, canSend, run, busy }: { vp: VaultPool; canSend: boolean; run: Runner; busy: string }) {
+  const [can, setCan] = useState(false)
+  useEffect(() => {
+    let live = true
+    canRefreshGauge(vp.poolId).then((ok) => { if (live) setCan(ok) })
+    return () => { live = false }
+  }, [vp.poolId])
+  if (!can) return null
+  return (
+    <span>
+      {' '}· This pool now has a live gauge on the up. exchange, and the vault is not using it yet. Anyone can switch
+      it on, once, for gas only. From then on new positions are staked in the gauge: they earn UP, and their trading
+      fees go to the gauge&apos;s voters. A position that is already open is staked at its next rebalance.{' '}
+      {canSend
+        ? <button className="linkbtn" disabled={!!busy}
+            onClick={() => run('Switching on UP emissions', () => sendTx({
+              address: VAULT2!, abi: LISTING_ABI as unknown as Abi, functionName: 'refreshRewardAdapter', args: [vp.poolId],
+            }).catch((e) => {
+              if (revertName(e) === 'NothingToUpdate') throw new Error('Nothing to switch on: the pool already uses its gauge, or the gauge is not live.')
+              if (revertName(e) === 'ListingNotOffered') throw new Error('Public listing is switched off right now, and this with it. Nothing was sent.')
+              throw e
+            })).then((ok) => { if (ok) { setCan(false); void loadCommunityPools(true) } })}>Switch on UP emissions</button>
+        : <span className="dim">Connect a wallet to switch it on.</span>}
+    </span>
+  )
+}
+
 /** Add funds to a position that already exists, without closing it.
  *  The vault unstakes from the gauge, splits whatever rewards that releases,
  *  adds the liquidity, hands back what the band could not use, and restakes —
@@ -2661,6 +2691,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   ))}
                   {vp.lookalike && <span className="warn"> · A token here uses the name of a token IBEX lists, from another address: it is shown with part of its address.</span>}
                   {vp.unread && <span className="warn"> · A token here would not say how many decimals it has: amounts and prices may be shown at the wrong scale, so adding funds and setting a stop are switched off. Withdrawing is not affected.</span>}
+                  {vp.venue === 'up' && !vp.gauged && vp.active !== false && <GaugeRefresh vp={vp} canSend={isOwner} run={run} busy={busy} />}
                   {vp.active === false && <span className="warn"> · IBEX removed this pool: it takes no new deposits and the keeper no longer acts on it. You can still withdraw.</span>}
                 </div>
               )}
