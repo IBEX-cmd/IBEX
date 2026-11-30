@@ -5,7 +5,7 @@ import { Brand } from './ui'
 import { client } from './chain'
 import { connect, errText, hasWallet, hasWalletConnect, isUserRejection, restore, sendTx, useAccount } from './wallet'
 import {
-  communitySymbol, isCuratedToken, LISTING_ABI, loadCommunityPools, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type Venue,
+  communitySymbol, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, loadCommunityPools, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type Venue,
 } from './vaultdata'
 
 /** what the listing transaction used in the fork rehearsal of 2026-11-29 (8,704,807): growing the
@@ -209,7 +209,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
               <li>A pool created less than five minutes ago takes no deposit until it is five minutes old.</li>
               <li>Tokens with a tax on buys work. A token that taxes every transfer, or transfers between wallets, does not: deposits into its pool fail.</li>
               <li>A token that refuses to be transferred can lock depositors&apos; funds in its pool. IBEX can remove such a pool but cannot recover what is locked.</li>
-              <li>The site takes no deposit into a pool whose price is {5}% or more away from the market price of its tokens, where it has one to compare with.</li>
+              <li>The site takes no deposit into a pool whose price is {PRICE_GAP_BLOCK_PCT}% or more away from the market price of its tokens, where it has one to compare with.</li>
               <li>On the up. exchange, a pool with a live gauge earns UP emissions from the start.</li>
             </ul>
             <label>
