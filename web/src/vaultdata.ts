@@ -1690,12 +1690,14 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
         if (best === null || usd > best.usd) best = { usd, level: c.tokIs0 ? base + r.avg : base - r.avg, avg: r.avg, spot: r.spot }
       }
       let out: number | null = null
-      if (best !== null) {
-        // the deepest candidate is moving, or being moved: no verdict from it. Asked BEFORE the
-        // floor: a pool traded off its own liquidity must read as moving, not as "no reference"
-        // (Auditor re-check of pass 3)
+      // the floor first: a pool too thin to be a reference decides nothing, moving or not (a
+      // few-dollar pool nudged off its average would otherwise switch deposits off for its token's
+      // pools - Checker on 61a22bc). A reference that WAS deep enough and has been drained is
+      // caught by refRemember below.
+      if (best !== null && best.usd >= PRICE_REF_MIN_USD) {
+        // the chosen reference is moving, or being moved: no verdict from it
         if (Math.abs(best.avg - best.spot) > PRICE_REF_MAX_DRIFT_TICKS) throw new Error('reference moving')
-        if (best.usd >= PRICE_REF_MIN_USD) out = best.level
+        out = best.level
       }
       levels.set(key, out)
       return out
