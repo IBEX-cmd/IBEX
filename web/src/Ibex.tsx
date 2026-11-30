@@ -1087,7 +1087,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     const total = bal !== undefined ? bal + plusEth : undefined
     return (
       <span className="balrow dim">
-        balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
+        Balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
         {plusEth > 0n && bal !== undefined && <> + {fmt(plusEth, 18, 4)} ETH</>}
         {total !== undefined && total > 0n && !off && (
           <button className="linkbtn" onClick={() => set(formatUnits(total, tok.decimals))}>Max</button>
@@ -1897,7 +1897,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
       <input placeholder="0.0" value={val} inputMode="decimal" disabled={!!busy}
         onChange={(e) => set(num(e.target.value))} />
       <span className="balrow dim">
-        balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
+        Balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
         {bal !== undefined && bal > 0n && (
           <button className="linkbtn" disabled={!!busy}
             onClick={() => set(formatUnits(bal, tok.decimals))}>Max</button>
@@ -2768,7 +2768,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               {simOpen === vp.poolId && (
                 <Suspense fallback={<div className="simbox dim">Loading the simulator…</div>}>
                   <Simulator key={vp.poolId} vp={vp} gas={recs?.pools[vp.pool]?.gas}
-                    entryBps={charged(ownerFees, 'entryBps')} exitBps={charged(ownerFees, 'exitBps')} feesKnown={!!ownerFees?.known}
+                    entryBps={charged(ownerFees, 'entryBps')} exitBps={charged(ownerFees, 'exitBps')} feesKnown={!!ownerFees?.known} feesLoading={ownerFees === null}
                     defaultWidthBps={recs?.pools[vp.pool]?.profiles.balanced?.width_bps} defaultDelayS={recs?.pools[vp.pool]?.profiles.balanced?.delay_s}
                     onBands={setSimBands} />
                 </Suspense>

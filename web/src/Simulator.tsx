@@ -63,7 +63,7 @@ const signed = (v: number) => (v >= 0 ? '+' : '') + usd(v)
 const day = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 const pct = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(Math.abs(v) < 10 ? 2 : 1)}%`
 
-export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, defaultWidthBps, defaultDelayS, onBands }: {
+export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, feesLoading, defaultWidthBps, defaultDelayS, onBands }: {
   vp: VaultPool
   /** the pool's metered keeper gas per move, from the band file; undefined = no gas line */
   gas?: PoolGas
@@ -71,6 +71,8 @@ export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, defau
   entryBps: number; exitBps: number
   /** false while the vault's fees could not be read: the panel then says so and leaves them out */
   feesKnown: boolean
+  /** true until the first fee read has landed: "still being read" is said then, not "could not be read" */
+  feesLoading?: boolean
   /** where the controls start: the balanced card's band when the pool has one */
   defaultWidthBps?: number; defaultDelayS?: number
   /** every band the simulated position held, for the chart; null when there is no result */
@@ -189,8 +191,8 @@ export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, defau
             <span className="dim"> · {
               feesKnown && gasKnown ? <>after keeper gas and IBEX&apos;s fees <b className={out.after >= 0 ? 'ok' : 'warn'}>{signed(out.after)}</b></>
                 : feesKnown ? <>after IBEX&apos;s fees <b className={out.after >= 0 ? 'ok' : 'warn'}>{signed(out.after)}</b> (keeper gas is not known for this pool and is not taken off)</>
-                  : gasKnown ? <>after keeper gas <b className={out.after >= 0 ? 'ok' : 'warn'}>{signed(out.after)}</b> (IBEX&apos;s fees could not be read right now and are not taken off)</>
-                    : <>keeper gas and IBEX&apos;s fees are not known right now and are not taken off</>
+                  : gasKnown ? <>after keeper gas <b className={out.after >= 0 ? 'ok' : 'warn'}>{signed(out.after)}</b> (IBEX&apos;s fees {feesLoading ? 'are still being read' : 'could not be read right now'} and are not taken off)</>
+                    : <>keeper gas is not known for this pool and IBEX&apos;s fees {feesLoading ? 'are still being read' : 'could not be read right now'}: neither is taken off</>
             }</span>
             {' '}<button className="linkbtn" onClick={() => setMore(!more)} aria-expanded={more}>{more ? 'Hide detail' : 'Detail'}</button>
           </div>
@@ -211,7 +213,8 @@ export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, defau
               <span>Keeper gas {out.gasUsd == null ? 'not known for this pool' : `≈ ${usd(out.gasUsd)}`}</span>
               {feesKnown
                 ? <span>IBEX fees ≈ {usd(out.entryUsd + out.exitUsd)}{entryBps + exitBps > 0 ? ` (${entryBps / 100}% in, ${exitBps / 100}% out)` : ''}</span>
-                : <span className="warn">IBEX&apos;s fees could not be read right now: reload to see them</span>}
+                : feesLoading ? <span>Reading IBEX&apos;s fees…</span>
+                  : <span className="warn">IBEX&apos;s fees could not be read right now: reload to see them</span>}
             </div>
           )}
         </>
