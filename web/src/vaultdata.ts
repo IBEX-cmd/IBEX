@@ -1011,7 +1011,12 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
           const d = dec === undefined ? NaN : Number(dec)
           const named = communitySymbol(t, sym)
           const decimals = Number.isInteger(d) && d >= 0 && d <= 36 ? d : null
-          if (decimals !== null) { tokenMeta.set(t.toLowerCase(), { ...named, decimals }); keepTokenAnswer(t, sym, decimals) }
+          if (decimals !== null) {
+            tokenMeta.set(t.toLowerCase(), { ...named, decimals })
+            // kept in the browser only when the symbol read answered too: a read that timed out once
+            // must not leave the token without a name on every later visit (Checker on 82a65ef)
+            if (sym !== undefined) keepTokenAnswer(t, sym, decimals)
+          }
           else unreadNow.set(t.toLowerCase(), { ...named, decimals })
         }))
       }
