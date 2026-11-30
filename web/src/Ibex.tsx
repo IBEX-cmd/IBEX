@@ -1671,7 +1671,8 @@ function usePriceCheck(vp: VaultPool): [PriceCheck | null, boolean] {
 
 /** Why an owner's own rebalance is held on a community pool, or '' when it is not: a rebalance
  *  re-places the band around the pool's own price, so while that price is far from the market
- *  the site does not send one (Checker on 8748a54). The keeper is not bound by this. */
+ *  the site does not send one (Checker on 8748a54). The keeper has the same limit of its own
+ *  since 2026-11-30 (vaultkeeper_v2.py, _price_hold). */
 function rebalanceHeld(c: PriceCheck | null, blocked: boolean): string {
   if (!blocked) return ''
   if (c === null) return 'Checking this pool\u2019s price against the market…'

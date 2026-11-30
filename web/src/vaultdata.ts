@@ -892,6 +892,34 @@ export function communitySymbol(addr: string, raw: unknown): { symbol: string; l
 }
 /** token metadata already read, by lower-case address: a token is asked once per page load */
 const tokenMeta = new Map<string, { symbol: string; decimals: number | null; lookalike: boolean }>()
+// ...and once per browser: what a token ANSWERED is kept in localStorage, so a later visit does
+// not ask every token of every community pool again (Auditor, 2026-11-30). Only the token's own
+// cleaned word and its decimals are kept; the name shown is worked out again from them on every
+// load, so a copy of a listed name is still marked. A token that later changes its answer keeps
+// the old one here: its decimals do not change what the vault pays, only how amounts are shown.
+const TOKEN_ANSWERS_KEY = 'ibex.community.tokens.v1'
+const TOKEN_ANSWERS_MAX = 2000
+// lower-case address -> [the token's cleaned word, decimals, the address as the vault spells it]
+let tokenAnswers: Record<string, [string, number, string]> = {}
+try {
+  const kept = JSON.parse(localStorage.getItem(TOKEN_ANSWERS_KEY) ?? '{}') as unknown
+  if (kept && typeof kept === 'object' && !Array.isArray(kept)) {
+    for (const [a, v] of Object.entries(kept as Record<string, unknown>).slice(0, TOKEN_ANSWERS_MAX)) {
+      if (!/^0x[0-9a-f]{40}$/.test(a) || !Array.isArray(v) || typeof v[0] !== 'string') continue
+      const d = v[1]
+      if (typeof d !== 'number' || !Number.isInteger(d) || d < 0 || d > 36 || CURATED_TOKENS.has(a)) continue
+      // the name is built from the address in the vault's own spelling, as on a fresh read
+      const spelt = typeof v[2] === 'string' && v[2].toLowerCase() === a ? v[2] : a
+      tokenAnswers[a] = [cleanSymbol(v[0]), d, spelt]
+      tokenMeta.set(a, { ...communitySymbol(spelt, v[0]), decimals: d })
+    }
+  }
+} catch { tokenAnswers = {} }
+function keepTokenAnswer(addr: string, sym: unknown, decimals: number) {
+  if (Object.keys(tokenAnswers).length >= TOKEN_ANSWERS_MAX) return
+  tokenAnswers[addr.toLowerCase()] = [cleanSymbol(sym), decimals, addr]
+  try { localStorage.setItem(TOKEN_ANSWERS_KEY, JSON.stringify(tokenAnswers)) } catch { /* no storage: asked again next visit */ }
+}
 
 /** Is public listing open right now (the vault's own answer)? null when the chain did not
  *  answer or the vault has no listing facet. */
@@ -918,6 +946,8 @@ export async function readUntrusted(req: { address: `0x${string}`; abi: Abi; fun
 }
 
 let communityList: VaultPool[] = []
+/** the community pool ids read so far, in the vault's order */
+let communityIds: `0x${string}`[] = []
 let everyPool: VaultPool[] = VAULT_POOLS
 let communityAt = 0
 let communityLoad: Promise<VaultPool[]> | null = null
@@ -948,10 +978,17 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
     try {
       const v = { address: VAULT2, abi: LISTING_ABI } as const
       const n = Number(await client.readContract({ ...v, functionName: 'communityPoolIdsCount' }))
-      const ids = n === 0 ? [] : await client.multicall({
-        contracts: Array.from({ length: n }, (_, i) => ({ ...v, functionName: 'communityPoolIds', args: [BigInt(i)] } as const)),
-        allowFailure: false,
-      }) as `0x${string}`[]
+      // the list only grows and an id never changes, so only the ids past the ones already
+      // read are asked for (Auditor, 2026-11-30: every read of the list asked for all of them)
+      if (n < communityIds.length) communityIds = []
+      if (n > communityIds.length) {
+        const more = await client.multicall({
+          contracts: Array.from({ length: n - communityIds.length }, (_, i) => ({ ...v, functionName: 'communityPoolIds', args: [BigInt(communityIds.length + i)] } as const)),
+          allowFailure: false,
+        }) as `0x${string}`[]
+        communityIds = [...communityIds, ...more]
+      }
+      const ids = communityIds
       const cfgs = ids.length === 0 ? [] : await client.multicall({
         contracts: ids.map((id) => ({ address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [id] } as const)),
         allowFailure: true,
@@ -974,7 +1011,7 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
           const d = dec === undefined ? NaN : Number(dec)
           const named = communitySymbol(t, sym)
           const decimals = Number.isInteger(d) && d >= 0 && d <= 36 ? d : null
-          if (decimals !== null) tokenMeta.set(t.toLowerCase(), { ...named, decimals })
+          if (decimals !== null) { tokenMeta.set(t.toLowerCase(), { ...named, decimals }); keepTokenAnswer(t, sym, decimals) }
           else unreadNow.set(t.toLowerCase(), { ...named, decimals })
         }))
       }
@@ -2034,6 +2071,13 @@ function loadClosed(): Promise<ClosedFile | null> {
       if (!d || !Array.isArray(d.positions)) return null
       const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
       const str = (x: unknown) => (typeof x === 'string' ? x.slice(0, 24) : '')
+      // a token's name on the closed line: IBEX's own for a curated token; for any other, what the
+      // token calls itself, cleaned, and marked with part of its address when it copies a listed
+      // name (Auditor, 2026-11-30). A row from before the file carried addresses is a curated pool.
+      const side = (addr: unknown, sym: unknown): string => {
+        if (typeof addr !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(addr)) return cleanSymbol(sym)
+        return CURATED_TOKENS.get(addr.toLowerCase())?.symbol ?? communitySymbol(addr, sym).symbol
+      }
       const out: { owner: string; p: ClosedPosition }[] = []
       // every field the page formats is checked here: one malformed row is dropped, not rendered
       for (const r of d.positions as Record<string, unknown>[]) {
@@ -2042,7 +2086,7 @@ function loadClosed(): Promise<ClosedFile | null> {
         out.push({
           owner: r.owner.toLowerCase(),
           p: {
-            id: r.id, pair: str(r.sym0) && str(r.sym1) ? `${str(r.sym0)} / ${str(r.sym1)}` : 'pool', how: str(r.how) || 'closed',
+            id: r.id, pair: side(r.t0, r.sym0) && side(r.t1, r.sym1) ? `${side(r.t0, r.sym0)} / ${side(r.t1, r.sym1)}` : 'pool', how: str(r.how) || 'closed',
             opened: fin(r.opened) ? r.opened : null, closed: fin(r.closed) ? r.closed : null,
             usd: ok ? { deposited: r.depositUsd as number, received: r.receivedUsd as number, gas: r.gasUsd as number, result: r.resultUsd as number } : null,
           },
