@@ -4,7 +4,7 @@
 import { client, logClient, POOL_ABI, priceLogClient, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, UP_TOKEN, WETH, USDG } from './chain'
 import { IS_TESTNET, NET, TESTNET_POOL } from './net'
 
-import { ContractFunctionExecutionError, ContractFunctionRevertedError, keccak256, toBytes } from 'viem'
+import { ContractFunctionExecutionError, ContractFunctionRevertedError, decodeFunctionResult, encodeFunctionData, keccak256, toBytes } from 'viem'
 
 /** poolId = keccak256 of the registration preimage used at addPoolDirect
  *  ("up:<T0>/<T1>:ts<N>" / "uni:<T0>/<T1>:f<fee>"; the two originals predate
@@ -833,8 +833,8 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
 //  - the money paths do not rely on that: what is WETH, USDG or UP is told by ADDRESS (hubOf);
 //  - nothing that prices a hub token (fetchHubUsdAt, the WETH/USDG lookups) reads this list:
 //    those keep VAULT_POOLS, so no listing can move a price the page shows elsewhere;
-//  - each token is read in its own call when the shared read fails, so one token that burns
-//    its gas cannot hide the others; a pool whose token will not say its decimals is kept
+//  - each token is read in its own call, with a gas limit and a time limit, so one token that
+//    burns its gas cannot hide or stall the others; a pool whose token will not say its decimals is kept
 //    (`unread`) so a position in it still shows and withdraws, and is not offered for deposits.
 
 /** Which hub asset is this token, by its ADDRESS: the wrapped ETH the app wraps into, the dollar
@@ -942,31 +942,36 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
       const tokens = new Set<string>()
       cfgs.forEach((c) => { if (c.status === 'success') { tokens.add((c.result as readonly unknown[])[1] as string); tokens.add((c.result as readonly unknown[])[2] as string) } })
       const need = [...tokens].filter((t) => !CURATED_TOKENS.has(t.toLowerCase()) && !tokenMeta.has(t.toLowerCase()))
-      const metaCalls = (t: string) => [
-        { address: t as `0x${string}`, abi: TOKEN_META_ABI, functionName: 'symbol' } as const,
-        { address: t as `0x${string}`, abi: TOKEN_META_ABI, functionName: 'decimals' } as const]
-      // one shared read first; a token whose answers did not come back is then asked ALONE, so a
-      // token that burns the call's gas or answers megabytes fails only itself (Checker on 1ab02bc)
-      const shared = need.length === 0 ? [] : await client.multicall({ contracts: need.flatMap(metaCalls), allowFailure: true })
-        .catch(() => need.flatMap(() => [{ status: 'failure' as const }, { status: 'failure' as const }]))
+      const unreadNow = new Map<string, { symbol: string; decimals: number | null; lookalike: boolean }>()
+      // Each token is asked ALONE, with a gas limit and a time limit: a token's symbol() or
+      // decimals() is somebody else's code. In a shared multicall one token that burns its gas
+      // fails every read packed with it, and on a node with a high call-gas ceiling it holds the
+      // whole read for as long as it likes (tried on a fork: the list never came back). An
+      // ANSWER is kept for the page load; a read that failed may be the RPC and not the token,
+      // so it is asked again on the next read of the list (Checker on 1ab02bc and d5555e5).
+      const ask = async (t: string, functionName: 'symbol' | 'decimals'): Promise<unknown> => {
+        try {
+          const r = await Promise.race([
+            client.call({ to: t as `0x${string}`, data: encodeFunctionData({ abi: TOKEN_META_ABI, functionName }), gas: 200_000n }),
+            new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 8_000)),
+          ])
+          return r.data ? decodeFunctionResult({ abi: TOKEN_META_ABI, functionName, data: r.data }) : undefined
+        } catch { return undefined }
+      }
       for (let i = 0; i < need.length; i += 8) {
-        await Promise.all(need.slice(i, i + 8).map(async (t, k) => {
-          let sym: unknown = shared[2 * (i + k)], dec: unknown = shared[2 * (i + k) + 1]
-          const ok = (r: unknown) => (r as { status?: string })?.status === 'success'
-          if (!ok(sym) || !ok(dec)) {
-            const alone = await Promise.all(metaCalls(t).map((c) => client.readContract(c).then((result) => ({ status: 'success', result }), () => ({ status: 'failure' }))))
-            if (!ok(sym)) sym = alone[0]
-            if (!ok(dec)) dec = alone[1]
-          }
-          const d = ok(dec) ? Number((dec as { result: unknown }).result) : NaN
-          const named = communitySymbol(t, ok(sym) ? (sym as { result: unknown }).result : '')
-          tokenMeta.set(t.toLowerCase(), { ...named, decimals: Number.isInteger(d) && d >= 0 && d <= 36 ? d : null })
+        await Promise.all(need.slice(i, i + 8).map(async (t) => {
+          const [sym, dec] = await Promise.all([ask(t, 'symbol'), ask(t, 'decimals')])
+          const d = dec === undefined ? NaN : Number(dec)
+          const named = communitySymbol(t, sym)
+          const decimals = Number.isInteger(d) && d >= 0 && d <= 36 ? d : null
+          if (decimals !== null) tokenMeta.set(t.toLowerCase(), { ...named, decimals })
+          else unreadNow.set(t.toLowerCase(), { ...named, decimals })
         }))
       }
       const tok = (a: string) => {
         const c = CURATED_TOKENS.get(a.toLowerCase())
         if (c) return { symbol: c.symbol, decimals: c.decimals, addr: a as `0x${string}`, lookalike: false, unread: false }
-        const m = tokenMeta.get(a.toLowerCase())
+        const m = tokenMeta.get(a.toLowerCase()) ?? unreadNow.get(a.toLowerCase())
         // no decimals: 18 is assumed so the pool can still be shown and a position in it withdrawn;
         // `unread` says so on the page and takes the pool out of what is offered for deposits
         return m ? { symbol: m.symbol, decimals: m.decimals ?? 18, addr: a as `0x${string}`, lookalike: m.lookalike, unread: m.decimals === null } : null

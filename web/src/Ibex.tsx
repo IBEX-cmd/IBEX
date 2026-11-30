@@ -2588,7 +2588,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       <a href={`https://robin.etherscan.io/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr.slice(0, 6)}…{t.addr.slice(-4)}</a></span>
                   ))}
                   {vp.lookalike && <span className="warn"> · A token here uses the name of a token IBEX lists, from another address: it is shown with part of its address.</span>}
-                  {vp.unread && <span className="warn"> · A token here would not say how many decimals it has: amounts may be shown at the wrong scale. Withdrawing is not affected.</span>}
+                  {vp.unread && <span className="warn"> · A token here would not say how many decimals it has: amounts and prices may be shown at the wrong scale, so adding funds and setting a stop are switched off. Withdrawing is not affected.</span>}
                   {vp.active === false && <span className="warn"> · IBEX removed this pool: it takes no new deposits and the keeper no longer acts on it. You can still withdraw.</span>}
                 </div>
               )}
@@ -2671,7 +2671,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                 </Suspense>
               )}
 
-              {isOwner && openForm === vp.poolId && account && (
+              {/* a form left open when the pool turned removed or unreadable closes with the button */}
+              {isOwner && openForm === vp.poolId && account && !(vp.community && (vp.active === false || vp.unread)) && (
                 <DepositForm key={`${vp.poolId}:${account}`} vp={vp} account={account} balances={balFor(vp)}
                   recs={recs?.pools[vp.pool] ?? null} recAge={recAge}
                   expert={expert} onExpert={setExpert} onPreview={setPreview} tank2={tank2}
@@ -2915,15 +2916,23 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             {editing === pk(p) ? 'Close' : 'Edit band'}
                           </button>
                         )}
-                        {!p.ranges && (
+                        {!p.ranges && !vp.unread && (
                           // adds keep the band's ratio, which is a one-range idea: a shape is
-                          // grown by a second position for now (FundsFacet refuses NotSpot)
+                          // grown by a second position for now (FundsFacet refuses NotSpot).
+                          // Not on a pool whose token would not say its decimals: a typed amount
+                          // would be sent at an assumed scale (Checker on d5555e5)
                           <button className="act" disabled={!!busy}
                             onClick={() => setAdding(adding === pk(p) ? null : pk(p))}>
                             {adding === pk(p) ? 'Close' : 'Add funds'}
                           </button>
                         )}
-                        {(isLimit || p.strategy === STRATEGY_SPOT) && (() => {
+                        {vp.unread && p.stop && (
+                          // the scale of a typed price is unknown on such a pool, so a stop cannot be
+                          // set or changed here; one that exists can still be taken off
+                          <button className="act ghosted" disabled={!!busy}
+                            onClick={() => run(`Removing the stop on #${p.id}`, () => sendTx({ ...VAULT2_TARGET, functionName: 'setStop', args: [p.id, 0, 0] }))}>Remove stop</button>
+                        )}
+                        {(isLimit || p.strategy === STRATEGY_SPOT) && !vp.unread && (() => {
                           // a limit order's stop sells the side it holds; a spot band's "panic sell"
                           // sells everything to the quote token once the price has fallen to it
                           const spot = !isLimit
