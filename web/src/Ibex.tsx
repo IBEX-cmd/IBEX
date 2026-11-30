@@ -1697,7 +1697,7 @@ function RebalanceNow({ p, vp, busy, run }: { p: VaultPosition; vp: VaultPool; b
 /** A public pool listed before its gauge existed earns no UP until someone tells the vault the
  *  gauge is live (ListingFacet.refreshRewardAdapter: anyone, once per pool, gas only). Shown
  *  only while the vault itself says the call would go through. */
-function GaugeRefresh({ vp, canSend, run, busy }: { vp: VaultPool; canSend: boolean; run: Runner; busy: string }) {
+function GaugeRefresh({ vp, canSend, connected, run, busy }: { vp: VaultPool; canSend: boolean; connected: boolean; run: Runner; busy: string }) {
   const [can, setCan] = useState(false)
   useEffect(() => {
     let live = true
@@ -1719,7 +1719,7 @@ function GaugeRefresh({ vp, canSend, run, busy }: { vp: VaultPool; canSend: bool
               if (revertName(e) === 'ListingNotOffered') throw new Error('Public listing is switched off right now, and this with it. Nothing was sent.')
               throw e
             })).then((ok) => { if (ok) { setCan(false); void loadCommunityPools(true) } })}>Switch on UP emissions</button>
-        : <span className="dim">Connect a wallet to switch it on.</span>}
+        : <span className="dim">{connected ? 'Open your own dashboard with a connected wallet to switch it on.' : 'Connect a wallet to switch it on.'}</span>}
     </span>
   )
 }
@@ -2691,7 +2691,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   ))}
                   {vp.lookalike && <span className="warn"> · A token here uses the name of a token IBEX lists, from another address: it is shown with part of its address.</span>}
                   {vp.unread && <span className="warn"> · A token here would not say how many decimals it has: amounts and prices may be shown at the wrong scale, so adding funds and setting a stop are switched off. Withdrawing is not affected.</span>}
-                  {vp.venue === 'up' && !vp.gauged && vp.active !== false && <GaugeRefresh vp={vp} canSend={isOwner} run={run} busy={busy} />}
+                  {vp.venue === 'up' && !vp.gauged && vp.active !== false && <GaugeRefresh vp={vp} canSend={isOwner} connected={!!account} run={run} busy={busy} />}
                   {vp.active === false && <span className="warn"> · IBEX removed this pool: it takes no new deposits and the keeper no longer acts on it. You can still withdraw.</span>}
                 </div>
               )}
