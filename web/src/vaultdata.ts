@@ -1573,61 +1573,90 @@ export async function fetchEthPrice(): Promise<number | null> {
 /** Is a community pool's price where the market is? The vault and the form price a pool only
  *  against itself, so a pool of two genuine tokens created at a made-up price (WETH/USDG at 1
  *  USDG per WETH) would sell a depositor's tokens to its creator at that price (Auditor pass 2).
- *  Each token is priced in dollars from what IBEX itself lists: a hub token by its hub price,
- *  any other through a CURATED pool that pairs it with a hub. `gapPct` is how far the pool's
- *  price is from the ratio of those two dollar prices (+ = token0 dearer here than elsewhere).
- *  A reference pool is read at its five-minute average, and gives no verdict ('failed', which
- *  blocks) while its spot is more than about 2% from that average.
- *  'none': a token has no curated price, nothing to compare with. 'failed': a read failed. */
+ *  Each token is priced from what IBEX itself lists, the same way the keeper does it
+ *  (vaultkeeper_v2.py, _level), in ticks so that decimals never enter: a pool's tick is
+ *  level(token0) - level(token1), a level being the token's worth against USDG.
+ *  - A token is priced through a CURATED pool that pairs it with a hub (USDG, WETH, UP; a hub
+ *    only through a hub before it). Of its candidates the DEEPEST is taken, measured as the
+ *    dollars of the hub token a trade must bring to move that pool's price 5% at its liquidity
+ *    in range; one under PRICE_REF_MIN_USD prices nothing (Auditor pass 3: the first in the list
+ *    could hold two dollars, and a price there costs nothing to make up).
+ *  - A reference is read at its five-minute average, and gives no verdict ('failed', which
+ *    blocks) while its spot is more than about 2% from that average.
+ *  `gapPct` is how far the pool's own price is from the ratio of the two (+ = token0 dearer here
+ *  than elsewhere). 'none': a token has no reference, nothing to compare with. 'failed': a read
+ *  failed, or the reference is moving. */
 export type PriceCheck = { state: 'ok'; gapPct: number } | { state: 'none' } | { state: 'failed' }
 export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
   try {
-    const same = (a: { addr: string }, b: { addr: string }) => a.addr.toLowerCase() === b.addr.toLowerCase()
-    const pref = { USDG: 0, WETH: 1, UP: 2 } as const
-    // the curated pool that prices a non-hub token: it pairs the token with a hub (dollar pool first)
-    const refOf = (t: { addr: string }) => VAULT_POOLS
-      .filter((p) => (same(p.token0, t) && hubOf(p.token1)) || (same(p.token1, t) && hubOf(p.token0)))
-      .sort((a, b) => pref[hubOf(same(a.token0, t) ? a.token1 : a.token0)!] - pref[hubOf(same(b.token0, t) ? b.token1 : b.token0)!])[0]
-    const refs = [vp.token0, vp.token1].map((t) => hubOf(t) ? null : refOf(t) ?? undefined)
-    if (refs.some((r) => r === undefined)) return { state: 'none' }
-    const refPools = refs.filter((r): r is VaultPool => !!r)
-    const pools = [vp, ...refPools]
-    const [ethUsd, upUsd, slots, observed] = await Promise.all([
-      fetchEthPrice(), fetchUpPrice(),
-      client.multicall({
-        contracts: pools.map((p) => ({ address: p.pool, abi: p.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI, functionName: 'slot0' } as const)),
-        allowFailure: false,
-      }),
-      // a reference is taken at its FIVE-MINUTE AVERAGE, not its spot: a thin curated pool's spot
-      // can be pushed to a made-up price with one small trade, holding it there for five minutes
-      // against arbitrage is another matter (Checker on 52e6a05)
-      client.multicall({
-        contracts: refPools.map((p) => ({ address: p.pool, abi: OBSERVE_ABI, functionName: 'observe', args: [[PRICE_REF_WINDOW_S, 0]] } as const)),
-        allowFailure: false,
-      }),
+    const rank = { USDG: 0, WETH: 1, UP: 2 } as const
+    const rankOf = (addr: string) => { const h = hubOf({ addr }); return h ? rank[h] : null }
+    const is = (t: { addr: string }, addr: string) => t.addr.toLowerCase() === addr.toLowerCase()
+    // the curated pools that can price a token, each with the hub on its other side
+    const candidates = (tok: string) => VAULT_POOLS.flatMap((p) => {
+      const hub = is(p.token0, tok) ? p.token1.addr : is(p.token1, tok) ? p.token0.addr : null
+      const rh = hub === null ? null : rankOf(hub), rt = rankOf(tok)
+      return hub !== null && rh !== null && (rt === null || rh < rt) ? [{ p, hub, tokIs0: is(p.token0, tok) }] : []
+    })
+    // every pool a verdict can need: the two tokens' candidates, and those of the hubs behind them
+    const need = new Map<string, VaultPool>()
+    const collect = (tok: string) => {
+      for (const c of candidates(tok)) {
+        if (need.has(c.p.pool.toLowerCase())) continue
+        need.set(c.p.pool.toLowerCase(), c.p)
+        collect(c.hub)
+      }
+    }
+    collect(vp.token0.addr); collect(vp.token1.addr)
+    const pools = [...need.values()]
+    const slotAbi = (p: VaultPool) => (p.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI)
+    const [here, slots, observed, liqs] = await Promise.all([
+      client.readContract({ address: vp.pool, abi: slotAbi(vp), functionName: 'slot0' }),
+      client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: slotAbi(p), functionName: 'slot0' } as const)), allowFailure: false }),
+      // a reference is taken at its FIVE-MINUTE AVERAGE, not its spot: a spot can be pushed to a
+      // made-up price with one trade, holding it there for five minutes against arbitrage is
+      // another matter (Checker on 52e6a05)
+      client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: OBSERVE_ABI, functionName: 'observe', args: [[PRICE_REF_WINDOW_S, 0]] } as const)), allowFailure: false }),
+      client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: LIQUIDITY_ABI, functionName: 'liquidity' } as const)), allowFailure: false }),
     ])
-    const tickOf = new Map(pools.map((p, i) => [p.pool.toLowerCase(), Number((slots[i] as readonly unknown[])[1])] as const))
-    for (let i = 0; i < refPools.length; i++) {
+    const read = new Map(pools.map((p, i) => {
       const cum = (observed[i] as readonly [readonly bigint[], unknown])[0]
-      const avg = Number(cum[1] - cum[0]) / PRICE_REF_WINDOW_S
-      // a reference whose spot and average disagree is moving, or being moved: no verdict from it
-      if (Math.abs(avg - tickOf.get(refPools[i].pool.toLowerCase())!) > PRICE_REF_MAX_DRIFT_TICKS) return { state: 'failed' }
-      tickOf.set(refPools[i].pool.toLowerCase(), avg)
+      return [p.pool.toLowerCase(), {
+        avg: Math.floor(Number(cum[1] - cum[0]) / PRICE_REF_WINDOW_S),
+        spot: Number((slots[i] as readonly unknown[])[1]),
+        liq: Number(liqs[i] as bigint),
+      }] as const
+    }))
+    const levels = new Map<string, number | null>()
+    const level = (tok: string): number | null => {
+      const key = tok.toLowerCase()
+      if (rankOf(tok) === 0) return 0
+      if (levels.has(key)) return levels.get(key)!
+      let best: { usd: number; level: number; avg: number; spot: number } | null = null
+      for (const c of candidates(tok)) {
+        const base = level(c.hub)
+        if (base === null) continue
+        const r = read.get(c.p.pool.toLowerCase())!
+        const sqrtP = Math.pow(1.0001, r.avg / 2)
+        // raw hub units a trade brings to move the price 5%, then in dollars (raw USDG / 1e6)
+        const raw = c.tokIs0 ? r.liq * sqrtP * (Math.sqrt(1.05) - 1) : (r.liq / sqrtP) * (1 - 1 / Math.sqrt(1.05))
+        const usd = raw * Math.pow(1.0001, base) / 1e6
+        if (best === null || usd > best.usd) best = { usd, level: c.tokIs0 ? base + r.avg : base - r.avg, avg: r.avg, spot: r.spot }
+      }
+      let out: number | null = null
+      if (best !== null && best.usd >= PRICE_REF_MIN_USD) {
+        // the chosen reference is moving, or being moved: no verdict from it
+        if (Math.abs(best.avg - best.spot) > PRICE_REF_MAX_DRIFT_TICKS) throw new Error('reference moving')
+        out = best.level
+      }
+      levels.set(key, out)
+      return out
     }
-    const hubUsd = (h: 'WETH' | 'USDG' | 'UP') => h === 'USDG' ? 1 : h === 'WETH' ? ethUsd : upUsd
-    const usd = (t: { addr: string }, ref: VaultPool | null | undefined): number | null => {
-      const h = hubOf(t)
-      if (h) return hubUsd(h)
-      if (!ref) return null
-      const px = tickToPrice(tickOf.get(ref.pool.toLowerCase())!, ref.token0.decimals, ref.token1.decimals)   // token1 per token0
-      if (!(px > 0)) return null
-      const other = hubUsd(hubOf(same(ref.token0, t) ? ref.token1 : ref.token0)!)
-      return other == null ? null : same(ref.token0, t) ? px * other : other / px
-    }
-    const u0 = usd(vp.token0, refs[0]), u1 = usd(vp.token1, refs[1])
-    const here = tickToPrice(tickOf.get(vp.pool.toLowerCase())!, vp.token0.decimals, vp.token1.decimals)
-    if (u0 == null || u1 == null || !(u0 > 0) || !(u1 > 0) || !(here > 0)) return { state: 'failed' }
-    return { state: 'ok', gapPct: (here / (u0 / u1) - 1) * 100 }
+    const l0 = level(vp.token0.addr), l1 = level(vp.token1.addr)
+    if (l0 === null || l1 === null) return { state: 'none' }
+    const gapTicks = Number((here as readonly unknown[])[1]) - (l0 - l1)
+    if (!Number.isFinite(gapTicks)) return { state: 'failed' }
+    return { state: 'ok', gapPct: (Math.pow(1.0001, gapTicks) - 1) * 100 }
   } catch { return { state: 'failed' } }
 }
 /** a community pool this far from the market takes no deposit from the form; half of it is said out loud */
@@ -1636,6 +1665,11 @@ export const PRICE_GAP_BLOCK_PCT = 5
 const PRICE_REF_WINDOW_S = 300
 /** a reference whose spot is further than this from its own average gives no verdict (200 ticks ≈ 2%) */
 const PRICE_REF_MAX_DRIFT_TICKS = 200
+/** a reference pool must take this many dollars of its hub token to move its price 5% (the keeper's PUBLIC_REF_MIN_USD) */
+const PRICE_REF_MIN_USD = 1_000
+const LIQUIDITY_ABI = [
+  { name: 'liquidity', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint128' }] },
+] as const
 const OBSERVE_ABI = [
   { name: 'observe', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint32[]' }],
     outputs: [{ type: 'int56[]' }, { type: 'uint160[]' }] },

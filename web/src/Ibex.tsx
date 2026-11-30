@@ -1582,7 +1582,7 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
   p: VaultPosition; vp: VaultPool; run: Runner; busy: string; onDone: () => void
 }) {
   // a re-mint places the band around the pool's own price: held on an off-market community pool
-  const [priceCheck, priceBlocked] = usePriceCheck(vp)
+  const [priceCheck] = usePriceCheck(vp)
   const [widthPct, setWidthPct] = useState((p.widthBps / 100).toString())
   const [delay, setDelay] = useState(p.delaySec)
   const [auto, setAuto] = useState(p.autoSnuggle)
@@ -1596,6 +1596,10 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
   // a curve's outermost shell must stay under the cap too (FundsFacet InvalidShapeWidth)
   const shells = p.strategy === STRATEGY_CURVE ? Math.max(1, (p.ranges ?? []).filter((r) => r.weightBps > 0).length) : 1
   const curveTooWide = effWidth * 2 ** (shells - 1) > WIDTH_MAX_BPS
+  // ...at the limit of the width being applied (half of it, between 1% and 5%)
+  const limitPct = rebalanceGapLimitPct(Number.isFinite(effWidth) && effWidth > 0 ? effWidth : p.widthBps)
+  const priceBlocked = !!vp.community && (priceCheck === null || priceCheck.state === 'failed'
+    || (priceCheck.state === 'ok' && Math.abs(priceCheck.gapPct) >= limitPct))
   // editing a live position is expert territory: the vault's own limits, nothing narrower
   const bad = !(widthBps >= 1 && widthBps <= WIDTH_MAX_BPS) || delayBad(delay) || curveTooWide
   return (
@@ -1632,7 +1636,7 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
               })
           }).then((ok) => { if (ok) onDone() })}>Save and apply now</button>
       )}
-      {priceBlocked && <span className="warn depnote">{rebalanceHeld(priceCheck, priceBlocked)} Save alone still works.</span>}
+      {priceBlocked && <span className="warn depnote">{rebalanceHeld(priceCheck, priceBlocked, limitPct)} Save alone still works.</span>}
       <span className="dim depnote">
         {p.ranges
           ? `Save alone applies the ${p.strategy === STRATEGY_CURVE ? 'core' : 'flank'} width at the next rebalance (whole tick spacings${p.strategy === STRATEGY_CURVE ? ', the outermost shell under the vault\'s cap' : ''}). Save and apply now re-cuts the whole group around the current price straight away (it counts as a rebalance); what the shape cannot hold is parked in a tail range, only dust comes back to your wallet.`
@@ -1658,7 +1662,7 @@ function remintRefusal(e: unknown): string {
 /** A community pool's price against the market, re-read every half minute, and whether it
  *  holds money back: unanswered, failed, or PRICE_GAP_BLOCK_PCT or more away. A curated pool
  *  is never checked and never blocked. */
-function usePriceCheck(vp: VaultPool): [PriceCheck | null, boolean] {
+function usePriceCheck(vp: VaultPool, limitPct: number = PRICE_GAP_BLOCK_PCT): [PriceCheck | null, boolean] {
   const [priceCheck, setPriceCheck] = useState<PriceCheck | null>(null)
   useEffect(() => {
     if (!vp.community) return
@@ -1669,7 +1673,7 @@ function usePriceCheck(vp: VaultPool): [PriceCheck | null, boolean] {
     return () => { live = false; clearInterval(t) }
   }, [vp])
   const blocked = !!vp.community && (priceCheck === null || priceCheck.state === 'failed'
-    || (priceCheck.state === 'ok' && Math.abs(priceCheck.gapPct) >= PRICE_GAP_BLOCK_PCT))
+    || (priceCheck.state === 'ok' && Math.abs(priceCheck.gapPct) >= limitPct))
   return [priceCheck, blocked]
 }
 
@@ -1677,16 +1681,23 @@ function usePriceCheck(vp: VaultPool): [PriceCheck | null, boolean] {
  *  re-places the band around the pool's own price, so while that price is far from the market
  *  the site does not send one (Checker on 8748a54). The keeper has the same limit of its own
  *  since 2026-11-30 (vaultkeeper_v2.py, _price_hold). */
-function rebalanceHeld(c: PriceCheck | null, blocked: boolean): string {
+function rebalanceHeld(c: PriceCheck | null, blocked: boolean, limitPct: number): string {
   if (!blocked) return ''
   if (c === null) return 'Checking this pool\u2019s price against the market…'
-  if (c.state === 'ok') return `This pool\u2019s price is ${Math.abs(c.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(c.gapPct).toFixed(0)}% away from the market price of these tokens in the pools IBEX lists. A rebalance would place your band around this pool\u2019s price, so it is off here while the gap is ${PRICE_GAP_BLOCK_PCT}% or more. Withdrawing is not affected.`
+  const pc = (x: number) => (x >= 1000 ? 'more than 1,000' : x >= 10 || Number.isInteger(x) ? x.toFixed(0) : x.toFixed(1))
+  if (c.state === 'ok') return `This pool\u2019s price is ${pc(Math.abs(c.gapPct))}% away from the market price of these tokens in the pools IBEX lists. A rebalance would place your band around this pool\u2019s price, so for a band this wide it is off here while the gap is ${pc(limitPct)}% or more. Withdrawing is not affected.`
   return 'This pool\u2019s price could not be checked against the market just now, so a rebalance is off here. It is tried again every half minute.'
 }
+/** The gap at which a band of this width is no longer re-placed on a community pool: half its
+ *  width, between 1% and the deposit limit. The keeper's own rule (vaultkeeper_v2.py,
+ *  _gap_limit): a band placed against a price pushed by less than half its width still
+ *  straddles the market price (Auditor pass 3). */
+const rebalanceGapLimitPct = (widthBps: number) => Math.min(PRICE_GAP_BLOCK_PCT, Math.max(1, widthBps / 200))
 
 function RebalanceNow({ p, vp, busy, run }: { p: VaultPosition; vp: VaultPool; busy: string; run: Runner }) {
-  const [priceCheck, priceBlocked] = usePriceCheck(vp)
-  const held = rebalanceHeld(priceCheck, priceBlocked)
+  const limitPct = rebalanceGapLimitPct(p.widthBps)
+  const [priceCheck, priceBlocked] = usePriceCheck(vp, limitPct)
+  const held = rebalanceHeld(priceCheck, priceBlocked, limitPct)
   return (
     <>
       <button className="act" disabled={!!busy || priceBlocked} title={held || undefined}

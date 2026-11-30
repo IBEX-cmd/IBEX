@@ -1040,7 +1040,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           and not its price. A pool trades at whatever price its creator and its traders set, and
           a deposit trades at that price. Where IBEX lists the same tokens itself, the app compares
           the two prices and takes no deposit into a community pool that is 5% or more away;
-          where it has nothing to compare with, it says so and the check is yours. That check is made
+          where it has nothing to compare with, it says so and the check is yours. It compares only
+          with a pool of its own that is deep enough to be hard to move, so a token that trades only
+          in thin pools has nothing to compare with. That check is made
           when money goes in, not afterwards. In a small pool one trader can move the price and
           hold it there, and automatic rebalancing follows the pool&apos;s own price: a position can be
           moved to a made-up price, where that trader buys its tokens for far less than they are worth. The fewer
@@ -1072,6 +1074,13 @@ export default function Docs({ onHome, scrollTo = null }: {
           in other people&apos;s pools can pause the keeping of yours. A stop or panic sell is still attempted. So a token that
           misbehaves can leave a position unattended: rebalances and compounding stop. Your
           withdrawal does not depend on the keeper.
+        </p>
+        <p>
+          <strong>The keeper checks the price too.</strong> Where there is a price to compare with,
+          it does not move a band while the pool&apos;s price is further from the market than half
+          the band&apos;s width (1% at the least, 5% at the most). The position waits where it is,
+          in or out of range, until the price comes back; a stop or panic sell still goes. Where
+          there is nothing to compare with, the keeper follows the pool&apos;s own price.
         </p>
         <p>
           <strong>IBEX can remove a community pool</strong> at once, without notice. A removed
