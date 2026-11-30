@@ -5,7 +5,7 @@ import { Brand } from './ui'
 import { client } from './chain'
 import { connect, errText, hasWallet, hasWalletConnect, isUserRejection, restore, sendTx, useAccount } from './wallet'
 import {
-  cleanSymbol, isCuratedToken, LISTING_ABI, loadCommunityPools, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type Venue,
+  communitySymbol, isCuratedToken, LISTING_ABI, loadCommunityPools, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type Venue,
 } from './vaultdata'
 
 /** what the listing transaction used in the fork rehearsal of 2026-11-29 (8,704,807): growing the
@@ -93,7 +93,7 @@ async function lookUp(pool: `0x${string}`): Promise<Look> {
     })
     const name = (t: `0x${string}`, i: number) => {
       const curated = VAULT_POOLS.flatMap((v) => [v.token0, v.token1]).find((k) => k.addr.toLowerCase() === t.toLowerCase())
-      return curated?.symbol ?? ((syms[i].status === 'success' ? cleanSymbol(syms[i].result) : '') || 'unnamed token')
+      return curated?.symbol ?? communitySymbol(t, syms[i].status === 'success' ? syms[i].result : '').symbol
     }
     return { state: 'found', found: { pool, venue: hit.venue, key: hit.key, token0: { addr: a, symbol: name(a, 0) }, token1: { addr: b, symbol: name(b, 1) } } }
   } catch {
@@ -203,8 +203,9 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                 Most of it enlarges the pool&apos;s price history, which the vault needs to price deposits.
               </li>
               <li>A pool can be listed once. IBEX can remove a listed pool; a position in a removed pool can still be withdrawn.</li>
-              <li>A pool that has not traded for five minutes since it was created takes no deposit until it has that much price history.</li>
+              <li>A pool created less than five minutes ago takes no deposit until it is five minutes old.</li>
               <li>Tokens with a tax on buys work. A token that taxes every transfer, or transfers between wallets, does not: deposits into its pool fail.</li>
+              <li>A token that refuses to be transferred can lock depositors&apos; funds in its pool. IBEX can remove such a pool but cannot recover what is locked.</li>
               <li>On the up. exchange, a pool with a live gauge earns UP emissions from the start.</li>
             </ul>
             <label>
@@ -221,7 +222,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                   {found.venue === 'uni' ? ` · fee ${found.key / 10000}%` : ` · tick spacing ${found.key}`}</p>
                 {[found.token0, found.token1].map((t) => (
                   <p key={t.addr} className="listtok">
-                    {t.symbol}{isCuratedToken(t.addr) ? '' : ' (the token’s own name, not checked)'}{' '}
+                    {t.symbol}{isCuratedToken(t.addr) ? '' : ' (the token’s own name, not checked; a name IBEX already lists is shown with part of the address)'}{' '}
                     <a href={`${EXPLORER}/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr}</a>
                   </p>
                 ))}

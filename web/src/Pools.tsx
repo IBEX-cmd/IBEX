@@ -147,9 +147,10 @@ export default function Pools({ onOpen, onHome }: {
   )
   const pickRank = new Map(allPicks.slice(0, PICK_TOP).map((p, i) => [p.poolId, i + 1] as const))
   // Community pools: read from the vault, shown in their own section under the curated table.
-  // They take the venue tab and the search, never the figure filters or a pick rank, and a
-  // removed pool is not offered (a position in one is still on the dashboard).
-  const community = usePools().filter((p) => p.community && p.active !== false
+  // They take the venue tab and the search, never the figure filters or a pick rank. A removed
+  // pool, and one whose token would not say its decimals, is not offered (a position in one is
+  // still on the dashboard).
+  const community = usePools().filter((p) => p.community && p.active !== false && !p.unread
     && (q || venue === 'all' || p.venue === venue) && matches(p))
 
   return (
@@ -294,7 +295,7 @@ export default function Pools({ onOpen, onHome }: {
                         {t.symbol} {t.addr.slice(0, 6)}…{t.addr.slice(-4)} ↗
                       </a>
                     ))}
-                    {vp.lookalike && <span className="ptag warn">Carries the name of a token IBEX lists, from another address</span>}
+                    {vp.lookalike && <span className="ptag warn">Uses the name of a token IBEX lists, from another address</span>}
                     {rank && (
                       <span className="ptag pick" title={`Clears the same thresholds the scout applies (capacity ≥ $${PICK_MIN_CAPACITY_USD.toLocaleString()}, in range ≥ ${PICK_MIN_IN_RANGE}%, daily return ≥ ${PICK_MIN_NET_PCT_DAY}% after impermanent loss over the recorded window; keeper gas is separate) and ranks #${rank} by daily return. Still a statistic, not a promise.`}>
                         IBEX pick #{rank}

@@ -1029,22 +1029,29 @@ export default function Docs({ onHome, scrollTo = null }: {
           <strong>What nobody checks:</strong> the tokens. Not their code, their supply, who can
           mint them, whether they can be sold, or how deep the pool is. A token can carry any
           name, including the name of a well-known token, so the app shows each
-          token&apos;s address and asks you to confirm you checked it before your first deposit
-          into a community pool. Figures such as capacity and daily return appear only once the
+          token&apos;s address, shows a token that copies a listed name with part of its address
+          (WETH·62b2, not WETH), and asks you to confirm you checked the tokens before your first
+          deposit into a community pool. Figures such as capacity and daily return appear only once the
           pool has recorded history, and dollar values may be missing for a token the app cannot
           price.
         </p>
         <p>
           <strong>What stays the same:</strong> the vault, the fees and your rights. A position
-          in a community pool is held exactly like any other, and you can withdraw it at any
-          time, including after the pool has been removed or while the vault is paused.
+          in a community pool is held exactly like any other, and the vault never refuses a
+          withdrawal: not after the pool has been removed, not while the vault is paused.
+        </p>
+        <p>
+          <strong>What can still lock your money: the token.</strong> A withdrawal pays you in
+          the pool&apos;s two tokens. If one of them refuses to be transferred, the withdrawal
+          fails, and neither you nor IBEX can override the token. This is the main risk of a
+          pool nobody reviewed.
         </p>
         <p>
           <strong>The keeper is stricter.</strong> It works community pools too, but when an
           action on one fails on chain it stops working that pool for some hours, and longer
           each time it fails again. A stop or panic sell is still attempted. So a token that
-          misbehaves can leave a position unattended: rebalances and compounding stop, and your
-          withdrawal still works.
+          misbehaves can leave a position unattended: rebalances and compounding stop. Your
+          withdrawal does not depend on the keeper.
         </p>
         <p>
           <strong>IBEX can remove a community pool</strong> at once, without notice. A removed

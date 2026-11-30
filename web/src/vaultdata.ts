@@ -1,7 +1,7 @@
 // IBEX product layer — vault-side config, ABIs and read helpers.
 // The ops dashboard (App.tsx) reads engine data; this reads the product:
 // user positions inside the vault, their gas tank, and pool metadata.
-import { client, logClient, POOL_ABI, priceLogClient, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, WETH, USDG } from './chain'
+import { client, logClient, POOL_ABI, priceLogClient, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, UP_TOKEN, WETH, USDG } from './chain'
 import { IS_TESTNET, NET, TESTNET_POOL } from './net'
 
 import { ContractFunctionExecutionError, ContractFunctionRevertedError, keccak256, toBytes } from 'viem'
@@ -185,6 +185,8 @@ export interface VaultPool {
   active?: boolean
   /** community pools only: a token answers a curated token's symbol from a different address */
   lookalike?: boolean
+  /** community pools only: a token would not say its decimals; 18 is assumed, amounts may be at the wrong scale */
+  unread?: boolean
 }
 
 // Curated-pool tokens (2026-08-31 listing; all 18 decimals except USDG's 6)
@@ -822,11 +824,26 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
 // chain, so the page reads the vault's own list (communityPoolIds) and each pool's config.
 // Everything about such a pool is somebody else's text: the token symbols are whatever the
 // token contract answers, and a token may call itself WETH. So:
-//  - a symbol is cut to printable ASCII and 12 characters;
+//  - a symbol is cut to letters, digits and . _ $ - +, 12 characters;
 //  - a token whose address is a curated token's gets the curated symbol and decimals;
-//  - a token that answers a curated SYMBOL from another address is flagged (`lookalike`);
+//  - a token that answers a curated SYMBOL from another address (compared without case or
+//    punctuation: "weth", "WETH.", "$UP") is flagged (`lookalike`) and is NEVER shown under
+//    that name: it reads "WETH·62b2", the name with four digits of its address. So no code
+//    that compares a symbol with 'WETH', 'USDG' or 'UP' can match a community token;
+//  - the money paths do not rely on that: what is WETH, USDG or UP is told by ADDRESS (hubOf);
 //  - nothing that prices a hub token (fetchHubUsdAt, the WETH/USDG lookups) reads this list:
-//    those keep VAULT_POOLS, so no listing can move a price the page shows elsewhere.
+//    those keep VAULT_POOLS, so no listing can move a price the page shows elsewhere;
+//  - each token is read in its own call when the shared read fails, so one token that burns
+//    its gas cannot hide the others; a pool whose token will not say its decimals is kept
+//    (`unread`) so a position in it still shows and withdraws, and is not offered for deposits.
+
+/** Which hub asset is this token, by its ADDRESS: the wrapped ETH the app wraps into, the dollar
+ *  token, the UP token. Never by a symbol: a token can call itself anything (Checker on 1ab02bc:
+ *  a community token named WETH would have had the wallet's ETH "wrapped" into it). */
+export const hubOf = (t: { addr: string }): 'WETH' | 'USDG' | 'UP' | null => {
+  const a = t.addr.toLowerCase()
+  return a === WETH.toLowerCase() ? 'WETH' : a === USDG.toLowerCase() ? 'USDG' : a === UP_TOKEN.toLowerCase() ? 'UP' : null
+}
 
 export const LISTING_ABI = [
   { name: 'communityPoolIdsCount', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
@@ -853,15 +870,28 @@ export const VENUE_ADAPTER: Record<Venue, `0x${string}`> = {
 }
 
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000'
-/** a token's symbol as the page will print it: printable ASCII only, at most 12 characters */
+/** a token's symbol as the page will print it: letters, digits and . _ $ - + only (no slash,
+ *  percent or space: "WETH/USDG" as ONE token's name would read as a pair), at most 12 characters */
 export const cleanSymbol = (raw: unknown): string =>
-  (typeof raw === 'string' ? raw : '').replace(/[^\x21-\x7e]/g, '').slice(0, 12)
+  (typeof raw === 'string' ? raw.slice(0, 256) : '').replace(/[^A-Za-z0-9._$+-]/g, '').slice(0, 12)
+/** a symbol without case or punctuation, for telling a copy of a listed name */
+const bareSymbol = (sym: string) => sym.replace(/[^A-Za-z0-9]/g, '').toUpperCase()
 const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 const CURATED_TOKENS: Map<string, { symbol: string; decimals: number }> = new Map(
   VAULT_POOLS.flatMap((p) => [p.token0, p.token1]).map((t) => [t.addr.toLowerCase(), { symbol: t.symbol, decimals: t.decimals }]))
 /** is this token one the curated pools use (so its symbol on the page is IBEX's, not the token's own word)? */
 export const isCuratedToken = (addr: string): boolean => CURATED_TOKENS.has(addr.toLowerCase())
-const CURATED_SYMBOLS = new Set([...CURATED_TOKENS.values()].map((t) => t.symbol.toLowerCase()))
+const CURATED_SYMBOLS = new Set([...CURATED_TOKENS.values()].map((t) => bareSymbol(t.symbol)).concat(['WETH', 'USDG', 'UP', 'ETH', 'USD']))
+/** How a token that is NOT a curated one is named on the page, from what it calls itself: its
+ *  cleaned symbol, or, when that copies a listed name, the name with four digits of its address. */
+export function communitySymbol(addr: string, raw: unknown): { symbol: string; lookalike: boolean } {
+  const clean = cleanSymbol(raw)
+  if (!clean) return { symbol: shortAddr(addr), lookalike: false }
+  if (CURATED_SYMBOLS.has(bareSymbol(clean))) return { symbol: `${clean.slice(0, 7)}·${addr.slice(2, 6)}`, lookalike: true }
+  return { symbol: clean, lookalike: false }
+}
+/** token metadata already read, by lower-case address: a token is asked once per page load */
+const tokenMeta = new Map<string, { symbol: string; decimals: number | null; lookalike: boolean }>()
 
 /** Is public listing open right now (the vault's own answer)? false when the chain did not
  *  answer or the vault has no listing facet: the page then offers no listing form. */
@@ -911,27 +941,35 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
       })
       const tokens = new Set<string>()
       cfgs.forEach((c) => { if (c.status === 'success') { tokens.add((c.result as readonly unknown[])[1] as string); tokens.add((c.result as readonly unknown[])[2] as string) } })
-      const need = [...tokens].filter((t) => !CURATED_TOKENS.has(t.toLowerCase()))
-      const metaRes = need.length === 0 ? [] : await client.multicall({
-        contracts: need.flatMap((t) => [
-          { address: t as `0x${string}`, abi: TOKEN_META_ABI, functionName: 'symbol' } as const,
-          { address: t as `0x${string}`, abi: TOKEN_META_ABI, functionName: 'decimals' } as const]),
-        allowFailure: true,
-      })
-      const meta = new Map<string, { symbol: string; decimals: number; lookalike: boolean }>()
-      need.forEach((t, i) => {
-        const sym = metaRes[2 * i], dec = metaRes[2 * i + 1]
-        if (dec.status !== 'success') return                       // no decimals: no amounts can be shown
-        const d = Number(dec.result)
-        if (!Number.isInteger(d) || d < 0 || d > 36) return
-        const clean = sym.status === 'success' ? cleanSymbol(sym.result) : ''
-        meta.set(t.toLowerCase(), { symbol: clean || shortAddr(t), decimals: d, lookalike: CURATED_SYMBOLS.has(clean.toLowerCase()) })
-      })
+      const need = [...tokens].filter((t) => !CURATED_TOKENS.has(t.toLowerCase()) && !tokenMeta.has(t.toLowerCase()))
+      const metaCalls = (t: string) => [
+        { address: t as `0x${string}`, abi: TOKEN_META_ABI, functionName: 'symbol' } as const,
+        { address: t as `0x${string}`, abi: TOKEN_META_ABI, functionName: 'decimals' } as const]
+      // one shared read first; a token whose answers did not come back is then asked ALONE, so a
+      // token that burns the call's gas or answers megabytes fails only itself (Checker on 1ab02bc)
+      const shared = need.length === 0 ? [] : await client.multicall({ contracts: need.flatMap(metaCalls), allowFailure: true })
+        .catch(() => need.flatMap(() => [{ status: 'failure' as const }, { status: 'failure' as const }]))
+      for (let i = 0; i < need.length; i += 8) {
+        await Promise.all(need.slice(i, i + 8).map(async (t, k) => {
+          let sym: unknown = shared[2 * (i + k)], dec: unknown = shared[2 * (i + k) + 1]
+          const ok = (r: unknown) => (r as { status?: string })?.status === 'success'
+          if (!ok(sym) || !ok(dec)) {
+            const alone = await Promise.all(metaCalls(t).map((c) => client.readContract(c).then((result) => ({ status: 'success', result }), () => ({ status: 'failure' }))))
+            if (!ok(sym)) sym = alone[0]
+            if (!ok(dec)) dec = alone[1]
+          }
+          const d = ok(dec) ? Number((dec as { result: unknown }).result) : NaN
+          const named = communitySymbol(t, ok(sym) ? (sym as { result: unknown }).result : '')
+          tokenMeta.set(t.toLowerCase(), { ...named, decimals: Number.isInteger(d) && d >= 0 && d <= 36 ? d : null })
+        }))
+      }
       const tok = (a: string) => {
         const c = CURATED_TOKENS.get(a.toLowerCase())
-        if (c) return { symbol: c.symbol, decimals: c.decimals, addr: a as `0x${string}`, lookalike: false }
-        const m = meta.get(a.toLowerCase())
-        return m ? { symbol: m.symbol, decimals: m.decimals, addr: a as `0x${string}`, lookalike: m.lookalike } : null
+        if (c) return { symbol: c.symbol, decimals: c.decimals, addr: a as `0x${string}`, lookalike: false, unread: false }
+        const m = tokenMeta.get(a.toLowerCase())
+        // no decimals: 18 is assumed so the pool can still be shown and a position in it withdrawn;
+        // `unread` says so on the page and takes the pool out of what is offered for deposits
+        return m ? { symbol: m.symbol, decimals: m.decimals ?? 18, addr: a as `0x${string}`, lookalike: m.lookalike, unread: m.decimals === null } : null
       }
       const curatedIds = new Set(VAULT_POOLS.map((p) => p.poolId.toLowerCase()))
       const out: VaultPool[] = []
@@ -950,12 +988,12 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
           token0: { symbol: a.symbol, decimals: a.decimals, addr: a.addr },
           token1: { symbol: b.symbol, decimals: b.decimals, addr: b.addr },
           tickSpacing: Number(spacing), gauged: reward.toLowerCase() !== ZERO_ADDR,
-          community: true, active, lookalike: a.lookalike || b.lookalike,
+          community: true, active, lookalike: a.lookalike || b.lookalike, unread: a.unread || b.unread,
         })
       })
       const same = out.length === communityList.length && out.every((p, i) => {
         const q = communityList[i]
-        return q.poolId === p.poolId && q.active === p.active && q.gauged === p.gauged && q.label === p.label
+        return q.poolId === p.poolId && q.active === p.active && q.gauged === p.gauged && q.label === p.label && q.unread === p.unread
       })
       communityAt = Date.now()
       if (!same) {
@@ -1261,8 +1299,9 @@ const GET_STOP_SEL = `0x${keccak256(toBytes('getStop(uint256)')).slice(2, 10)}` 
  *  shown inverted, as WETH per AI, which is how DexScreener and every trader
  *  reads it; the raw order made a 9x rally in AI look like a collapse. */
 const QUOTE_RANK: Record<string, number> = { USDG: 2, WETH: 1 }
-export const quoteInToken0 = (vp: VaultPool): boolean =>
-  (QUOTE_RANK[vp.token0.symbol] ?? 0) > (QUOTE_RANK[vp.token1.symbol] ?? 0)
+/** the rank of a token as a quote, by its ADDRESS (a token named USDG is not the dollar token) */
+const quoteRank = (t: { addr: string }) => QUOTE_RANK[hubOf(t) ?? ''] ?? 0
+export const quoteInToken0 = (vp: VaultPool): boolean => quoteRank(vp.token0) > quoteRank(vp.token1)
 /** raw token1-per-token0 price -> the price as shown */
 export const shownPrice = (vp: VaultPool, price10: number): number => quoteInToken0(vp) && price10 > 0 ? 1 / price10 : price10
 /** Robinhood's tokenized stocks and ETFs among the listed tokens — the keeper's
@@ -1755,7 +1794,6 @@ export function fetchIndexStatus(): Promise<{ v2: IndexHead } | null> {
 }
 
 export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0x${string}`): Promise<RealPnlInputs | null> {
-  const HUBS = new Set(['USDG', 'WETH', 'UP'])
   // the V2 bank's ActionCharged names the POSITION id, which is what base.lineage holds
   const bank = GAS_BANK2
   const fromBlock = VAULT2_DEPLOY_BLOCK
@@ -1784,9 +1822,11 @@ export async function fetchRealPnlInputs(base: PnlBase, vp: VaultPool, owner: `0
     if (priceAt === null || !(priceAt > 0)) return null
     // dollars per token1 at that block, through whichever side is a hub
     let usd1: number | null = null
-    if (HUBS.has(vp.token1.symbol)) usd1 = await fetchHubUsdAt(vp.token1.symbol, part.block)
-    else if (HUBS.has(vp.token0.symbol)) {
-      const h = await fetchHubUsdAt(vp.token0.symbol, part.block)
+    // a hub by its ADDRESS, never by what a token calls itself
+    const hub1 = hubOf(vp.token1), hub0 = hubOf(vp.token0)
+    if (hub1) usd1 = await fetchHubUsdAt(hub1, part.block)
+    else if (hub0) {
+      const h = await fetchHubUsdAt(hub0, part.block)
       usd1 = h != null ? h / priceAt : null
     }
     if (usd1 == null) return null

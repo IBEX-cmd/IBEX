@@ -5,7 +5,7 @@ import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK_WRITE_ABI, incomeApr,
   DEPOSIT_VAULT, GAS_BANK2, VAULT2, VAULT2_ABI, VAULT2_TARGET, VAULT2_WRITE_ABI,
-  isStockPool, netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, allPools,
+  hubOf, isStockPool, netPctDay, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, allPools,
   STOP_DEFAULT_BPS, STOP_SLIPPAGE_MAX_BPS, STOP_SLIPPAGE_MIN_BPS,
   STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
   ZAP, ZAP_ABI, ZAP_ROUTER,
@@ -729,8 +729,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
 
   // WETH shortfall the wallet could cover by wrapping ETH (leave dust for
   // gas). WETH can sit on either side — CASHCAT/WETH lists it as token1.
-  const wethTok = vp.token0.symbol === 'WETH' ? vp.token0
-    : vp.token1.symbol === 'WETH' ? vp.token1 : null
+  // WETH by its ADDRESS: the wrap sends the wallet's ETH to this token's contract, and a
+  // community token can call itself WETH (Checker on 1ab02bc)
+  const wethTok = hubOf(vp.token0) === 'WETH' ? vp.token0
+    : hubOf(vp.token1) === 'WETH' ? vp.token1 : null
   const wethAmt = wethTok === vp.token0 ? a0 : a1
   const wethBal = (wethTok === vp.token0 ? balances?.t0 : balances?.t1) ?? 0n
   const wethGap = balances && wethTok && wethAmt > wethBal ? wethAmt - wethBal : 0n
@@ -1478,13 +1480,14 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <div className="deprow communityack">
           <p>
             <b>Community pool.</b> A user listed this pool; nobody at IBEX checked it or its tokens. A token can
-            carry any name, block selling or take a tax on trades. Check both addresses before you deposit:{' '}
+            carry any name, take a tax on trades, or refuse to be transferred, which would lock your deposit in
+            the pool: IBEX cannot get it out for you. Check both addresses before you deposit:{' '}
             {[vp.token0, vp.token1].map((t, i) => (
               <span key={t.addr}>{i > 0 && ' · '}{t.symbol}{' '}
                 <a href={`https://robin.etherscan.io/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr}</a></span>
             ))}
           </p>
-          {vp.lookalike && <p className="warn">One of these tokens carries the name of a token IBEX lists, from another address.</p>}
+          {vp.lookalike && <p className="warn">One of these tokens uses the name of a token IBEX lists, from another address. It is shown with part of its address.</p>}
           <label className="checkline">
             <input type="checkbox" checked={ack} onChange={(e) => { setAck(e.target.checked); lsSet(ackKey, e.target.checked ? '1' : '') }} />
             {' '}I checked the tokens myself and understand that IBEX did not review this pool
@@ -2115,7 +2118,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
   // the same figures in dollars: the token1 amounts times dollars-per-token1,
   // so each dollar figure says exactly what the token1 figure beside it says
   // (skipped on a USDG-quoted pool, where the token1 figures already are dollars)
-  const dollars = vp.token1.symbol === 'USDG' ? null : usd1
+  const dollars = hubOf(vp.token1) === 'USDG' ? null : usd1
   const heldUsd = dollars != null ? held * dollars : null
   const nowUsd = dollars != null ? now * dollars : null
   const diffUsd = heldUsd != null && nowUsd != null ? nowUsd - heldUsd : null
@@ -2196,10 +2199,11 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
  *  Null when a hub price read failed, or for the odd listed pair with no hub
  *  side at all (YARD/STONKBROKER) — either way no dollar figure is shown. */
 function quoteUsd(vp: VaultPool, price: number, upPrice: number | null, ethUsd: number | null): number | null {
-  const hub = (s: string) => s === 'USDG' ? 1 : s === 'WETH' ? ethUsd : s === 'UP' ? upPrice : null
-  const q = hub(vp.token1.symbol)
+  // a hub by its ADDRESS: a token that merely calls itself USDG is not worth a dollar
+  const hub = (t: { addr: string }) => { const h = hubOf(t); return h === 'USDG' ? 1 : h === 'WETH' ? ethUsd : h === 'UP' ? upPrice : null }
+  const q = hub(vp.token1)
   if (q != null) return q
-  const b = hub(vp.token0.symbol)
+  const b = hub(vp.token0)
   return b != null && price > 0 ? b / price : null
 }
 const fmtUsd = (v: number) => '$' + v.toLocaleString(undefined,
@@ -2576,11 +2580,23 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
           const price = st ? tickToPrice(st.tick, vp.token0.decimals, vp.token1.decimals) : 0
           return (
             <section className="pool" key={vp.poolId}>
+              {vp.community && (
+                <div className="communitynote">
+                  <b>Community pool, not reviewed.</b> A user listed it; nobody at IBEX checked it or its tokens:{' '}
+                  {[vp.token0, vp.token1].map((t, i) => (
+                    <span key={t.addr}>{i > 0 && ' · '}{t.symbol}{' '}
+                      <a href={`https://robin.etherscan.io/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr.slice(0, 6)}…{t.addr.slice(-4)}</a></span>
+                  ))}
+                  {vp.lookalike && <span className="warn"> · A token here uses the name of a token IBEX lists, from another address: it is shown with part of its address.</span>}
+                  {vp.unread && <span className="warn"> · A token here would not say how many decimals it has: amounts may be shown at the wrong scale. Withdrawing is not affected.</span>}
+                  {vp.active === false && <span className="warn"> · IBEX removed this pool: it takes no new deposits and the keeper no longer acts on it. You can still withdraw.</span>}
+                </div>
+              )}
               <header className="poolhead">
                 <div className="pooltitle">
                   <b>{vp.label}</b>
                   {vp.gauged && <span className="tag">Gauged</span>}
-                  {isOwner && (
+                  {isOwner && !(vp.community && (vp.active === false || vp.unread)) && (
                     <button className="act newpos" disabled={!!busy}
                       onClick={() => { setOpenForm(openForm === vp.poolId ? null : vp.poolId) }}>
                       {openForm === vp.poolId ? 'Close' : '+ New position'}
