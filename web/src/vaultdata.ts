@@ -1578,9 +1578,10 @@ export async function fetchEthPrice(): Promise<number | null> {
  *  level(token0) - level(token1), a level being the token's worth against USDG.
  *  - A token is priced through a CURATED pool that pairs it with a hub (USDG, WETH, UP; a hub
  *    only through a hub before it). Of its candidates the DEEPEST is taken, measured as the
- *    dollars of the hub token a trade must bring to move that pool's price 5% at its liquidity
- *    in range; one under PRICE_REF_MIN_USD prices nothing (Auditor pass 3: the first in the list
- *    could hold two dollars, and a price there costs nothing to make up).
+ *    dollars a trade must bring to move that pool's price 5%, the lesser of the two directions,
+ *    through the liquidity really there at every initialised tick on the way; one under
+ *    PRICE_REF_MIN_USD prices nothing (Auditor pass 3: the first in the list could hold two
+ *    dollars, and a price there costs nothing to make up).
  *  - A reference is read at its five-minute average, and gives no verdict ('failed', which
  *    blocks) while its spot is more than about 2% from that average.
  *  `gapPct` is how far the pool's own price is from the ratio of the two (+ = token0 dearer here
@@ -1596,8 +1597,8 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
     const candidates = (tok: string) => VAULT_POOLS.flatMap((p) => {
       const hub = is(p.token0, tok) ? p.token1.addr : is(p.token1, tok) ? p.token0.addr : null
       const rh = hub === null ? null : rankOf(hub), rt = rankOf(tok)
-      return hub !== null && rh !== null && (rt === null || rh < rt) ? [{ p, hub, tokIs0: is(p.token0, tok) }] : []
-    })
+      return hub !== null && rh !== null && (rt === null || rh < rt) ? [{ p, hub, tokIs0: is(p.token0, tok), rank: rh }] : []
+    }).sort((a, b) => a.rank - b.rank)      // the dollar pool first, as the keeper lists them: it wins a tie at the cap
     // every pool a verdict can need: the two tokens' candidates, and those of the hubs behind them
     const need = new Map<string, VaultPool>()
     const collect = (tok: string) => {
@@ -1617,7 +1618,7 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
       // made-up price with one trade, holding it there for five minutes against arbitrage is
       // another matter (Checker on 52e6a05)
       client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: OBSERVE_ABI, functionName: 'observe', args: [[PRICE_REF_WINDOW_S, 0]] } as const)), allowFailure: false }),
-      client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: LIQUIDITY_ABI, functionName: 'liquidity' } as const)), allowFailure: false }),
+      client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: DEPTH_ABI, functionName: 'liquidity' } as const)), allowFailure: false }),
     ])
     const read = new Map(pools.map((p, i) => {
       const cum = (observed[i] as readonly [readonly bigint[], unknown])[0]
@@ -1625,8 +1626,54 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
         avg: Math.floor(Number(cum[1] - cum[0]) / PRICE_REF_WINDOW_S),
         spot: Number((slots[i] as readonly unknown[])[1]),
         liq: Number(liqs[i] as bigint),
+        spacing: p.tickSpacing,
+        net: new Map<number, number>(),      // initialised tick within 5% of the spot -> its liquidityNet
       }] as const
     }))
+    // Depth is counted through the liquidity that is really there, tick by tick, over the 5% either
+    // way: liquidity() at the spot taken as constant would let ONE position a single spacing wide
+    // read as depth across the whole move (Checker on 37e82fb). Two more rounds of reads: the tick
+    // bitmap words that cover the move, then liquidityNet of every initialised tick in it.
+    const span = (r: { spot: number; spacing: number }) => [Math.ceil((r.spot - PRICE_REF_MOVE_TICKS) / r.spacing), Math.floor((r.spot + PRICE_REF_MOVE_TICKS) / r.spacing)] as const
+    const wordCalls = pools.flatMap((p) => {
+      const [lo, hi] = span(read.get(p.pool.toLowerCase())!)
+      const out: { pool: `0x${string}`; word: number }[] = []
+      for (let w = lo >> 8; w <= hi >> 8; w++) out.push({ pool: p.pool, word: w })
+      return out
+    })
+    const words = wordCalls.length === 0 ? [] : await client.multicall({
+      contracts: wordCalls.map((c) => ({ address: c.pool, abi: DEPTH_ABI, functionName: 'tickBitmap', args: [c.word] } as const)), allowFailure: false,
+    })
+    const tickCalls: { pool: `0x${string}`; tick: number }[] = []
+    wordCalls.forEach((c, k) => {
+      const r = read.get(c.pool.toLowerCase())!, [lo, hi] = span(r), bits = words[k] as bigint
+      for (let b = 0; b < 256; b++) {
+        const i = c.word * 256 + b
+        if (i >= lo && i <= hi && (bits >> BigInt(b)) & 1n) tickCalls.push({ pool: c.pool, tick: i * r.spacing })
+      }
+    })
+    const nets = tickCalls.length === 0 ? [] : await client.multicall({
+      contracts: tickCalls.map((c) => ({ address: c.pool, abi: DEPTH_ABI, functionName: 'ticks', args: [c.tick] } as const)), allowFailure: false,
+    })
+    tickCalls.forEach((c, k) => read.get(c.pool.toLowerCase())!.net.set(c.tick, Number((nets[k] as readonly [bigint, bigint])[1])))
+    /** dollars a trade must bring to move the pool's price 5% from its spot, the lesser of up
+     *  (paid in token1) and down (paid in token0), capped: the keeper's _depth_usd */
+    const depthUsd = (r: { spot: number; liq: number; spacing: number; net: Map<number, number> }, usd0: number, usd1: number) => {
+      const walk = (up: boolean) => {
+        const end = up ? r.spot + PRICE_REF_MOVE_TICKS : r.spot - PRICE_REF_MOVE_TICKS
+        const ticks = [...r.net.keys()].filter((t) => (up ? t > r.spot : t <= r.spot)).sort((a, b) => (up ? a - b : b - a))
+        let at = r.spot, have = r.liq, cost = 0
+        for (const to of [...ticks, end]) {
+          const a = Math.pow(1.0001, at / 2), b = Math.pow(1.0001, to / 2)
+          cost += up ? have * (b - a) * usd1 : have * (1 / b - 1 / a) * usd0
+          if (cost >= PRICE_REF_CAP_USD) return PRICE_REF_CAP_USD
+          const n = r.net.get(to)
+          if (to !== end && n !== undefined) { have = Math.max(0, up ? have + n : have - n); at = to }
+        }
+        return cost
+      }
+      return Math.min(walk(true), walk(false))
+    }
     const levels = new Map<string, number | null>()
     const level = (tok: string): number | null => {
       const key = tok.toLowerCase()
@@ -1637,10 +1684,9 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
         const base = level(c.hub)
         if (base === null) continue
         const r = read.get(c.p.pool.toLowerCase())!
-        const sqrtP = Math.pow(1.0001, r.avg / 2)
-        // raw hub units a trade brings to move the price 5%, then in dollars (raw USDG / 1e6)
-        const raw = c.tokIs0 ? r.liq * sqrtP * (Math.sqrt(1.05) - 1) : (r.liq / sqrtP) * (1 - 1 / Math.sqrt(1.05))
-        const usd = raw * Math.pow(1.0001, base) / 1e6
+        const usdHub = Math.pow(1.0001, base) / 1e6           // dollars per raw unit of the hub
+        const price = Math.pow(1.0001, r.avg)                 // raw token1 per raw token0
+        const usd = c.tokIs0 ? depthUsd(r, usdHub * price, usdHub) : depthUsd(r, usdHub, usdHub / price)
         if (best === null || usd > best.usd) best = { usd, level: c.tokIs0 ? base + r.avg : base - r.avg, avg: r.avg, spot: r.spot }
       }
       let out: number | null = null
@@ -1667,8 +1713,15 @@ const PRICE_REF_WINDOW_S = 300
 const PRICE_REF_MAX_DRIFT_TICKS = 200
 /** a reference pool must take this many dollars of its hub token to move its price 5% (the keeper's PUBLIC_REF_MIN_USD) */
 const PRICE_REF_MIN_USD = 1_000
-const LIQUIDITY_ABI = [
+/** the count of a reference pool's depth stops here (the keeper's PUBLIC_REF_CAP_USD) */
+const PRICE_REF_CAP_USD = 25_000
+/** the move a reference's depth is measured over: 5% in ticks */
+const PRICE_REF_MOVE_TICKS = 488
+const DEPTH_ABI = [
   { name: 'liquidity', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint128' }] },
+  { name: 'tickBitmap', type: 'function', stateMutability: 'view', inputs: [{ type: 'int16' }], outputs: [{ type: 'uint256' }] },
+  // only the first two words are read: liquidityGross, liquidityNet (the same on both venues)
+  { name: 'ticks', type: 'function', stateMutability: 'view', inputs: [{ type: 'int24' }], outputs: [{ type: 'uint128' }, { type: 'int128' }] },
 ] as const
 const OBSERVE_ABI = [
   { name: 'observe', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint32[]' }],
