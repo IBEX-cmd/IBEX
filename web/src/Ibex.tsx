@@ -1577,6 +1577,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
 function ParamsEditor({ p, vp, run, busy, onDone }: {
   p: VaultPosition; vp: VaultPool; run: Runner; busy: string; onDone: () => void
 }) {
+  // a re-mint places the band around the pool's own price: held on an off-market community pool
+  const [priceCheck, priceBlocked] = usePriceCheck(vp)
   const [widthPct, setWidthPct] = useState((p.widthBps / 100).toString())
   const [delay, setDelay] = useState(p.delaySec)
   const [auto, setAuto] = useState(p.autoSnuggle)
@@ -1613,7 +1615,7 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
       {(
         // V2's remint: save, then re-mint the band around the current price now.
         // The one thing it costs the user beyond gas is said before the click.
-        <button className="act" disabled={bad || !!busy}
+        <button className="act" disabled={bad || !!busy || priceBlocked}
           title="saves if anything changed, then re-mints the band at this width around the current price"
           onClick={() => run('Saving and applying now', async () => {
             const changed = effWidth !== p.widthBps || delay !== p.delaySec || auto !== p.autoSnuggle || comp !== p.autoCompound
@@ -1626,6 +1628,7 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
               })
           }).then((ok) => { if (ok) onDone() })}>Save and apply now</button>
       )}
+      {priceBlocked && <span className="warn depnote">{rebalanceHeld(priceCheck, priceBlocked)} Save alone still works.</span>}
       <span className="dim depnote">
         {p.ranges
           ? `Save alone applies the ${p.strategy === STRATEGY_CURVE ? 'core' : 'flank'} width at the next rebalance (whole tick spacings${p.strategy === STRATEGY_CURVE ? ', the outermost shell under the vault\'s cap' : ''}). Save and apply now re-cuts the whole group around the current price straight away (it counts as a rebalance); what the shape cannot hold is parked in a tail range, only dust comes back to your wallet.`
@@ -1664,6 +1667,30 @@ function usePriceCheck(vp: VaultPool): [PriceCheck | null, boolean] {
   const blocked = !!vp.community && (priceCheck === null || priceCheck.state === 'failed'
     || (priceCheck.state === 'ok' && Math.abs(priceCheck.gapPct) >= PRICE_GAP_BLOCK_PCT))
   return [priceCheck, blocked]
+}
+
+/** Why an owner's own rebalance is held on a community pool, or '' when it is not: a rebalance
+ *  re-places the band around the pool's own price, so while that price is far from the market
+ *  the site does not send one (Checker on 8748a54). The keeper is not bound by this. */
+function rebalanceHeld(c: PriceCheck | null, blocked: boolean): string {
+  if (!blocked) return ''
+  if (c === null) return 'Checking this pool\u2019s price against the market…'
+  if (c.state === 'ok') return `This pool\u2019s price is ${Math.abs(c.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(c.gapPct).toFixed(0)}% away from the market price of these tokens in the pools IBEX lists. A rebalance would place your band around this pool\u2019s price, so it is off here while the gap is ${PRICE_GAP_BLOCK_PCT}% or more. Withdrawing is not affected.`
+  return 'This pool\u2019s price could not be checked against the market just now, so a rebalance is off here. It is tried again every half minute.'
+}
+
+function RebalanceNow({ p, vp, busy, run }: { p: VaultPosition; vp: VaultPool; busy: string; run: Runner }) {
+  const [priceCheck, priceBlocked] = usePriceCheck(vp)
+  const held = rebalanceHeld(priceCheck, priceBlocked)
+  return (
+    <>
+      <button className="act" disabled={!!busy || priceBlocked} title={held || undefined}
+        onClick={() => run(`Rebalancing #${p.id}`, () => sendTx({
+          ...VAULT2_TARGET, functionName: 'manualSnuggle', args: [p.id],
+        }).catch((e) => { throw new Error(rebalanceRefusal(e)) }))}>Rebalance now</button>
+      {held && priceCheck !== null && <span className="warn depnote">{held}</span>}
+    </>
+  )
 }
 
 /** Add funds to a position that already exists, without closing it.
@@ -2949,10 +2976,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                             }).catch((e) => { if (revertName(e) === 'NoFeesToHarvest') throw new Error('No fees to claim yet.'); throw e }))}>Claim fees</button>
                         )}
                         {!isLimit && (
-                          <button className="act" disabled={!!busy}
-                            onClick={() => run(`Rebalancing #${p.id}`, () => sendTx({
-                              ...VAULT2_TARGET, functionName: 'manualSnuggle', args: [p.id],
-                            }).catch((e) => { throw new Error(rebalanceRefusal(e)) }))}>Rebalance now</button>
+                          <RebalanceNow p={p} vp={vp} busy={busy} run={run} />
                         )}
                         {!isLimit && (
                           <button className="act" disabled={!!busy}
