@@ -1684,15 +1684,15 @@ function usePriceCheck(vp: VaultPool, limitPct: number = PRICE_GAP_BLOCK_PCT): [
 function rebalanceHeld(c: PriceCheck | null, blocked: boolean, limitPct: number): string {
   if (!blocked) return ''
   if (c === null) return 'Checking this pool\u2019s price against the market…'
-  const pc = (x: number) => (x >= 1000 ? 'more than 1,000' : x >= 10 || Number.isInteger(x) ? x.toFixed(0) : x.toFixed(1))
+  const pc = (x: number) => (x >= 1000 ? 'more than 1,000' : x >= 10 || Number.isInteger(x) ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toFixed(2))
   if (c.state === 'ok') return `This pool\u2019s price is ${pc(Math.abs(c.gapPct))}% away from the market price of these tokens in the pools IBEX lists. A rebalance would place your band around this pool\u2019s price, so for a band this wide it is off here while the gap is ${pc(limitPct)}% or more. Withdrawing is not affected.`
   return 'This pool\u2019s price could not be checked against the market just now, so a rebalance is off here. It is tried again every half minute.'
 }
 /** The gap at which a band of this width is no longer re-placed on a community pool: half its
- *  width, between 1% and the deposit limit. The keeper's own rule (vaultkeeper_v2.py,
+ *  width, the deposit limit at the most, with no lower bound. The keeper's own rule (vaultkeeper_v2.py,
  *  _gap_limit): a band placed against a price pushed by less than half its width still
  *  straddles the market price (Auditor pass 3). */
-const rebalanceGapLimitPct = (widthBps: number) => Math.min(PRICE_GAP_BLOCK_PCT, Math.max(1, widthBps / 200))
+const rebalanceGapLimitPct = (widthBps: number) => Math.min(PRICE_GAP_BLOCK_PCT, Math.max(0.01, widthBps / 200))
 
 function RebalanceNow({ p, vp, busy, run }: { p: VaultPosition; vp: VaultPool; busy: string; run: Runner }) {
   const limitPct = rebalanceGapLimitPct(p.widthBps)

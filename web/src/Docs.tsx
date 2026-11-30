@@ -1078,7 +1078,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>The keeper checks the price too.</strong> Where there is a price to compare with,
           it does not move a band while the pool&apos;s price is further from the market than half
-          the band&apos;s width (1% at the least, 5% at the most). The position waits where it is,
+          the band&apos;s width (5% at the most). A narrow band therefore waits more often. The position waits where it is,
           in or out of range, until the price comes back; a stop or panic sell still goes. Where
           there is nothing to compare with, the keeper follows the pool&apos;s own price.
         </p>
