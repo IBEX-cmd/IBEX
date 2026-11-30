@@ -594,11 +594,15 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
 
   // the zap needs the live tick to size its swap, the shape preview to place
   // its ranges; refresh it per pool
+  const poolOf = useRef<string | null>(null)
   useEffect(() => {
     let live = true
-    setPool(null)
+    // emptied only for ANOTHER pool: a switch between simple and expert mode re-runs this effect
+    // for the same pool, and emptying it there took "Match" and the swap offer away until the
+    // next read landed, up to twenty seconds when that read failed (Verify, 2026-11-30)
+    if (poolOf.current !== vp.poolId) { setPool(null); poolOf.current = vp.poolId }
     const want = ZAP || expert
-    if (want) fetchZapPoolState(vp).then((s) => { if (live) setPool(s) })
+    if (want) fetchZapPoolState(vp).then((s) => { if (live) setPool((prev) => s ?? prev) })   // a failed read keeps what the same pool last gave
     // keep the tick fresh while the form is open, in every mode: the zap plan, the
     // "match" ratio and the "fill both" line all read it, and a 2% band's split
     // swings with where the price sits inside the spacing — a match computed on a
