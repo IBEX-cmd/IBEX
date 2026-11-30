@@ -1613,12 +1613,12 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
     const slotAbi = (p: VaultPool) => (p.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI)
     const [here, slots, observed, liqs] = await Promise.all([
       client.readContract({ address: vp.pool, abi: slotAbi(vp), functionName: 'slot0' }),
-      client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: slotAbi(p), functionName: 'slot0' } as const)), allowFailure: false }),
+      client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: slotAbi(p), functionName: 'slot0' } as const)), allowFailure: false, batchSize: PRICE_REF_BATCH_BYTES }),
       // a reference is taken at its FIVE-MINUTE AVERAGE, not its spot: a spot can be pushed to a
       // made-up price with one trade, holding it there for five minutes against arbitrage is
       // another matter (Checker on 52e6a05)
-      client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: OBSERVE_ABI, functionName: 'observe', args: [[PRICE_REF_WINDOW_S, 0]] } as const)), allowFailure: false }),
-      client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: DEPTH_ABI, functionName: 'liquidity' } as const)), allowFailure: false }),
+      client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: OBSERVE_ABI, functionName: 'observe', args: [[PRICE_REF_WINDOW_S, 0]] } as const)), allowFailure: false, batchSize: PRICE_REF_BATCH_BYTES }),
+      client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: DEPTH_ABI, functionName: 'liquidity' } as const)), allowFailure: false, batchSize: PRICE_REF_BATCH_BYTES }),
     ])
     const read = new Map(pools.map((p, i) => {
       const cum = (observed[i] as readonly [readonly bigint[], unknown])[0]
@@ -1642,7 +1642,7 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
       return out
     })
     const words = wordCalls.length === 0 ? [] : await client.multicall({
-      contracts: wordCalls.map((c) => ({ address: c.pool, abi: DEPTH_ABI, functionName: 'tickBitmap', args: [c.word] } as const)), allowFailure: false,
+      contracts: wordCalls.map((c) => ({ address: c.pool, abi: DEPTH_ABI, functionName: 'tickBitmap', args: [c.word] } as const)), allowFailure: false, batchSize: PRICE_REF_BATCH_BYTES,
     })
     const tickCalls: { pool: `0x${string}`; tick: number }[] = []
     wordCalls.forEach((c, k) => {
@@ -1653,7 +1653,7 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
       }
     })
     const nets = tickCalls.length === 0 ? [] : await client.multicall({
-      contracts: tickCalls.map((c) => ({ address: c.pool, abi: DEPTH_ABI, functionName: 'ticks', args: [c.tick] } as const)), allowFailure: false,
+      contracts: tickCalls.map((c) => ({ address: c.pool, abi: DEPTH_ABI, functionName: 'ticks', args: [c.tick] } as const)), allowFailure: false, batchSize: PRICE_REF_BATCH_BYTES,
     })
     tickCalls.forEach((c, k) => read.get(c.pool.toLowerCase())!.net.set(c.tick, Number((nets[k] as readonly [bigint, bigint])[1])))
     /** dollars a trade must bring to move the pool's price 5% from its spot, the lesser of up
@@ -1713,6 +1713,10 @@ const PRICE_REF_WINDOW_S = 300
 const PRICE_REF_MAX_DRIFT_TICKS = 200
 /** a reference pool must take this many dollars of its hub token to move its price 5% (the keeper's PUBLIC_REF_MIN_USD) */
 const PRICE_REF_MIN_USD = 1_000
+/** calldata bytes one multicall request of the price check may carry. viem's default (1,024) would
+ *  cut the tick reads of a busy pool into dozens of requests, every 30 s per open form (Checker on
+ *  62de3eb: 232 initialised ticks within 5% of the finest WETH/USDG pool today, 977 at most). */
+const PRICE_REF_BATCH_BYTES = 48_000
 /** the count of a reference pool's depth stops here (the keeper's PUBLIC_REF_CAP_USD) */
 const PRICE_REF_CAP_USD = 25_000
 /** the move a reference's depth is measured over: 5% in ticks */
