@@ -60,7 +60,7 @@ contract ListingFacet is Base {
     {
         ListingVenue memory venue = s.listingVenues[positionAdapter];
         if (!venue.open || s.feeExempt[LISTING_SWITCH]) revert ListingNotOffered();
-        if (msg.value != listingFee()) revert WrongListingFee();
+        if (msg.value != listingFeeFor(msg.sender)) revert WrongListingFee();
         if (tokenA == tokenB) revert TokenRefused();
         (address token0, address token1) = tokenA < tokenB ? (tokenA, tokenB) : (tokenB, tokenA);
 
@@ -170,6 +170,11 @@ contract ListingFacet is Base {
     function listingFee() public view returns (uint256) {
         uint256 f = s.listingFeeWei;
         return f > MAX_LISTING_FEE ? MAX_LISTING_FEE : f;
+    }
+    /// The fee `lister` must send: nothing for a wallet the admin has exempted from the vault's
+    /// fees, the listing fee for everyone else. A listing checks its value against this.
+    function listingFeeFor(address lister) public view returns (uint256) {
+        return s.feeExempt[lister] ? 0 : listingFee();
     }
     function listingVenue(address positionAdapter) external view returns (bool open, address rewardAdapter) {
         ListingVenue memory v = s.listingVenues[positionAdapter];

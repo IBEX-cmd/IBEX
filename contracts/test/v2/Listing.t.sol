@@ -161,6 +161,26 @@ contract ListingTest is Test {
         assertEq(tb.allowance(d, address(fth)), type(uint256).max);
     }
 
+    function test_listing_aFeeExemptWallet_listsForNothing_andOnlyForNothing() public {
+        _cut(true, address(rewAdp), FEE);
+        assertEq(lf.listingFeeFor(alice), FEE);
+        admin.setFeeExempt(alice, true);
+        assertEq(lf.listingFeeFor(alice), 0);
+        assertEq(lf.listingFee(), FEE, "the fee itself is unchanged for everyone else");
+        vm.deal(alice, 1 ether);
+        // the exempt wallet sends nothing; sending the fee anyway is refused, so none is taken by mistake
+        vm.prank(alice); vm.expectRevert(ListingFacet.WrongListingFee.selector);
+        lf.listPool{ value: FEE }(address(posAdp), address(ta), address(tb), 200);
+        uint256 treasuryBefore = treasury.balance;
+        vm.prank(alice);
+        bytes32 id = lf.listPool(address(posAdp), address(ta), address(tb), 200);
+        assertTrue(lf.isCommunityPool(id));
+        assertEq(treasury.balance, treasuryBefore, "no fee reached the treasury");
+        // exemption withdrawn: the fee is due again
+        admin.setFeeExempt(alice, false);
+        assertEq(lf.listingFeeFor(alice), FEE);
+    }
+
     function test_listing_getsTheRewardAdapter_onlyWithALiveGauge() public {
         _cut(true, address(rewAdp), FEE);
         vm.mockCall(address(rewAdp), abi.encodeCall(IRewardAdapter.validatePool, (pool)), "");
