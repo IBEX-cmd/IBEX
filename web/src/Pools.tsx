@@ -238,7 +238,9 @@ export default function Pools({ onOpen, onHome }: {
         </div>
         {shown.length === 0 && (
           <div className="pempty dim">
-            {pools.length > 0 ? 'No pool passes these filters'
+            {pools.length > 0 ? (picksOnly && recs && allPicks.length === 0 ? 'No pool is an IBEX pick right now'
+              // the picks filter is on and no listed pool qualifies at all: not a filter set too tight
+              : 'No pool passes these filters')
               : q ? (community.length > 0 ? 'No pool chosen by IBEX matches — see Community pools below'
                 : 'No listed pool matches — a pool has to be listed on IBEX before it can be used')
               : venue === 'v4' ? 'No Uniswap V4 pools yet' : 'No pools here yet'}
