@@ -848,8 +848,10 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
   },
 ]
 
-// a dev or fork build may show one V4 pool (net.ts): PONS / USDG, 0.3%, spacing 60, as in the fork rehearsals
-if (NET.v4DevPool) VAULT_POOLS.push({
+// a dev or fork build may show one V4 pool (net.ts): PONS / USDG, 0.3%, spacing 60, as in the fork rehearsals.
+// The DEV test is written out so that a production build drops this block whole: the bundle must not
+// name a pool that is not listed (Checker, before the push of 2026-12-02)
+if (import.meta.env.DEV && NET.v4DevPool) VAULT_POOLS.push({
   poolId: pid(NET.v4DevPool.preimage), label: 'PONS / USDG · 0.3%', venue: 'v4', pool: NET.v4DevPool.pool,
   token0: { symbol: 'PONS', decimals: 18, addr: PONS }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
   tickSpacing: 60, gauged: false, v4Id: v4PoolId(PONS, USDG, 3000, 60),
