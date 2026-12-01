@@ -131,11 +131,15 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
           allowFailure: false,
         })
         const gasPrice = await client.getGasPrice().catch(() => null)
-        if (live) setTerms({ open, fee, gasPrice })
+        // what THIS wallet must send, where the vault answers that; the general fee otherwise
+        const mine = account
+          ? await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingFeeFor', args: [account] }).catch(() => fee)
+          : fee
+        if (live) setTerms({ open, fee: mine, gasPrice })
       } catch { if (live) setTerms('failed') }
     })()
     return () => { live = false }
-  }, [])
+  }, [account])
   // a pasted address is looked up at once; the answer of an address since replaced is dropped
   useEffect(() => {
     setAck(false); setErr('')

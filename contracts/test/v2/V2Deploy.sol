@@ -90,7 +90,8 @@ library V2Deploy {
 
     /// Public listing (2026-11): the listing facet's selectors.
     function listingSigs() internal pure returns (string[] memory a) {
-        a = new string[](10);
+        a = new string[](11);
+        a[10] = "listingFeeFor(address)";
         a[0] = "listPool(address,address,address,uint24)"; a[1] = "refreshRewardAdapter(bytes32)"; a[2] = "poolIdOf(address,address)";
         a[3] = "listingFee()"; a[4] = "listingVenue(address)"; a[5] = "isCommunityPool(bytes32)"; a[6] = "communityPoolIds(uint256)";
         a[7] = "communityPoolIdsCount()"; a[8] = "listingOpen()"; a[9] = "LISTING_SWITCH()";

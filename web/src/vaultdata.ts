@@ -850,6 +850,7 @@ export const LISTING_ABI = [
   { name: 'communityPoolIds', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'bytes32' }] },
   { name: 'listingOpen', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] },
   { name: 'listingFee', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'listingFeeFor', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] },
   { name: 'listingVenue', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }],
     outputs: [{ name: 'open', type: 'bool' }, { name: 'rewardAdapter', type: 'address' }] },
   { name: 'poolIdOf', type: 'function', stateMutability: 'pure', inputs: [{ type: 'address' }, { type: 'address' }], outputs: [{ type: 'bytes32' }] },
