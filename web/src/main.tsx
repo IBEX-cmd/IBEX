@@ -2,7 +2,6 @@ import { Component, StrictMode, useEffect, useState, type ReactNode } from 'reac
 import { createRoot } from 'react-dom/client'
 import Landing from './Landing'
 import Ibex from './Ibex'
-import Ops from './App'
 import Docs from './Docs'
 import Pools from './Pools'
 import Suggest from './Suggest'
@@ -11,7 +10,7 @@ import { captureRef } from './referral'
 import './index.css'
 
 /** Hash routing, no dependency: #/ landing · #/pools board · #/app dashboard
- *  (optionally #/app/<poolId> focused on one pool) · #/docs · #/ops.
+ *  (optionally #/app/<poolId> focused on one pool) · #/docs.
  *  IA decision 2026-08-31: Launch App opens the pool board; picking a pool
  *  opens the dashboard focused on it. #/app alone stays the full dashboard. */
 function Router() {
@@ -23,7 +22,6 @@ function Router() {
     return () => removeEventListener('hashchange', on)
   }, [])
   const go = (h: string) => { location.hash = h }
-  if (hash.startsWith('#/ops')) return <Ops />
   if (hash.startsWith('#/app')) {
     // Any path segment is passed through: Ibex tells the user when a deep
     // link doesn't resolve, instead of a near-miss silently opening a

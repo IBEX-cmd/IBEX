@@ -11,4 +11,3 @@ public Blob file the box republishes.
 Dev: `npm run dev` (`.env.local` holds the Vite vars, see `src/net.ts`).
 Check: `npx tsc -b` (never bare `tsc --noEmit`: the solution-style tsconfig checks
 nothing). Build: `npm run build` (runs `api/rpc.test.mjs`, then tsc, then vite).
-`#/ops` is the operator's read-only view of the retired engine wallets.

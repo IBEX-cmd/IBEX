@@ -241,7 +241,6 @@ function fmtDur(s: number): string {
 /** localStorage that cannot throw: a browser blocking site data throws on the
  *  accessor itself, which inside a useState initialiser blanked the page
  *  (audit 2026-09-07). Absent storage reads as absent, writes are dropped. */
-// exported for #/ops (App.tsx), whose bare setItem could still throw in render (gate 2 2026-09-17)
 export const lsGet = (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }
 export const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* fine */ } }
 
