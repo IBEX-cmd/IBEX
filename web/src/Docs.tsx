@@ -1267,9 +1267,11 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>5. Optional: a panic sell.</strong> On a plain band the form offers{' '}
-          <i>Panic sell if the price falls</i>. If the price drops that far below your band, the
-          keeper closes the position and sells what it holds back to the quote token. That sale is a
-          swap, so it costs the pool fee and slippage, and on a thin pool it may have to wait. How it
+          <i>Panic sell if the price falls</i> (in expert mode, with a price of your own). If the
+          price drops that far below your band, the keeper closes the position and sells what it
+          holds back to the quote token. That sale is a swap and an exit: it costs the pool fee and
+          slippage, the exit fee comes off what it pays you (see <Jump to="fees">Fees</Jump>), and
+          the keeper&apos;s gas comes from your gas tank. On a thin pool it may have to wait. How it
           works and what it guarantees is under <i>Panic sell</i> in <Jump to="shapes">Shapes</Jump>.
         </p>
 
@@ -1372,7 +1374,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>Set panic sell</strong> adds a panic sell to a band you already have; once
-          one is set, the card shows it and lets you remove it. See <i>Panic sell</i> in{' '}
+          one is set, the card shows its price and lets you edit or remove it. See <i>Panic sell</i> in{' '}
           <Jump to="shapes">Shapes</Jump>.
         </p>
         <p>
