@@ -1265,6 +1265,13 @@ export default function Docs({ onHome, scrollTo = null }: {
           separate signatures, so expect two or three wallet prompts rather than
           one. Anything the band cannot use comes back in the same transaction.
         </p>
+        <p>
+          <strong>5. Optional: a panic sell.</strong> On a plain band the form offers{' '}
+          <i>Panic sell if the price falls</i>. If the price drops that far below your band, the
+          keeper closes the position and sells what it holds back to the quote token. That sale is a
+          swap, so it costs the pool fee and slippage, and on a thin pool it may have to wait. How it
+          works and what it guarantees is under <i>Panic sell</i> in <Jump to="shapes">Shapes</Jump>.
+        </p>
 
         <h3>Reading the position card</h3>
         <p>
@@ -1362,6 +1369,11 @@ export default function Docs({ onHome, scrollTo = null }: {
           <strong>Close position</strong> withdraws everything, unstakes,
           collects what is owed and returns both tokens to your wallet, less the exit fee
           (see <Jump to="fees">Fees</Jump>).
+        </p>
+        <p>
+          <strong>Set panic sell</strong> adds a panic sell to a band you already have; once
+          one is set, the card shows it and lets you remove it. See <i>Panic sell</i> in{' '}
+          <Jump to="shapes">Shapes</Jump>.
         </p>
         <p>
           One habit worth having: there is no notice period,
@@ -1577,8 +1589,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           showing the stop, and you can widen the allowance or cancel. A stop cannot
           be set where the price already is.
         </p>
+        <h3>Panic sell</h3>
         <p>
-          <strong>The panic sell.</strong> A plain band can carry the same stop, in
+          <strong>What it is.</strong> A plain band can carry the same stop as a limit order, in
           both modes: a price below the band at which the keeper closes the position
           and sells everything back to the quote token, with a fixed 3% allowance.
           Below the band a position holds only the other token, so "everything" is
