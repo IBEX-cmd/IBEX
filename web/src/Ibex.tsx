@@ -1389,7 +1389,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 each time the price crosses it. </>}
               {shape === STRATEGY_LIMIT && <>{sell ? `Sells ${base.symbol} as the price rises through the order` : `Buys ${base.symbol} with ${quote.symbol} as the price falls through the order`}, earning
                 fees on the way. Never re-centred; {closeOnFill ? 'the keeper settles it to your wallet once fully crossed' : 'cancel it to settle'}{expiryH !== '' && !expiryBad ? `, or after ${expiryH} h` : ''}. </>}
-              {shape === STRATEGY_LIMIT && sell && (stopOn
+              {shape === STRATEGY_LIMIT && sell && !stopsHere && <>A stop is not available on a Uniswap V4 pool. </>}
+              {shape === STRATEGY_LIMIT && sell && stopsHere && (stopOn
                 ? <>Stop: if the price falls to {Number(stopPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(stopPrice)) })} instead (live and on the 5-minute average), the keeper closes the order and sells your {base.symbol} back to {quote.symbol} — never for more than {stopSlip}% under the fair price; if the pool cannot absorb the sale within that, the order stays and the keeper tries again each cycle.{stopFeeNote(fees)} </>
                 : <>The stop is optional: a price below today&apos;s at which the keeper gives up on the order and sells your {base.symbol} back to {quote.symbol} — the one case IBEX swaps, because you asked for it. </>)}
               {preview && preview.length > 0 && (
@@ -1486,6 +1487,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               : <>Optional: if the price crashes through the band, the keeper gives up and sells everything back to {quote.symbol} instead of holding the falling token.</>}
           </span>
         </div>
+      )}
+      {vp.venue === 'v4' && priceBlocked && priceCheck === null && (
+        <div className="deprow"><p className="dim">Checking this pool&apos;s price against the pools IBEX lists…</p></div>
+      )}
+      {vp.venue === 'v4' && shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '') && (
+        <div className="deprow"><p className="dim">A panic sell is not available on a Uniswap V4 pool: none is set with this deposit.</p></div>
       )}
       {vp.venue === 'v4' && priceBlocked && priceCheck !== null && (
         <div className="deprow">

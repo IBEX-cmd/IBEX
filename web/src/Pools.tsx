@@ -320,7 +320,7 @@ export default function Pools({ onOpen, onHome }: {
               </span>
               <span className="pcell pnum pwide">{loading ? '…' : bal ? `${Math.round(bal.in_range_pct)}%` : '—'}</span>
               <span className="pcell pnum pwide">{loading ? '…' : bal ? `${(bal.width_bps / 100).toFixed(bal.width_bps >= 1000 ? 0 : 1)}%` : '—'}</span>
-              <a className="pcell pchart" href={`${DEXSCREENER}/${vp.pool}`} target="_blank" rel="noreferrer"
+              <a className="pcell pchart" href={`${DEXSCREENER}/${vp.v4Id ?? vp.pool}`} target="_blank" rel="noreferrer"
                 onClick={(e) => e.stopPropagation()} title="Price chart on DexScreener">Chart ↗</a>
             </div>
           )

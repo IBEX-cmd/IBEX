@@ -171,11 +171,11 @@ export const NFPM_MIN_ABI = [
 export type Venue = 'up' | 'uni' | 'v4'
 /** the venues with a V3-style pool contract, position manager and swap router of their own */
 export type V3Venue = Exclude<Venue, 'v4'>
-/** Uniswap V4: IBEX's position adapter (null until it is deployed: no V4 path runs) and the
- *  venue's PositionManager, where a V4 range's liquidity is read. A V4 pool's `pool` address is
+/** Uniswap V4: the venue's PositionManager, where a V4 range's liquidity is read. IBEX's position
+ *  adapter is not written here: it is read from the vault's own record of the pool (poolAdapter),
+ *  so nothing about V4 depends on a second constant being remembered. A V4 pool's `pool` address is
  *  its FACADE, a contract of IBEX's that answers a V3 pool's reads (slot0, liquidity, ticks) from
  *  the PoolManager and refuses to give an average price while the pool is away from the curated one. */
-export const V4_ADAPTER: `0x${string}` | null = NET.v4Adapter
 export const V4_POSM: `0x${string}` | null = NET.v4Posm
 const isV4Manager = (m: string | undefined) => !!V4_POSM && !!m && m.toLowerCase() === V4_POSM.toLowerCase()
 /** a pool's slot0 in the shape its venue answers: the up. exchange has six fields, Uniswap V3 and a V4 facade seven */
@@ -1203,6 +1203,20 @@ export async function fetchVaultPositions(who: `0x${string}`): Promise<VaultPosi
   return fetchV2Positions(who)
 }
 
+/** A pool's position adapter, as the vault holds it (asked once per pool and page load). */
+const poolAdapters = new Map<string, Promise<`0x${string}`>>()
+function poolAdapter(poolId: `0x${string}`): Promise<`0x${string}`> {
+  const k = poolId.toLowerCase()
+  let got = poolAdapters.get(k)
+  if (!got) {
+    got = client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [poolId] })
+      .then((r) => (r as readonly unknown[])[6] as `0x${string}`)
+    got.catch(() => poolAdapters.delete(k))      // a failed read is asked again next time
+    poolAdapters.set(k, got)
+  }
+  return got
+}
+
 /** Liquidity of each range NFT, read on the manager of its venue. tokenIds are
  *  per-NFPM: a uni-venue id resolved on the wrong manager returns a STRANGER's
  *  liquidity, not an error. */
@@ -1324,11 +1338,12 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
         // a collect runs the pool's two tokens' own transfer code: a gas limit and a timer, so a
         // community token that burns gas there cannot hold the whole position list (Auditor pass 2)
         // on V4 the vault collects through IBEX's adapter (the fees of a range are paid out to
-        // the adapter and passed on); with no adapter known, nothing is shown as accrued
-        if (isV4Manager(r.manager) && !V4_ADAPTER) continue
+        // the adapter and passed on): the adapter the vault itself names for the pool. A read of
+        // it that fails throws, and the range is shown as nothing accrued, like any failed quote.
+        const v4Adapter = isV4Manager(r.manager) ? await poolAdapter(p.poolId) : null
         const { result } = await Promise.race([
-          isV4Manager(r.manager)
-            ? client.simulateContract({ address: V4_ADAPTER!, abi: V4_ADAPTER_ABI, functionName: 'collect', account: vault, gas: 3_000_000n, args: [r.tokenId, vault] })
+          v4Adapter
+            ? client.simulateContract({ address: v4Adapter, abi: V4_ADAPTER_ABI, functionName: 'collect', account: vault, gas: 3_000_000n, args: [r.tokenId, vault] })
             : client.simulateContract({
             address: r.manager, abi: NFPM_COLLECT_ABI, functionName: 'collect', account: vault, gas: 3_000_000n,
             args: [{ tokenId: r.tokenId, recipient: vault, amount0Max: MAX_U128, amount1Max: MAX_U128 }],
