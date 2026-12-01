@@ -40,7 +40,7 @@ const CANDLE_CACHE = new Map<string, { rows: Candle[]; at: number }>()
 async function fetchCandles(vp: VaultPool, tf: Tf, signal: AbortSignal): Promise<Candle[]> {
   const { path, limit } = TF[tf]
   const sep = path.includes('?') ? '&' : '?'
-  const r = await fetch(`${GECKO}/${vp.pool}/ohlcv/${path}${sep}currency=token&limit=${limit}`, { signal })
+  const r = await fetch(`${GECKO}/${vp.v4Id ?? vp.pool}/ohlcv/${path}${sep}currency=token&limit=${limit}`, { signal })
   if (!r.ok) throw new Error(`GeckoTerminal ${r.status}`)
   const j = await r.json() as {
     data?: { attributes?: { ohlcv_list?: number[][] } }
@@ -559,7 +559,7 @@ export default function BandChart({ vp, positions, tick, preview, sim }: {
           )}
         </span>
         <span className="dim">
-          {note || <>{priceLabel(vp)} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · bands and price from the chain{preview?.length ? ' · blue: the deposit form\'s shape' : ''}</>}
+          {note || <>{priceLabel(vp)} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.v4Id ?? vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · bands and price from the chain{preview?.length ? ' · blue: the deposit form\'s shape' : ''}</>}
         </span>
       </div>
     </div>

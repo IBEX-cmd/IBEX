@@ -58,6 +58,9 @@ export const NET = IS_TESTNET ? {
   uniRouter: TESTNET.router02 as `0x${string}`,
   upRouter: TESTNET.router02 as `0x${string}`,
   voter: null as `0x${string}` | null,
+  v4Adapter: null as `0x${string}` | null,
+  v4Posm: null as `0x${string}` | null,
+  v4DevPool: null as { pool: `0x${string}`; preimage: string } | null,
 } : {
   ...V2,
   chainId: 4663,
@@ -81,6 +84,13 @@ export const NET = IS_TESTNET ? {
   upRouter: '0xC062b870E813fcA720f1e002c234369Ab3aB9415' as `0x${string}`,
   // up. protocol Voter — maps pool -> gauge for the pending-rewards read
   voter: '0x7F749fDD351C1Ceed82d76d7699CB631Eb8332a7' as `0x${string}` | null,
+  // Uniswap V4. IBEX's position adapter for it is NOT DEPLOYED: null keeps every V4 path in the
+  // app switched off. A dev or fork build takes the adapter, and one pool to show (its facade
+  // and the preimage of its vault id), from web/.env.fork; a production build never reads them.
+  v4Adapter: (import.meta.env.DEV ? addr(import.meta.env.VITE_V4_ADAPTER) : null) as `0x${string}` | null,
+  v4Posm: '0x58daec3116aae6D93017bAAea7749052E8a04fA7' as `0x${string}` | null,
+  v4DevPool: (import.meta.env.DEV && addr(import.meta.env.VITE_V4_POOL) && import.meta.env.VITE_V4_POOL_PREIMAGE
+    ? { pool: addr(import.meta.env.VITE_V4_POOL)!, preimage: String(import.meta.env.VITE_V4_POOL_PREIMAGE) } : null) as { pool: `0x${string}`; preimage: string } | null,
 }
 
 /** The testnet's single listed pool, consumed by vaultdata's VAULT_POOLS. */

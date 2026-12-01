@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, getAddress, keccak256, parseUnits, toBytes, toEventSelector, type Abi, type TransactionReceipt } from 'viem'
-import { client, POOL_ABI, UNI_POOL_ABI } from './chain'
+import { client } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK_WRITE_ABI, incomeApr,
@@ -8,7 +8,7 @@ import {
   canRefreshGauge, LISTING_ABI, loadCommunityPools, fetchPriceCheck, hubOf, isCuratedToken, isStockPool, netPctDay, PRICE_GAP_BLOCK_PCT, readUntrusted, type PriceCheck, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, allPools,
   STOP_DEFAULT_BPS, STOP_SLIPPAGE_MAX_BPS, STOP_SLIPPAGE_MIN_BPS,
   STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
-  ZAP, ZAP_ABI, ZAP_ROUTER,
+  ZAP, ZAP_ABI, ZAP_ROUTER, priceChecked, slotAbi,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
   fetchClosedPositions, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
@@ -572,6 +572,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // which the keeper closes the order and sells what it holds back to the quote token,
   // allowing up to `stopSlip` % under the fair (TWAP) price. Blank = no stop.
   const [stopPrice, setStopPrice] = useState('')
+  // no stop and no panic sell on a Uniswap V4 pool: the vault has no route to sell through there (setStop reverts StopNotConfigured)
+  const stopsHere = vp.venue !== 'v4'
   const [stopSlip, setStopSlip] = useState('3')
   const stopTick = stopPrice !== '' ? shownPriceToTick(vp, Number(stopPrice)) : null
   const stopSlipBps = Math.round(Number(stopSlip || '0') * 100)
@@ -585,7 +587,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       ? 'The stop must sit below the current price, not at or above it'
     : !Number.isFinite(stopSlipBps) || stopSlipBps < STOP_SLIPPAGE_MIN_BPS || stopSlipBps > STOP_SLIPPAGE_MAX_BPS ? 'The allowance is 0.1% to 10%'
     : null
-  const stopOn = shape === STRATEGY_LIMIT && sell && stopPrice !== '' && !stopWrong && stopTick !== null
+  const stopOn = stopsHere && shape === STRATEGY_LIMIT && sell && stopPrice !== '' && !stopWrong && stopTick !== null
   useEffect(() => { if (!expert) setShape(STRATEGY_SPOT) }, [expert])
 
   // expert mode fills in its default band once (below)
@@ -698,7 +700,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     : (inv ? panicTick <= panicBand[1] + vp.tickSpacing : panicTick >= panicBand[0] - vp.tickSpacing)
       ? `The panic sell must sit below the band — its lower edge is ${fmtShown(panicEdge!)} ${priceLabel(vp)}; ${panicSuggest} would be ${panicPctOk ? Number(panicPct) : 10}% under it`
     : null
-  const panicOn = shape === STRATEGY_SPOT && panicPrice !== '' && !panicWrong && panicTick !== null
+  const panicOn = stopsHere && shape === STRATEGY_SPOT && panicPrice !== '' && !panicWrong && panicTick !== null
   // simple mode keeps a 0.1% floor as a typo guard; expert mode goes down to the
   // vault's own floor (one tick spacing — snapWidth lifts anything smaller to it)
   // NaN (a letter in the field) must read as bad, not slip past both bounds (ultrareview 2026-10-04)
@@ -826,7 +828,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // `declined` is the planner's own reason for offering no swap (too much price impact —
   // gate 2 2026-09-17); shown where the swap line would be, so the missing button is explained
   const [plan, declined] = useMemo((): [ReturnType<typeof planZap>, string | null] => {
-    if (!ZAP || !pool || bad || shape !== STRATEGY_SPOT) return [null, null]
+    // no swap is offered on a Uniswap V4 pool: the zap has no V4 router
+    if (!ZAP || vp.venue === 'v4' || !pool || bad || shape !== STRATEGY_SPOT) return [null, null]
     try {
       return [planZap({
         bal0: a0, bal1: a1, tick: pool.tick, spacing: vp.tickSpacing,
@@ -853,6 +856,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const runZap = async (p: NonNullable<typeof plan>, feePips: number, deadline: bigint, step: (l: string) => void): Promise<[bigint, bigint]> => {
     const sell = p.sellToken0 ? vp.token0 : vp.token1
     const buy = p.sellToken0 ? vp.token1 : vp.token0
+    if (vp.venue === 'v4') throw new Error('No swap is available on a Uniswap V4 pool.')
     const venue = ZAP_ROUTER[vp.venue]
     const allowance = await client.readContract({
       address: sell.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, ZAP!],
@@ -916,7 +920,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     // A panic sell that is asked for but not armed must stop the deposit, not be dropped in
     // silence (owner, 2026-10-05: a ticked box, a deposit, no stop and no message). Nothing
     // has been sent at this point.
-    if (shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '') && !panicOn) {
+    if (stopsHere && shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '') && !panicOn) {
       throw new Error(`The panic sell is ticked but not set. ${panicWrong ?? (!panicPctOk ? 'Its percentage must be 1 to 90' : 'The pool price has not loaded yet; wait a moment')}. Fix it or untick the box, then deposit again. Nothing was sent.`)
     }
     console.info(`deposit mode=${mode} panicOn=${panicOn} panicAuto=${panicAuto} panicPrice=${panicPrice || '(empty)'} panicTick=${panicTick} pct=${panicPct} expert=${expert} shape=${shape}`)
@@ -1345,7 +1349,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                 <label><span>Expires in (hours)</span>
                   <input value={expiryH} placeholder="never" onChange={(e) => setExpiryH(num(e.target.value))} inputMode="decimal" /></label>
                 <label className="check"><input type="checkbox" checked={closeOnFill} onChange={(e) => setCloseOnFill(e.target.checked)} /> settle to my wallet when filled</label>
-                {sell && (
+                {sell && stopsHere && (
                   <>
                     <label title={`If the price falls to this instead of rising into the order, the keeper closes the order and sells your ${base.symbol} back to ${quote.symbol} (paid from your V2 gas tank). It waits for both the live price and its 5-minute average to be below the stop, and never sells for less than the allowance under the fair price — if the pool cannot absorb the sale within it, the order stays and the keeper tries again each cycle.${stopFeeNote(fees)}`}>
                       <span>Stop: sell back to {quote.symbol} if the price falls to</span>
@@ -1452,7 +1456,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </div>
         )
       })()}
-      {shape === STRATEGY_SPOT && (
+      {shape === STRATEGY_SPOT && stopsHere && (
         <div className="deprow opts">
           {expert ? (
             <label title={`Optional. If the price falls to this, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price.${stopFeeNote(fees)} It needs one more signature after the deposit.`}>
@@ -1483,6 +1487,17 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </span>
         </div>
       )}
+      {vp.venue === 'v4' && priceBlocked && priceCheck !== null && (
+        <div className="deprow">
+          <p className="warn">
+            {priceCheck.state === 'held' ? <>This pool&apos;s price is too far from the price of these tokens in the pools IBEX lists, so the vault takes no deposit here just now.</>
+              : priceCheck.state === 'none' ? <>IBEX has no pool deep enough to compare this pool&apos;s price with just now, so deposits are off here.</>
+              : priceCheck.state === 'ok' ? <>This pool&apos;s price is {Math.abs(priceCheck.gapPct).toFixed(1)}% away from the price of these tokens in the pools IBEX lists, so deposits are off here.</>
+              : <>This pool&apos;s price could not be checked just now, so deposits are off here.</>}
+            {' '}It is checked again every half minute.
+          </p>
+        </div>
+      )}
       {vp.community && (
         <div className="deprow communityack">
           <p>
@@ -1496,7 +1511,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </p>
           {vp.lookalike && <p className="warn">One of these tokens uses the name of a token IBEX lists, from another address. It is shown with part of its address.</p>}
           {priceCheck === null ? <p className="dim">Checking this pool&apos;s price against the market…</p>
-            : priceCheck.state === 'failed' ? <p className="warn">This pool&apos;s price could not be checked against the market just now, so deposits are off. It is tried again every half minute.</p>
+            : priceCheck.state === 'failed' || priceCheck.state === 'held' ? <p className="warn">This pool&apos;s price could not be checked against the market just now, so deposits are off. It is tried again every half minute.</p>
             : priceCheck.state === 'none' ? <p className="warn">IBEX has no other price for these tokens, so this pool&apos;s price cannot be checked against the market. A pool trades at whatever price its creator and its traders set: compare it with a price you trust before you deposit.</p>
             : Math.abs(priceCheck.gapPct) >= PRICE_GAP_BLOCK_PCT ? <p className="warn"><b>This pool&apos;s price is {Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(0)}% away from the market price</b> of these tokens in the pools IBEX lists. A deposit here would trade your tokens at this pool&apos;s price, so deposits are off while the gap is {PRICE_GAP_BLOCK_PCT}% or more.</p>
             : Math.abs(priceCheck.gapPct) >= PRICE_GAP_BLOCK_PCT / 2 ? <p className="warn">This pool&apos;s price is {Math.abs(priceCheck.gapPct).toFixed(1)}% away from the market price of these tokens in the pools IBEX lists.</p>
@@ -1597,8 +1612,7 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
   const curveTooWide = effWidth * 2 ** (shells - 1) > WIDTH_MAX_BPS
   // ...at the limit of the width being applied (half of it, between 1% and 5%)
   const limitPct = rebalanceGapLimitPct(Number.isFinite(effWidth) && effWidth > 0 ? effWidth : p.widthBps)
-  const priceBlocked = !!vp.community && (priceCheck === null || priceCheck.state === 'failed'
-    || (priceCheck.state === 'ok' && Math.abs(priceCheck.gapPct) >= limitPct))
+  const priceBlocked = priceHolds(vp, priceCheck, limitPct)
   // editing a live position is expert territory: the vault's own limits, nothing narrower
   const bad = !(widthBps >= 1 && widthBps <= WIDTH_MAX_BPS) || delayBad(delay) || curveTooWide
   return (
@@ -1664,16 +1678,25 @@ function remintRefusal(e: unknown): string {
 function usePriceCheck(vp: VaultPool, limitPct: number = PRICE_GAP_BLOCK_PCT): [PriceCheck | null, boolean] {
   const [priceCheck, setPriceCheck] = useState<PriceCheck | null>(null)
   useEffect(() => {
-    if (!vp.community) return
+    if (!priceChecked(vp)) return
     let live = true
     const read = () => fetchPriceCheck(vp).then((c) => { if (live) setPriceCheck(c) })
     read()
     const t = setInterval(read, 30_000)
     return () => { live = false; clearInterval(t) }
   }, [vp])
-  const blocked = !!vp.community && (priceCheck === null || priceCheck.state === 'failed'
-    || (priceCheck.state === 'ok' && Math.abs(priceCheck.gapPct) >= limitPct))
-  return [priceCheck, blocked]
+  return [priceCheck, priceHolds(vp, priceCheck, limitPct)]
+}
+/** Does the price check hold money or a rebalance back on this pool? Unanswered, failed, or
+ *  `limitPct` or more from the market. On a Uniswap V4 pool also while its facade gives no
+ *  average price ('held'), and while IBEX has no deep pool to compare with ('none'): there the
+ *  vault places a band on the word of ONE curated pool, whatever its depth, so the page waits
+ *  as the keeper does. On a community pool 'none' only warns. */
+function priceHolds(vp: VaultPool, c: PriceCheck | null, limitPct: number): boolean {
+  if (!priceChecked(vp)) return false
+  if (c === null || c.state === 'failed' || c.state === 'held') return true
+  if (c.state === 'none') return vp.venue === 'v4'
+  return Math.abs(c.gapPct) >= limitPct
 }
 
 /** Why an owner's own rebalance is held on a community pool, or '' when it is not: a rebalance
@@ -1684,6 +1707,8 @@ function rebalanceHeld(c: PriceCheck | null, blocked: boolean, limitPct: number)
   if (!blocked) return ''
   if (c === null) return 'Checking this pool\u2019s price against the market…'
   const pc = (x: number) => (x >= 1000 ? 'more than 1,000' : x >= 10 || Number.isInteger(x) ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toFixed(2))
+  if (c.state === 'held') return 'This pool\u2019s price is too far from the price of these tokens in the pools IBEX lists, so the vault places no band here just now and a rebalance is off. It is checked again every half minute. Withdrawing is not affected.'
+  if (c.state === 'none') return 'IBEX has no pool deep enough to compare this pool\u2019s price with just now, so a rebalance is off here. It is checked again every half minute. Withdrawing is not affected.'
   if (c.state === 'ok') return `This pool\u2019s price is ${pc(Math.abs(c.gapPct))}% away from the market price of these tokens in the pools IBEX lists. A rebalance would place your band around this pool\u2019s price, so for a band this wide it is off here while the gap is ${pc(limitPct)}% or more. Withdrawing is not affected.`
   return 'This pool\u2019s price could not be checked against the market just now, so a rebalance is off here. It is tried again every half minute.'
 }
@@ -1861,7 +1886,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
     // to 20s old, and a band boundary crossed in that window puts the original
     // unreadable revert straight back.
     const slot0 = await client.readContract({
-      address: vp.pool, abi: vp.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI, functionName: 'slot0',
+      address: vp.pool, abi: slotAbi(vp), functionName: 'slot0',
     }) as unknown as [bigint, number]
     const now = needPerLiquidity(Number(slot0[0]) / 2 ** 96, p.tickLower, p.tickUpper)
     const lacks = shortSide(now, a0, a1, vp)
@@ -1929,6 +1954,8 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
         {!need ? 'Reading the pool price…'
           : priceBlocked ? (priceCheck === null ? 'Checking this pool\u2019s price against the market…'
             : priceCheck.state === 'ok' ? `This pool\u2019s price is ${Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(0)}% away from the market price of these tokens in the pools IBEX lists, so adds are off while the gap is ${PRICE_GAP_BLOCK_PCT}% or more. Withdrawing is not affected.`
+            : priceCheck.state === 'held' ? 'This pool\u2019s price is too far from the price of these tokens in the pools IBEX lists, so the vault takes no adds here just now. It is checked again every half minute. Withdrawing is not affected.'
+            : priceCheck.state === 'none' ? 'IBEX has no pool deep enough to compare this pool\u2019s price with just now, so adds are off here. It is checked again every half minute. Withdrawing is not affected.'
             : 'This pool\u2019s price could not be checked against the market just now, so adds are off. It is tried again every half minute.')
           : short ? `Add some ${short} too — at this price the band cannot mint without it`
           : clamped ? `Your ${clamped} balance caps this — the rest of the other side comes back`
@@ -1979,6 +2006,14 @@ function depositRefusal(e: unknown, reprice: string): string | null {
   if (name === 'TWAPDivergence') return (
     'The pool price has moved sharply away from its recent average. Adds are held '
     + 'until it settles — try again in a few minutes.')
+  // a Uniswap V4 pool's facade: it gives the vault no average price while the pool is away from
+  // the curated price of its tokens, or while that price cannot be read
+  if (name === 'PriceOutOfBounds') return (
+    'This pool\'s price is too far from the price of these tokens in the pools IBEX lists, so the '
+    + 'vault takes no money here just now. Try again when the prices have come together; nothing was deposited.')
+  if (name === 'PoolNotCurated' || name === 'NotPriced' || name === 'ChainTooLong') return (
+    'The vault cannot price this pool\'s tokens against the pools IBEX lists just now, so it takes '
+    + 'no money here. Nothing was deposited.')
   // the NEW-position path reverts this, not PoolInactive, on a delisted pool
   if (name === 'PoolNotApproved') return (
     'This pool is not open for new positions on the vault. If it was listed, it has '
@@ -2499,7 +2534,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
       try {
         const res = await client.multicall({
           contracts: active.map((vp) => ({
-            address: vp.pool, abi: (vp.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI) as never,
+            address: vp.pool, abi: slotAbi(vp) as never,
             functionName: 'slot0',
           })),
           allowFailure: true,
@@ -3046,7 +3081,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                           <button className="act ghosted" disabled={!!busy}
                             onClick={() => run(`Removing the stop on #${p.id}`, () => sendTx({ ...VAULT2_TARGET, functionName: 'setStop', args: [p.id, 0, 0] }))}>Remove stop</button>
                         )}
-                        {(isLimit || p.strategy === STRATEGY_SPOT) && !vp.unread && (() => {
+                        {(isLimit || p.strategy === STRATEGY_SPOT) && !vp.unread && vp.venue !== 'v4' && (() => {
                           // a limit order's stop sells the side it holds; a spot band's "panic sell"
                           // sells everything to the quote token once the price has fallen to it
                           const spot = !isLimit

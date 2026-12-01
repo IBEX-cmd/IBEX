@@ -4,7 +4,7 @@
 import { client, logClient, POOL_ABI, priceLogClient, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, UP_TOKEN, WETH, USDG } from './chain'
 import { IS_TESTNET, NET, TESTNET_POOL } from './net'
 
-import { ContractFunctionExecutionError, ContractFunctionRevertedError, decodeFunctionResult, encodeFunctionData, keccak256, toBytes, type Abi } from 'viem'
+import { ContractFunctionExecutionError, ContractFunctionRevertedError, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, keccak256, toBytes, type Abi } from 'viem'
 
 /** poolId = keccak256 of the registration preimage used at addPoolDirect
  *  ("up:<T0>/<T1>:ts<N>" / "uni:<T0>/<T1>:f<fee>"; the two originals predate
@@ -168,7 +168,34 @@ export const NFPM_MIN_ABI = [
 ] as const
 
 /** Venue tabs (UI decision 2026-08-25: up. and Uni V3 never share a list). */
-export type Venue = 'up' | 'uni'
+export type Venue = 'up' | 'uni' | 'v4'
+/** the venues with a V3-style pool contract, position manager and swap router of their own */
+export type V3Venue = Exclude<Venue, 'v4'>
+/** Uniswap V4: IBEX's position adapter (null until it is deployed: no V4 path runs) and the
+ *  venue's PositionManager, where a V4 range's liquidity is read. A V4 pool's `pool` address is
+ *  its FACADE, a contract of IBEX's that answers a V3 pool's reads (slot0, liquidity, ticks) from
+ *  the PoolManager and refuses to give an average price while the pool is away from the curated one. */
+export const V4_ADAPTER: `0x${string}` | null = NET.v4Adapter
+export const V4_POSM: `0x${string}` | null = NET.v4Posm
+const isV4Manager = (m: string | undefined) => !!V4_POSM && !!m && m.toLowerCase() === V4_POSM.toLowerCase()
+/** a pool's slot0 in the shape its venue answers: the up. exchange has six fields, Uniswap V3 and a V4 facade seven */
+export const slotAbi = (p: { venue: Venue }) => (p.venue === 'up' ? POOL_ABI : UNI_POOL_ABI)
+/** Is this pool's price compared with the market before money goes in or a band is re-placed?
+ *  Community pools, and every V4 pool: the keeper holds both to the same comparison. */
+export const priceChecked = (vp: { community?: boolean; venue: Venue }): boolean => !!vp.community || vp.venue === 'v4'
+const V4_POSM_ABI = [
+  { name: 'getPositionLiquidity', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint128' }] },
+] as const
+const V4_ADAPTER_ABI = [
+  { name: 'collect', type: 'function', stateMutability: 'nonpayable', inputs: [{ name: 'tokenId', type: 'uint256' }, { name: 'recipient', type: 'address' }],
+    outputs: [{ name: 'amount0', type: 'uint256' }, { name: 'amount1', type: 'uint256' }] },
+] as const
+/** a facade's refusals to give an average price: the pool is past its bound of the curated price, or has no curated price */
+/** a hookless V4 pool's id: the hash of its key (the two tokens in address order, fee, tick spacing, no hook) */
+const v4PoolId = (token0: `0x${string}`, token1: `0x${string}`, feePips: number, spacing: number) => keccak256(encodeAbiParameters(
+  [{ type: 'address' }, { type: 'address' }, { type: 'uint24' }, { type: 'int24' }, { type: 'address' }],
+  [token0, token1, feePips, spacing, '0x0000000000000000000000000000000000000000']))
+const NO_PRICE_ERRORS = ['PriceOutOfBounds', 'PoolNotCurated', 'NotPriced', 'ChainTooLong'] as const
 
 export interface VaultPool {
   poolId: `0x${string}`
@@ -179,6 +206,9 @@ export interface VaultPool {
   token1: { symbol: string; decimals: number; addr: `0x${string}` }
   tickSpacing: number
   gauged: boolean
+  /** Uniswap V4 only: the pool's id in the PoolManager, which is what a price chart knows it by
+   *  (`pool` is IBEX's facade, an address no chart has heard of) */
+  v4Id?: `0x${string}`
   /** listed by the public through ListingFacet, read from the chain: nobody at IBEX chose it */
   community?: boolean
   /** community pools only: false once the pool was removed (positions stay withdrawable) */
@@ -818,6 +848,13 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
   },
 ]
 
+// a dev or fork build may show one V4 pool (net.ts): PONS / USDG, 0.3%, spacing 60, as in the fork rehearsals
+if (NET.v4DevPool) VAULT_POOLS.push({
+  poolId: pid(NET.v4DevPool.preimage), label: 'PONS / USDG · 0.3%', venue: 'v4', pool: NET.v4DevPool.pool,
+  token0: { symbol: 'PONS', decimals: 18, addr: PONS }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+  tickSpacing: 60, gauged: false, v4Id: v4PoolId(PONS, USDG, 3000, 60),
+})
+
 // ── Community pools: listed by anyone through ListingFacet.listPool, read from the vault ──────
 //
 // VAULT_POOLS above is the curated list, built into the page. A community pool exists only on
@@ -866,7 +903,7 @@ const TOKEN_META_ABI = [
 
 /** The venues' position adapters on mainnet: the address a public listing names, and how a
  *  community pool's venue is told. */
-export const VENUE_ADAPTER: Record<Venue, `0x${string}`> = {
+export const VENUE_ADAPTER: Record<V3Venue, `0x${string}`> = {
   up: '0x42e6f1C48e3581998609E368CC4CF2e62c72558f',
   uni: '0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1',
 }
@@ -1050,7 +1087,7 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
         const c = cfgs[i]
         if (c.status !== 'success' || curatedIds.has(id.toLowerCase())) return
         const [pool, t0, t1, fee, spacing, active, adapter, reward] = c.result as readonly [`0x${string}`, string, string, number, number, boolean, string, string]
-        const venue: Venue | null = adapter.toLowerCase() === VENUE_ADAPTER.up.toLowerCase() ? 'up'
+        const venue: V3Venue | null = adapter.toLowerCase() === VENUE_ADAPTER.up.toLowerCase() ? 'up'
           : adapter.toLowerCase() === VENUE_ADAPTER.uni.toLowerCase() ? 'uni' : null
         const a = tok(t0), b = tok(t1)
         if (!venue || !a || !b || pool.toLowerCase() === ZERO_ADDR || !(Number(spacing) > 0)) return
@@ -1175,12 +1212,15 @@ async function fetchLiquidity(entries: { poolId: string; tokenId: bigint; manage
     contracts: entries.map((e) => {
       // V2 records the manager each range was minted on; V1 is inferred from the venue
       const vp = findPool(e.poolId)
+      // a V4 range lives on the V4 PositionManager, which has no positions(): its liquidity has a read of its own
+      if (isV4Manager(e.manager)) return { address: e.manager!, abi: V4_POSM_ABI, functionName: 'getPositionLiquidity', args: [e.tokenId] } as const
       return { address: e.manager ?? (vp?.venue === 'uni' ? UNI_NFPM : UP_NFPM),
                abi: NFPM_MIN_ABI, functionName: 'positions', args: [e.tokenId] } as const
     }),
     allowFailure: true,
   })
-  return liq.map((l) => l.status === 'success' ? ((l.result as readonly unknown[])[7] as bigint) : undefined)
+  return liq.map((l, i) => l.status !== 'success' ? undefined
+    : isV4Manager(entries[i].manager) ? (l.result as bigint) : ((l.result as readonly unknown[])[7] as bigint))
 }
 
 /** Unclaimed gauge UP rides along with every position so the row, not just the
@@ -1283,8 +1323,13 @@ async function fetchV2Positions(who: `0x${string}`): Promise<VaultPosition[]> {
       try {
         // a collect runs the pool's two tokens' own transfer code: a gas limit and a timer, so a
         // community token that burns gas there cannot hold the whole position list (Auditor pass 2)
+        // on V4 the vault collects through IBEX's adapter (the fees of a range are paid out to
+        // the adapter and passed on); with no adapter known, nothing is shown as accrued
+        if (isV4Manager(r.manager) && !V4_ADAPTER) continue
         const { result } = await Promise.race([
-          client.simulateContract({
+          isV4Manager(r.manager)
+            ? client.simulateContract({ address: V4_ADAPTER!, abi: V4_ADAPTER_ABI, functionName: 'collect', account: vault, gas: 3_000_000n, args: [r.tokenId, vault] })
+            : client.simulateContract({
             address: r.manager, abi: NFPM_COLLECT_ABI, functionName: 'collect', account: vault, gas: 3_000_000n,
             args: [{ tokenId: r.tokenId, recipient: vault, amount0Max: MAX_U128, amount1Max: MAX_U128 }],
           }),
@@ -1506,7 +1551,9 @@ export const VAULT2_WRITE_ABI = [
        'NotAShape', 'WrongSideAmounts', 'CloseOnFillOnlyForLimit', 'BadExpiry', 'ShapeTooWide', 'BadRangeCount',
        'BadWidth', 'RangeAtBoundary', 'NotRebalanceable', 'RangeUnchanged', 'InvalidShapeWidth',
        // the limit-order stop (cut 2026-10-03)
-       'StopShapeUnsupported', 'StopInsideOrder', 'StopSlippageOutOfRange', 'StopNotConfigured', 'StopAlreadyPast'] as const)
+       'StopShapeUnsupported', 'StopInsideOrder', 'StopSlippageOutOfRange', 'StopNotConfigured', 'StopAlreadyPast',
+       // a V4 pool's facade: no average price while the pool is away from the curated one
+       ...NO_PRICE_ERRORS] as const)
     .map((name) => ({ name, type: 'error', inputs: [] } as const)),
   // the emissions-or-fees choice (2026-09-16): the deposit with a trailing `stake`, and the switch on a live position
   { name: 'deposit', type: 'function', stateMutability: 'nonpayable',
@@ -1588,14 +1635,27 @@ export async function fetchEthPrice(): Promise<number | null> {
  *  `gapPct` is how far the pool's own price is from the ratio of the two (+ = token0 dearer here
  *  than elsewhere). 'none': a token has no reference, nothing to compare with. 'failed': a read
  *  failed, or the reference is moving. */
-export type PriceCheck = { state: 'ok'; gapPct: number } | { state: 'none' } | { state: 'failed' }
+export type PriceCheck = { state: 'ok'; gapPct: number } | { state: 'none' } | { state: 'failed' } | { state: 'held' }
 export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
   try {
+    // A V4 pool first: its facade gives no average price while the pool is past its bound of the
+    // curated price (or has none), and then the vault takes no deposit and the keeper waits
+    // ('held'). Any other failure of that read is a read that failed.
+    if (vp.venue === 'v4') {
+      try {
+        await client.readContract({ address: vp.pool, abi: FACADE_OBSERVE_ABI, functionName: 'observe', args: [[PRICE_REF_WINDOW_S, 0]] })
+      } catch (e) {
+        const cause = e instanceof ContractFunctionExecutionError ? e.cause : e
+        const name = cause instanceof ContractFunctionRevertedError ? cause.data?.errorName : undefined
+        return { state: (NO_PRICE_ERRORS as readonly string[]).includes(name ?? '') ? 'held' : 'failed' }
+      }
+    }
     const rank = { USDG: 0, WETH: 1, UP: 2 } as const
     const rankOf = (addr: string) => { const h = hubOf({ addr }); return h ? rank[h] : null }
     const is = (t: { addr: string }, addr: string) => t.addr.toLowerCase() === addr.toLowerCase()
     // the curated pools that can price a token, each with the hub on its other side
-    const candidates = (tok: string) => VAULT_POOLS.flatMap((p) => {
+    // (never a V4 pool: its facade's average IS the curated price, so it can price nothing)
+    const candidates = (tok: string) => VAULT_POOLS.filter((p) => p.venue !== 'v4').flatMap((p) => {
       const hub = is(p.token0, tok) ? p.token1.addr : is(p.token1, tok) ? p.token0.addr : null
       const rh = hub === null ? null : rankOf(hub), rt = rankOf(tok)
       return hub !== null && rh !== null && (rt === null || rh < rt) ? [{ p, hub, tokIs0: is(p.token0, tok), rank: rh }] : []
@@ -1611,7 +1671,6 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
     }
     collect(vp.token0.addr); collect(vp.token1.addr)
     const pools = [...need.values()]
-    const slotAbi = (p: VaultPool) => (p.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI)
     const [here, slots, observed, liqs] = await Promise.all([
       client.readContract({ address: vp.pool, abi: slotAbi(vp), functionName: 'slot0' }),
       client.multicall({ contracts: pools.map((p) => ({ address: p.pool, abi: slotAbi(p), functionName: 'slot0' } as const)), allowFailure: false, batchSize: PRICE_REF_BATCH_BYTES }),
@@ -1769,6 +1828,11 @@ const DEPTH_ABI = [
 const OBSERVE_ABI = [
   { name: 'observe', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint32[]' }],
     outputs: [{ type: 'int56[]' }, { type: 'uint160[]' }] },
+] as const
+
+const FACADE_OBSERVE_ABI = [
+  ...OBSERVE_ABI,
+  ...NO_PRICE_ERRORS.map((name) => ({ name, type: 'error', inputs: [] } as const)),
 ] as const
 
 const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
@@ -2326,7 +2390,7 @@ export const ZAP: `0x${string}` | null = NET.zap
 
 /** Swap venue the zap routes through, per pool venue. On testnet both point
  *  at the deployed SwapRouter02 (kind 2 — the uni calling convention). */
-export const ZAP_ROUTER: Record<Venue, { addr: `0x${string}`; kind: number }> = {
+export const ZAP_ROUTER: Record<V3Venue, { addr: `0x${string}`; kind: number }> = {
   up: { addr: NET.upRouter, kind: IS_TESTNET ? 2 : 1 },
   uni: { addr: NET.uniRouter, kind: 2 },
 }
@@ -2366,7 +2430,7 @@ export async function fetchZapPoolState(
     // record's fee, which is the real fee there.
     const [slot0, fee, liq] = await client.multicall({
       contracts: [
-        { address: vp.pool, abi: vp.venue === 'uni' ? UNI_POOL_ABI : POOL_ABI, functionName: 'slot0' },
+        { address: vp.pool, abi: slotAbi(vp), functionName: 'slot0' },
         { address: vp.pool, abi: POOL_FEE_ABI, functionName: 'fee' },
         { address: vp.pool, abi: POOL_LIQ_ABI, functionName: 'liquidity' },
       ],

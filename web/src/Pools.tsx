@@ -17,13 +17,13 @@ import { usePools } from './poollist'
 const VENUES: { id: Venue; label: string; mark: string }[] = [
   { id: 'up', label: 'up.', mark: upMark },
   { id: 'uni', label: 'Uniswap V3', mark: uniMark },
+  { id: 'v4', label: 'Uniswap V4', mark: uniMark },
 ]
-/** The board's filter tabs: every venue, plus Uniswap V4, which has no listed pool yet. */
-type Filter = Venue | 'all' | 'v4'
+/** The board's filter tabs: every venue (Uniswap V4 has no listed pool yet). */
+type Filter = Venue | 'all'
 const TABS: { id: Filter; label: string; mark?: string }[] = [
   { id: 'all', label: 'All' },
   ...VENUES,
-  { id: 'v4', label: 'Uniswap V4', mark: uniMark },
 ]
 
 /** Set when the accounts go live; each link hides until its URL is real. */

@@ -5,7 +5,7 @@ import { Brand } from './ui'
 import { client } from './chain'
 import { connect, errText, hasWallet, hasWalletConnect, isUserRejection, restore, sendTx, useAccount } from './wallet'
 import {
-  communitySymbol, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, loadCommunityPools, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type Venue,
+  communitySymbol, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, loadCommunityPools, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type V3Venue as Venue,
 } from './vaultdata'
 
 /** what the listing transaction used in the fork rehearsal of 2026-11-29 (8,704,807): growing the
