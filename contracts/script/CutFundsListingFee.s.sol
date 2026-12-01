@@ -8,7 +8,8 @@ import { ListingFacet } from "../src/v2/facets/ListingFacet.sol";
 import { IDiamondCut } from "../src/v2/diamond/interfaces/IDiamondCut.sol";
 import { IDiamondLoupe } from "../src/v2/diamond/interfaces/IDiamondLoupe.sol";
 import { V2Deploy } from "../test/v2/V2Deploy.sol";
-import { CutListing } from "./CutListing.s.sol";
+import { PositionFacet } from "../src/v2/facets/PositionFacet.sol";
+import { CutListing, RehearsalToken, ICLFactoryMake, IAdapterFactory } from "./CutListing.s.sol";
 
 /// Add funds through the adapter, and the listing fee per wallet (diamondCut #8).
 ///
@@ -19,7 +20,7 @@ import { CutListing } from "./CutListing.s.sol";
 ///   exempt from the vault's fees lists for nothing.
 /// The library is the LIVE one (LIB): FundsFacet links it, and its build must be the one on chain.
 ///
-///   DIAMOND=0xb5f5… SATELLITE=0x3ef6… LIB=0x612c… \
+///   DIAMOND=0xb5f5… SATELLITE=0x3ef6… UP_ADAPTER=… LIB=0x612c… \
 ///   forge script script/CutFundsListingFee.s.sol:CutFundsListingFee --rpc-url $RPC --fork-block-number $(cast block-number --rpc-url $RPC) \
 ///     --libraries src/libraries/SnuggleRebalanceLib.sol:SnuggleRebalanceLib:$LIB --broadcast --account <keystore>
 ///
@@ -29,10 +30,11 @@ import { CutListing } from "./CutListing.s.sol";
 /// again before executing.
 contract CutFundsListingFee is CutListing {
     struct Old8 { address funds; address listing; }
-    struct Cfg8 { address diamond; address satellite; address lib; }
+    struct Cfg8 { address diamond; address satellite; address lib; address upAdapter; }
 
     function _cfg8() internal view returns (Cfg8 memory c) {
         c.diamond = vm.envAddress("DIAMOND"); c.satellite = vm.envAddress("SATELLITE"); c.lib = vm.envOr("LIB", address(0));
+        c.upAdapter = vm.envAddress("UP_ADAPTER");     // the up. venue: the rehearsal lists a pool made for it there
     }
 
     function _preflight(Cfg8 memory c, bool needLib) internal view {
@@ -137,7 +139,75 @@ contract CutFundsListingFee is CutListing {
         vm.prank(c.satellite); admin.setFeeExempt(anyone, false);
         require(lf.listingFeeFor(anyone) == b.fee, "the fee did not come back with the exemption withdrawn");
 
+        _rehearse8(c, b);
         _withdrawAll(c.diamond, b.treasury, b.exit);
+    }
+
+    /// The two replaced functions, run on the cut diamond (simulation only): a listing by an exempt
+    /// wallet and by one that is not, each refused with the other's value, and an Add funds on an
+    /// up. position, which must take the old path (the up. adapter has no handlesIncrease).
+    function _rehearse8(Cfg8 memory c, Before8 memory b) internal {
+        AdminFacet admin = AdminFacet(c.diamond);
+        ListingFacet lf = ListingFacet(c.diamond);
+        require(!b.paused, "the vault is paused: the rehearsal cannot list or add funds");
+        { (bool open,) = lf.listingVenue(c.upAdapter); require(open, "UP_ADAPTER is not a venue open to listing"); }
+        // listing may be closed on chain by its switch; the rehearsal needs it open, in simulation only
+        address sw = lf.LISTING_SWITCH();
+        if (admin.feeExempt(sw)) { vm.prank(c.satellite); admin.setFeeExempt(sw, false); }
+
+        address factory = IAdapterFactory(c.upAdapter).factory();
+        address payer = address(0xA11CE5);
+        address exempt = address(0xE8E3B7);
+        vm.deal(payer, 1 ether); vm.deal(exempt, 1 ether);
+        vm.prank(c.satellite); admin.setFeeExempt(exempt, true);
+        RehearsalToken ta = new RehearsalToken(); RehearsalToken tb = new RehearsalToken();
+        RehearsalToken tc = new RehearsalToken(); RehearsalToken td = new RehearsalToken();
+        ICLFactoryMake(factory).createPool(address(ta), address(tb), int24(200), 79228162514264337593543950336);
+        ICLFactoryMake(factory).createPool(address(tc), address(td), int24(200), 79228162514264337593543950336);
+        bytes memory listAB = abi.encodeCall(ListingFacet.listPool, (c.upAdapter, address(ta), address(tb), 200));
+        bytes memory listCD = abi.encodeCall(ListingFacet.listPool, (c.upAdapter, address(tc), address(td), 200));
+
+        uint256 treasuryEth = b.treasury.balance;
+        if (b.fee > 0) {
+            _refused8(c.diamond, payer, 0, listAB, "a wallet that is not exempt listed for nothing");
+            _refused8(c.diamond, exempt, b.fee, listCD, "an exempt wallet's listing took the fee");
+        }
+        vm.prank(payer);
+        bytes32 idAB = lf.listPool{ value: b.fee }(c.upAdapter, address(ta), address(tb), 200);
+        require(b.treasury.balance == treasuryEth + b.fee, "the treasury was not paid the listing fee");
+        vm.prank(exempt);
+        bytes32 idCD = lf.listPool(c.upAdapter, address(tc), address(td), 200);
+        require(b.treasury.balance == treasuryEth + b.fee, "an exempt wallet's listing paid the treasury");
+        require(lf.isCommunityPool(idAB) && lf.isCommunityPool(idCD) && lf.communityPoolIdsCount() == b.community + 2, "the listings are not recorded");
+
+        // Add funds on the up. pool, by a wallet that pays the entry fee
+        ta.mint(payer, 100 ether); tb.mint(payer, 100 ether);
+        vm.startPrank(payer);
+        ta.approve(c.diamond, type(uint256).max); tb.approve(c.diamond, type(uint256).max);
+        vm.warp(vm.getBlockTimestamp() + 6 minutes);
+        uint256 pos = PositionFacet(c.diamond).deposit(idAB, 10 ether, 10 ether, 2000, 0, false, false, vm.getBlockTimestamp() + 600, address(0));
+        uint256 a0 = ta.balanceOf(payer); uint256 a1 = tb.balanceOf(payer);
+        uint128 added = FundsFacet(c.diamond).increaseLiquidity(pos, 5 ether, 5 ether, vm.getBlockTimestamp() + 600);
+        require(added > 0 && ta.balanceOf(payer) < a0 && tb.balanceOf(payer) < a1, "Add funds added nothing on an up. position");
+        require(a0 - ta.balanceOf(payer) <= 5 ether && a1 - tb.balanceOf(payer) <= 5 ether, "Add funds took more than was offered");
+        vm.warp(vm.getBlockTimestamp() + 61);
+        a0 = ta.balanceOf(payer);
+        PositionFacet(c.diamond).withdraw(pos, false);
+        vm.stopPrank();
+        require(ta.balanceOf(payer) > a0 + 14 ether, "the deposit and the added funds did not come back");
+
+        vm.startPrank(c.satellite);
+        admin.removePool(idAB); admin.removePool(idCD); admin.setFeeExempt(exempt, false);
+        vm.stopPrank();
+        console2.log("rehearsed on the cut diamond: listing with and without the fee, both refusals, Add funds on an up. position");
+    }
+
+    function _refused8(address diamond, address user, uint256 value, bytes memory callData, string memory what) internal {
+        vm.prank(user);
+        (bool ok, bytes memory ret) = diamond.call{ value: value }(callData);
+        require(!ok, what);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        require(ret.length >= 4 && bytes4(ret) == ListingFacet.WrongListingFee.selector, string.concat(what, ": refused, but not for the fee"));
     }
 }
 
