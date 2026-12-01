@@ -13,6 +13,15 @@ interface INFPMIncreaseV2 {
     function increaseLiquidity(IncreaseLiquidityParams calldata) external payable returns (uint128, uint256, uint256);
 }
 
+/// A venue whose position manager has no V3-style increaseLiquidity (Uniswap V4) adds funds through
+/// its position adapter instead. An adapter says so itself; the up. and Uniswap V3 adapters have no
+/// such function, which reads as "no".
+interface IIncreaseAdapter {
+    function handlesIncrease() external view returns (bool);
+    function increaseLiquidity(uint256 tokenId, uint256 amount0Desired, uint256 amount1Desired, uint256 deadline)
+        external returns (uint128 liquidity, uint256 used0, uint256 used1);
+}
+
 /// @notice Add funds to a live position and change its parameters — V1's
 ///         increaseLiquidity and updateParameters on the V2 model. Adding funds is
 ///         spot-only here (one range); a shape adds through the strategy facet so the
@@ -79,13 +88,19 @@ contract FundsFacet is PositionBase {
         uint256 bps = _entryBps(msg.sender);
         uint256 offer0 = have0 - _entryReserve(have0, bps);
         uint256 offer1 = have1 - _entryReserve(have1, bps);
-        if (offer0 > 0) IERC20(pc.token0).forceApprove(nfpm, offer0);
-        if (offer1 > 0) IERC20(pc.token1).forceApprove(nfpm, offer1);
         uint256 used0; uint256 used1;
-        (liquidity, used0, used1) = INFPMIncreaseV2(nfpm).increaseLiquidity(INFPMIncreaseV2.IncreaseLiquidityParams({
-            tokenId: tid, amount0Desired: offer0, amount1Desired: offer1, amount0Min: 0, amount1Min: 0, deadline: deadline }));
-        if (offer0 > 0) IERC20(pc.token0).forceApprove(nfpm, 0);
-        if (offer1 > 0) IERC20(pc.token1).forceApprove(nfpm, 0);
+        if (_viaAdapter(address(pc.positionAdapter))) {
+            // the adapter pulls what it uses under the allowance every listed adapter has from the
+            // listing, as for a mint, and reports what the range took
+            (liquidity, used0, used1) = IIncreaseAdapter(address(pc.positionAdapter)).increaseLiquidity(tid, offer0, offer1, deadline);
+        } else {
+            if (offer0 > 0) IERC20(pc.token0).forceApprove(nfpm, offer0);
+            if (offer1 > 0) IERC20(pc.token1).forceApprove(nfpm, offer1);
+            (liquidity, used0, used1) = INFPMIncreaseV2(nfpm).increaseLiquidity(INFPMIncreaseV2.IncreaseLiquidityParams({
+                tokenId: tid, amount0Desired: offer0, amount1Desired: offer1, amount0Min: 0, amount1Min: 0, deadline: deadline }));
+            if (offer0 > 0) IERC20(pc.token0).forceApprove(nfpm, 0);
+            if (offer1 > 0) IERC20(pc.token1).forceApprove(nfpm, 0);
+        }
         have0 -= used0; have1 -= used1;
         have0 -= _entryFee(positionId, msg.sender, pc.token0, used0, have0, bps);
         have1 -= _entryFee(positionId, msg.sender, pc.token1, used1, have1, bps);
@@ -97,6 +112,12 @@ contract FundsFacet is PositionBase {
             _noteStake(pc, nfpm, tid);
         }
         emit LiquidityIncreased(positionId, msg.sender, liquidity, used0, used1);
+    }
+
+    /// Whether this venue adds funds through its adapter. Anything but a clean `true` is "no".
+    function _viaAdapter(address adapter) internal view returns (bool) {
+        (bool ok, bytes memory out) = adapter.staticcall(abi.encodeCall(IIncreaseAdapter.handlesIncrease, ()));
+        return ok && out.length == 32 && abi.decode(out, (uint256)) == 1;
     }
 
     function updateParameters(uint256 positionId, uint256 newRebalanceDelay, uint24 newRangeWidthBps, bool newAutoSnuggle, bool newAutoCompound)
