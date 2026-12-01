@@ -190,11 +190,11 @@ const V4_ADAPTER_ABI = [
   { name: 'collect', type: 'function', stateMutability: 'nonpayable', inputs: [{ name: 'tokenId', type: 'uint256' }, { name: 'recipient', type: 'address' }],
     outputs: [{ name: 'amount0', type: 'uint256' }, { name: 'amount1', type: 'uint256' }] },
 ] as const
-/** a facade's refusals to give an average price: the pool is past its bound of the curated price, or has no curated price */
 /** a hookless V4 pool's id: the hash of its key (the two tokens in address order, fee, tick spacing, no hook) */
 const v4PoolId = (token0: `0x${string}`, token1: `0x${string}`, feePips: number, spacing: number) => keccak256(encodeAbiParameters(
   [{ type: 'address' }, { type: 'address' }, { type: 'uint24' }, { type: 'int24' }, { type: 'address' }],
   [token0, token1, feePips, spacing, '0x0000000000000000000000000000000000000000']))
+/** a facade's refusals to give an average price: the pool is past its bound of the curated price, or has no curated price */
 const NO_PRICE_ERRORS = ['PriceOutOfBounds', 'PoolNotCurated', 'NotPriced', 'ChainTooLong'] as const
 
 export interface VaultPool {
@@ -1635,7 +1635,10 @@ export async function fetchEthPrice(): Promise<number | null> {
  *  `gapPct` is how far the pool's own price is from the ratio of the two (+ = token0 dearer here
  *  than elsewhere). 'none': a token has no reference, nothing to compare with. 'failed': a read
  *  failed, or the reference is moving. */
-export type PriceCheck = { state: 'ok'; gapPct: number } | { state: 'none' } | { state: 'failed' } | { state: 'held' }
+export type PriceCheck = { state: 'ok'; gapPct: number } | { state: 'none' } | { state: 'failed' }
+  // a V4 pool's facade gives no average: `bound` = the pool is past its bound of the curated price
+  // (PriceOutOfBounds); otherwise the curated price itself cannot be had (a reference removed or unset)
+  | { state: 'held'; bound: boolean }
 export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
   try {
     // A V4 pool first: its facade gives no average price while the pool is past its bound of the
@@ -1647,7 +1650,7 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
       } catch (e) {
         const cause = e instanceof ContractFunctionExecutionError ? e.cause : e
         const name = cause instanceof ContractFunctionRevertedError ? cause.data?.errorName : undefined
-        return { state: (NO_PRICE_ERRORS as readonly string[]).includes(name ?? '') ? 'held' : 'failed' }
+        return (NO_PRICE_ERRORS as readonly string[]).includes(name ?? '') ? { state: 'held', bound: name === 'PriceOutOfBounds' } : { state: 'failed' }
       }
     }
     const rank = { USDG: 0, WETH: 1, UP: 2 } as const

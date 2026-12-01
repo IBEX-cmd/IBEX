@@ -1490,7 +1490,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {vp.venue === 'v4' && priceBlocked && priceCheck !== null && (
         <div className="deprow">
           <p className="warn">
-            {priceCheck.state === 'held' ? <>This pool&apos;s price is too far from the price of these tokens in the pools IBEX lists, so the vault takes no deposit here just now.</>
+            {priceCheck.state === 'held' ? (priceCheck.bound ? <>This pool&apos;s price is too far from the price of these tokens in the pools IBEX lists, so the vault takes no deposit here just now.</>
+                : <>The vault cannot price this pool&apos;s tokens against the pools IBEX lists just now, so it takes no deposit here.</>)
               : priceCheck.state === 'none' ? <>IBEX has no pool deep enough to compare this pool&apos;s price with just now, so deposits are off here.</>
               : priceCheck.state === 'ok' ? <>This pool&apos;s price is {Math.abs(priceCheck.gapPct).toFixed(1)}% away from the price of these tokens in the pools IBEX lists, so deposits are off here.</>
               : <>This pool&apos;s price could not be checked just now, so deposits are off here.</>}
@@ -1707,7 +1708,8 @@ function rebalanceHeld(c: PriceCheck | null, blocked: boolean, limitPct: number)
   if (!blocked) return ''
   if (c === null) return 'Checking this pool\u2019s price against the market…'
   const pc = (x: number) => (x >= 1000 ? 'more than 1,000' : x >= 10 || Number.isInteger(x) ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toFixed(2))
-  if (c.state === 'held') return 'This pool\u2019s price is too far from the price of these tokens in the pools IBEX lists, so the vault places no band here just now and a rebalance is off. It is checked again every half minute. Withdrawing is not affected.'
+  if (c.state === 'held') return (c.bound ? 'This pool\u2019s price is too far from the price of these tokens in the pools IBEX lists, so the vault places no band here just now and a rebalance is off.'
+    : 'The vault cannot price this pool\u2019s tokens against the pools IBEX lists just now, so it places no band here and a rebalance is off.') + ' It is checked again every half minute. Withdrawing is not affected.'
   if (c.state === 'none') return 'IBEX has no pool deep enough to compare this pool\u2019s price with just now, so a rebalance is off here. It is checked again every half minute. Withdrawing is not affected.'
   if (c.state === 'ok') return `This pool\u2019s price is ${pc(Math.abs(c.gapPct))}% away from the market price of these tokens in the pools IBEX lists. A rebalance would place your band around this pool\u2019s price, so for a band this wide it is off here while the gap is ${pc(limitPct)}% or more. Withdrawing is not affected.`
   return 'This pool\u2019s price could not be checked against the market just now, so a rebalance is off here. It is tried again every half minute.'
@@ -1954,7 +1956,8 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
         {!need ? 'Reading the pool price…'
           : priceBlocked ? (priceCheck === null ? 'Checking this pool\u2019s price against the market…'
             : priceCheck.state === 'ok' ? `This pool\u2019s price is ${Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(0)}% away from the market price of these tokens in the pools IBEX lists, so adds are off while the gap is ${PRICE_GAP_BLOCK_PCT}% or more. Withdrawing is not affected.`
-            : priceCheck.state === 'held' ? 'This pool\u2019s price is too far from the price of these tokens in the pools IBEX lists, so the vault takes no adds here just now. It is checked again every half minute. Withdrawing is not affected.'
+            : priceCheck.state === 'held' ? (priceCheck.bound ? 'This pool\u2019s price is too far from the price of these tokens in the pools IBEX lists, so the vault takes no adds here just now.'
+              : 'The vault cannot price this pool\u2019s tokens against the pools IBEX lists just now, so it takes no adds here.') + ' It is checked again every half minute. Withdrawing is not affected.'
             : priceCheck.state === 'none' ? 'IBEX has no pool deep enough to compare this pool\u2019s price with just now, so adds are off here. It is checked again every half minute. Withdrawing is not affected.'
             : 'This pool\u2019s price could not be checked against the market just now, so adds are off. It is tried again every half minute.')
           : short ? `Add some ${short} too — at this price the band cannot mint without it`
