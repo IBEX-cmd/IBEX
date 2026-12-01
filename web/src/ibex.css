@@ -133,6 +133,12 @@
   position: relative; height: 8px; border-radius: 4px;
   background: #16201b; overflow: hidden;
 }
+/* Three rules the whole site took from the ops page's stylesheet (App.css), which every page
+   loaded until that page was removed: the dark scheme for native controls and scrollbars, the
+   edges of a band on the range bar, and the gap above "no positions" (Checker on 11e9e70). */
+:root { color-scheme: dark; }
+.band { border-left: 1px solid #00c805; border-right: 1px solid #00c805; }
+.nopos { margin-top: 8px; }
 .range .band { position: absolute; top: 0; bottom: 0; background: var(--ib-green-dim, #1f7a4c); opacity: 0.55; }
 .range .band.ask { background: var(--ib-red, #d95f5f); }
 .range .band.tail { background: var(--ib-dim, #8b9a92); }
