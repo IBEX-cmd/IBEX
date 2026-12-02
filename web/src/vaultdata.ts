@@ -846,16 +846,16 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'RVH', decimals: 18, addr: RVH },
     tickSpacing: 200, gauged: false,
   },
+  // Uniswap V4, the first pool (listed 2026-12-02). `pool` is IBEX's facade for it, which answers the V3
+  // views; `v4Id` is the pool's id at the PoolManager, which the chart links use.
+  {
+    poolId: pid('v4:PONS/USDG:f3000'),
+    label: 'PONS / USDG · 0.3%', venue: 'v4',
+    pool: '0x3D5c32bC2181408bdDADE6d4e256f159062363B3',
+    token0: { symbol: 'PONS', decimals: 18, addr: PONS }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 60, gauged: false, v4Id: v4PoolId(PONS, USDG, 3000, 60),
+  },
 ]
-
-// a dev or fork build may show one V4 pool (net.ts): PONS / USDG, 0.3%, spacing 60, as in the fork rehearsals.
-// The DEV test is written out so that a production build drops this block whole: the bundle must not
-// name a pool that is not listed (Checker, before the push of 2026-12-02)
-if (import.meta.env.DEV && NET.v4DevPool) VAULT_POOLS.push({
-  poolId: pid(NET.v4DevPool.preimage), label: 'PONS / USDG · 0.3%', venue: 'v4', pool: NET.v4DevPool.pool,
-  token0: { symbol: 'PONS', decimals: 18, addr: PONS }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
-  tickSpacing: 60, gauged: false, v4Id: v4PoolId(PONS, USDG, 3000, 60),
-})
 
 // ── Community pools: listed by anyone through ListingFacet.listPool, read from the vault ──────
 //
