@@ -271,7 +271,7 @@ export default function Pools({ onOpen, onHome }: {
                       </a>
                     ))}
                     {vp.lookalike && <span className="ptag warn">Uses the name of a token IBEX lists, from another address</span>}
-                    {vp.community && <span className="ptag warn">Proceed at your own caution</span>}
+                    {vp.community && <span className="ptag warn">Proceed at your own risk</span>}
                     {unmeasured && <span className="ptag warn">Young pool — no recorded history yet, size unknown</span>}
                     {thin && <span className="ptag warn">Thin book — even a small deposit cuts its own return</span>}
                   </span>

@@ -1518,7 +1518,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             ))}
           </p>
           {vp.lookalike && <p className="warn">One of these tokens uses the name of a token IBEX lists, from another address. It is shown with part of its address.</p>}
-          <p className="warn">Proceed at your own caution.</p>
+          <p className="warn">Proceed at your own risk.</p>
           {priceCheck === null ? <p className="dim">Checking this pool&apos;s price against the market…</p>
             : priceCheck.state === 'failed' || priceCheck.state === 'held' ? <p className="warn">This pool&apos;s price could not be checked against the market just now, so deposits are off. It is tried again every half minute.</p>
             : priceCheck.state === 'none' ? <p className="warn">IBEX has no other price for these tokens, so this pool&apos;s price cannot be checked against the market. A pool trades at whatever price its creator and its traders set: compare it with a price you trust before you deposit.</p>
@@ -2753,7 +2753,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   {vp.unread && <span className="warn"> · A token here would not say how many decimals it has: amounts and prices may be shown at the wrong scale, so adding funds and setting a stop are switched off. Withdrawing is not affected.</span>}
                   {vp.venue === 'up' && !vp.gauged && vp.active !== false && <GaugeRefresh vp={vp} canSend={isOwner} connected={!!account} run={run} busy={busy} />}
                   {vp.active === false && <span className="warn"> · IBEX removed this pool: it takes no new deposits and the keeper no longer acts on it. You can still withdraw.</span>}
-                  <span className="warn"> · Proceed at your own caution.</span>
+                  <span className="warn"> · Proceed at your own risk.</span>
                 </div>
               )}
               <header className="poolhead">
