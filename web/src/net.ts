@@ -59,6 +59,7 @@ export const NET = IS_TESTNET ? {
   upRouter: TESTNET.router02 as `0x${string}`,
   voter: null as `0x${string}` | null,
   v4Posm: null as `0x${string}` | null,
+  v4Adapter: null as `0x${string}` | null,
 } : {
   ...V2,
   chainId: 4663,
@@ -84,6 +85,8 @@ export const NET = IS_TESTNET ? {
   voter: '0x7F749fDD351C1Ceed82d76d7699CB631Eb8332a7' as `0x${string}` | null,
   // Uniswap V4: the PositionManager. The V4 paths of the app run only for a pool entry of venue 'v4' (vaultdata.ts)
   v4Posm: '0x58daec3116aae6D93017bAAea7749052E8a04fA7' as `0x${string}` | null,
+  // IBEX's position adapter for Uniswap V4: the venue a public V4 listing names, and how a community pool is told to be a V4 pool
+  v4Adapter: '0x7f546657Fde42e78D2cCD03BfbA0144852680A0A' as `0x${string}` | null,
 }
 
 /** The testnet's single listed pool, consumed by vaultdata's VAULT_POOLS. */

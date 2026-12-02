@@ -177,12 +177,36 @@ export type V3Venue = Exclude<Venue, 'v4'>
  *  its FACADE, a contract of IBEX's that answers a V3 pool's reads (slot0, liquidity, ticks) from
  *  the PoolManager and refuses to give an average price while the pool is away from the curated one. */
 export const V4_POSM: `0x${string}` | null = NET.v4Posm
+/** IBEX's position adapter for Uniswap V4: the venue a public V4 listing names */
+export const V4_ADAPTER: `0x${string}` | null = NET.v4Adapter
 const isV4Manager = (m: string | undefined) => !!V4_POSM && !!m && m.toLowerCase() === V4_POSM.toLowerCase()
 /** a pool's slot0 in the shape its venue answers: the up. exchange has six fields, Uniswap V3 and a V4 facade seven */
 export const slotAbi = (p: { venue: Venue }) => (p.venue === 'up' ? POOL_ABI : UNI_POOL_ABI)
 /** Is this pool's price compared with the market before money goes in or a band is re-placed?
  *  Community pools, and every V4 pool: the keeper holds both to the same comparison. */
 export const priceChecked = (vp: { community?: boolean; venue: Venue }): boolean => !!vp.community || vp.venue === 'v4'
+/** what a V4 pool's facade says about its pool: the fee, the id at the PoolManager, and the contract its prices come from */
+export const FACADE_KEY_ABI = [
+  { name: 'fee', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint24' }] },
+  { name: 'poolId', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'bytes32' }] },
+  { name: 'priceReference', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+] as const
+export const PRICE_REFERENCE_ABI = [
+  { name: 'pairFeeTicks', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }, { type: 'address' }], outputs: [{ type: 'uint256' }] },
+  { name: 'priced', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'bool' }] },
+] as const
+/** A Uniswap V4 pool's bound of the curated price as a registration TODAY would set it, in ticks:
+ *  50 + the pool's fee + the reference pools' fees, never over 250 (the adapter's own formula). A
+ *  public V4 pool was registered by whoever listed it, at whatever the fees were then; the site
+ *  and the keeper hold it to today's figure (vaultkeeper_v2.py, _v4_bound_now). Throws if a read fails. */
+async function v4BoundTicksNow(vp: VaultPool): Promise<number> {
+  const [fee, ref] = await client.multicall({
+    contracts: [{ address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'fee' }, { address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'priceReference' }],
+    allowFailure: false,
+  })
+  const pair = await client.readContract({ address: ref, abi: PRICE_REFERENCE_ABI, functionName: 'pairFeeTicks', args: [vp.token0.addr, vp.token1.addr] })
+  return Math.min(250, 50 + Math.ceil(Number(fee) / 100) + Number(pair))
+}
 const V4_POSM_ABI = [
   { name: 'getPositionLiquidity', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint128' }] },
 ] as const
@@ -1084,19 +1108,44 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
         return m ? { symbol: m.symbol, decimals: m.decimals ?? 18, addr: a as `0x${string}`, lookalike: m.lookalike, unread: m.decimals === null } : null
       }
       const curatedIds = new Set(VAULT_POOLS.map((p) => p.poolId.toLowerCase()))
+      // the facades of the V4 pools in the list (IBEX's own contracts, made by the adapter): fee and pool id
+      const facades = V4_ADAPTER === null ? [] : cfgs.flatMap((c) => {
+        if (c.status !== 'success') return []
+        const r = c.result as readonly unknown[]
+        return String(r[6]).toLowerCase() === V4_ADAPTER!.toLowerCase() ? [r[0] as `0x${string}`] : []
+      })
+      const facadeKeys = new Map<string, { fee: number; v4Id: `0x${string}` }>()
+      if (facades.length) {
+        const got = await client.multicall({
+          contracts: facades.flatMap((f) => [
+            { address: f, abi: FACADE_KEY_ABI, functionName: 'fee' } as const,
+            { address: f, abi: FACADE_KEY_ABI, functionName: 'poolId' } as const,
+          ]),
+          allowFailure: true,
+        })
+        facades.forEach((f, i) => {
+          const fee = got[2 * i], pid = got[2 * i + 1]
+          if (fee.status === 'success' && pid.status === 'success') facadeKeys.set(f.toLowerCase(), { fee: Number(fee.result), v4Id: pid.result as `0x${string}` })
+        })
+      }
       const out: VaultPool[] = []
       ids.forEach((id, i) => {
         const c = cfgs[i]
         if (c.status !== 'success' || curatedIds.has(id.toLowerCase())) return
         const [pool, t0, t1, fee, spacing, active, adapter, reward] = c.result as readonly [`0x${string}`, string, string, number, number, boolean, string, string]
-        const venue: V3Venue | null = adapter.toLowerCase() === VENUE_ADAPTER.up.toLowerCase() ? 'up'
-          : adapter.toLowerCase() === VENUE_ADAPTER.uni.toLowerCase() ? 'uni' : null
+        const venue: Venue | null = adapter.toLowerCase() === VENUE_ADAPTER.up.toLowerCase() ? 'up'
+          : adapter.toLowerCase() === VENUE_ADAPTER.uni.toLowerCase() ? 'uni'
+          : V4_ADAPTER && adapter.toLowerCase() === V4_ADAPTER.toLowerCase() ? 'v4' : null
         const a = tok(t0), b = tok(t1)
         if (!venue || !a || !b || pool.toLowerCase() === ZERO_ADDR || !(Number(spacing) > 0)) return
+        // a V4 pool: the vault's fee slot holds the adapter's index, so the fee and the pool's id at the
+        // PoolManager come from the facade. One that did not answer is left out, not guessed.
+        const key = venue === 'v4' ? facadeKeys.get(pool.toLowerCase()) : undefined
+        if (venue === 'v4' && !key) return
         out.push({
-          poolId: id, venue, pool,
+          poolId: id, venue, pool, ...(key ? { v4Id: key.v4Id } : {}),
           // Uniswap names a pool by its fee tier; the up. venue by its tick spacing
-          label: `${a.symbol} / ${b.symbol} · ${venue === 'uni' ? `${Number(fee) / 10000}%` : `spacing ${Number(spacing)}`}`,
+          label: `${a.symbol} / ${b.symbol} · ${key ? `${key.fee / 10000}%` : venue === 'uni' ? `${Number(fee) / 10000}%` : `spacing ${Number(spacing)}`}`,
           token0: { symbol: a.symbol, decimals: a.decimals, addr: a.addr },
           token1: { symbol: b.symbol, decimals: b.decimals, addr: b.addr },
           tickSpacing: Number(spacing), gauged: reward.toLowerCase() !== ZERO_ADDR,
@@ -1652,7 +1701,9 @@ export async function fetchEthPrice(): Promise<number | null> {
  *  `gapPct` is how far the pool's own price is from the ratio of the two (+ = token0 dearer here
  *  than elsewhere). 'none': a token has no reference, nothing to compare with. 'failed': a read
  *  failed, or the reference is moving. */
-export type PriceCheck = { state: 'ok'; gapPct: number } | { state: 'none' } | { state: 'failed' }
+/** `capPct`, on a PUBLIC Uniswap V4 pool only: the gap at which nothing is sent whatever the band's
+ *  width, the bound a registration today would give (v4BoundTicksNow), as a percentage. */
+export type PriceCheck = { state: 'ok'; gapPct: number; capPct?: number } | { state: 'none' } | { state: 'failed' }
   // a V4 pool's facade gives no average: `bound` = the pool is past its bound of the curated price
   // (PriceOutOfBounds); otherwise the curated price itself cannot be had (a reference removed or unset)
   | { state: 'held'; bound: boolean }
@@ -1791,11 +1842,17 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
     if (l0 === null || l1 === null) return { state: 'none' }
     const gapTicks = Number((here as readonly unknown[])[1]) - (l0 - l1)
     if (!Number.isFinite(gapTicks)) return { state: 'failed' }
-    return { state: 'ok', gapPct: (Math.pow(1.0001, gapTicks) - 1) * 100 }
+    const gapPct = (Math.pow(1.0001, gapTicks) - 1) * 100
+    if (vp.venue !== 'v4' || !vp.community) return { state: 'ok', gapPct }
+    // a read that fails here is caught below: 'failed', which holds
+    return { state: 'ok', gapPct, capPct: (Math.pow(1.0001, await v4BoundTicksNow(vp)) - 1) * 100 }
   } catch { return { state: 'failed' } }
 }
 /** a community pool this far from the market takes no deposit from the form; half of it is said out loud */
 export const PRICE_GAP_BLOCK_PCT = 5
+/** the gap that holds on this pool: `limitPct`, or the pool's own tighter cap where the check gave one */
+export const gapLimitPct = (c: PriceCheck | null, limitPct: number): number =>
+  c !== null && c.state === 'ok' && c.capPct !== undefined ? Math.min(limitPct, c.capPct) : limitPct
 /** the window a reference pool's price is averaged over (the vault's own TWAP window) */
 const PRICE_REF_WINDOW_S = 300
 /** a reference whose spot is further than this from its own average gives no verdict (200 ticks ≈ 2%) */
