@@ -5,7 +5,7 @@ import { Brand } from './ui'
 import { client } from './chain'
 import { connect, errText, hasWallet, hasWalletConnect, isUserRejection, restore, sendTx, useAccount } from './wallet'
 import {
-  communitySymbol, FACADE_KEY_ABI, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, PRICE_REFERENCE_ABI, loadCommunityPools, V4_ADAPTER, V4_POSM, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type V3Venue, type Venue,
+  communitySymbol, FACADE_KEY_ABI, fetchV4ListingOpen, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, PRICE_REFERENCE_ABI, loadCommunityPools, V4_ADAPTER, V4_POSM, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type V3Venue, type Venue,
 } from './vaultdata'
 
 /** what the listing transaction used in the fork rehearsal of 2026-11-29 (8,704,807): growing the
@@ -203,6 +203,9 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   const [done, setDone] = useState<string | null>(null)
+  // the page names Uniswap V4 only once the vault lets the public list its pools
+  const [v4Open, setV4Open] = useState(false)
+  useEffect(() => { let live = true; fetchV4ListingOpen().then((y) => { if (live) setV4Open(y) }); return () => { live = false } }, [])
 
   useEffect(() => { restore() }, [])
   useEffect(() => {
@@ -289,7 +292,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
         {/* said only while the vault says listing is open: closed, it would read as an offer */}
         {terms !== null && terms !== 'failed' && terms.open && (
           <p className="dim">
-            Anyone can list a pool of the up. exchange or of Uniswap V3. It appears under Community pools at once and
+            Anyone can list a pool of the up. exchange{v4Open ? ', of Uniswap V3 or of Uniswap V4' : ' or of Uniswap V3'}. It appears under Community pools at once and
             anyone can deposit into it. IBEX does not review it.
           </p>
         )}
@@ -321,10 +324,10 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
               <li>On the up. exchange, a pool with a live gauge earns UP emissions from the start.</li>
             </ul>
             <label>
-              <span>Pool contract address</span>
+              <span>{v4Open ? 'Pool contract address, or the pool id for Uniswap V4' : 'Pool contract address'}</span>
               <input className="addr" value={addr} onChange={(e) => setAddr(e.target.value.trim())}
                 placeholder="0x…" spellCheck={false} autoComplete="off" />
-              {addr && !isAddress(addr) && !isPoolId(addr) && <small className="warn">This is not a valid address.</small>}
+              {addr && !isAddress(addr) && !isPoolId(addr) && <small className="warn">{v4Open ? 'This is not a valid address or pool id.' : 'This is not a valid address.'}</small>}
               {look.state === 'looking' && <small className="dim">looking the pool up…</small>}
               {look.state === 'no' && <small className="warn">{look.why}</small>}
             </label>

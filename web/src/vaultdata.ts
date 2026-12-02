@@ -992,6 +992,15 @@ export async function fetchListingState(): Promise<boolean | null> {
   try { return await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingOpen' }) === true }
   catch { return null }
 }
+/** Can the public list Uniswap V4 pools right now (the vault's own answer for IBEX's V4 adapter)?
+ *  Anything but a clear yes is a no: the pages then keep the text that names two exchanges. */
+export async function fetchV4ListingOpen(): Promise<boolean> {
+  if (!V4_ADAPTER) return false
+  try {
+    const v = await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingVenue', args: [V4_ADAPTER] }) as readonly unknown[]
+    return v[0] === true
+  } catch { return false }
+}
 /** ...as a yes or no: anything but a clear yes offers no listing form. */
 export const fetchListingOpen = async (): Promise<boolean> => (await fetchListingState()) === true
 

@@ -1,7 +1,7 @@
 import './docs.css'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
-import { fetchFlowFees, fetchListingState, type FlowFees } from './vaultdata'
+import { fetchFlowFees, fetchListingState, fetchV4ListingOpen, type FlowFees } from './vaultdata'
 import head from './assets/ibex-head-dark.png'
 import wordmark from './assets/ibex-wordmark-dark.png'
 import feather from './assets/feather-dark.png'
@@ -182,6 +182,36 @@ function ListingClosedNote() {
   const [open, setOpen] = useState<boolean | null>(null)
   useEffect(() => { fetchListingState().then(setOpen) }, [])
   return open === false ? <p><strong>Public listing is not open yet.</strong> This page describes how it works once it is.</p> : null
+}
+
+/** The two texts about who may list a Uniswap V4 pool. The page carries both because the switch
+ *  happens on chain, when the vault opens that exchange to public listing; until it answers yes
+ *  the page says what was true before. */
+function useV4Listing(): boolean {
+  const [open, setOpen] = useState(false)
+  useEffect(() => { let on = true; fetchV4ListingOpen().then((y) => { if (on) setOpen(y) }); return () => { on = false } }, [])
+  return open
+}
+function CommunityVenues() {
+  return useV4Listing()
+    ? <>anyone can list a pool of the up. exchange, of Uniswap V3 or of Uniswap V4, for a
+      small fee in ETH that the listing page shows. It appears in its own section of the pools
+      page straight away, and anyone can deposit into it.</>
+    : <>anyone can list a pool of the up. exchange or of Uniswap V3, for a
+      small fee in ETH that the listing page shows. It appears in its own section of the pools
+      page straight away, and anyone can deposit into it. Uniswap V4 pools are listed by
+      IBEX only.</>
+}
+function V4ListingConditions() {
+  return useV4Listing() ? (
+    <p>
+      <strong>A Uniswap V4 pool has more conditions:</strong> it must have no hook, a fixed fee
+      of 1% or less, and two tokens that IBEX already has a price for from the pools it chose
+      itself; a pool that holds ETH itself rather than WETH cannot be listed. Listing one takes
+      two transactions: the first registers the pool with IBEX, the second lists it. A stop, a
+      panic sell and a swap into the pool are not available on a Uniswap V4 pool.
+    </p>
+  ) : null
 }
 
 function VaultCode() {
@@ -1039,16 +1069,14 @@ export default function Docs({ onHome, scrollTo = null }: {
         <ListingClosedNote />
         <p>
           The pools in the main table were chosen by IBEX. A <strong>community pool</strong> was
-          listed by a user: anyone can list a pool of the up. exchange or of Uniswap V3, for a
-          small fee in ETH that the listing page shows. It appears in its own section of the pools
-          page straight away, and anyone can deposit into it. Uniswap V4 pools are listed by
-          IBEX only.
+          listed by a user: <CommunityVenues />
         </p>
         <p>
           <strong>What the vault checks when a pool is listed:</strong> that the pool really is a
           pool of that exchange, that both tokens are contracts and not contracts the vault itself
           relies on, and that the pool was never listed before. That is all.
         </p>
+        <V4ListingConditions />
         <p>
           <strong>What nobody checks:</strong> the tokens and the pool. Not the tokens&apos; code,
           their supply, who can mint them or whether they can be sold; not how deep the pool is,
