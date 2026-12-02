@@ -1007,9 +1007,11 @@ export default function Docs({ onHome, scrollTo = null }: {
           anything it cannot use comes back in the same transaction. A sell order cannot
           carry a stop and a band cannot carry a panic sell. And the vault compares a V4
           pool&apos;s price with the price of the same tokens in the other pools IBEX lists:
-          while the two are too far apart it takes no deposit and no added funds there, and the
-          keeper sends no rebalance. Your own withdrawal is never held. The V4 pools IBEX lists
-          have no hook.
+          while the two are too far apart it takes no deposit and no added funds there, no
+          rebalance goes through (the keeper&apos;s or your own <i>Rebalance now</i>), and a
+          filled order is not closed until the prices agree again, so it can un-fill in the
+          meantime. Your own withdrawal, and cancelling an order, are never held. The V4 pools
+          IBEX lists have no hook.
         </p>
         <p>
           <strong>Depth is the thing to look at, and it is not the same as
@@ -1038,8 +1040,9 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           The pools in the main table were chosen by IBEX. A <strong>community pool</strong> was
           listed by a user: anyone can list a pool of the up. exchange or of Uniswap V3, for a
-          small fee in ETH that the listing page shows. Uniswap V4 pools are listed by IBEX only. It appears in its own section of the pools
-          page straight away, and anyone can deposit into it.
+          small fee in ETH that the listing page shows. It appears in its own section of the pools
+          page straight away, and anyone can deposit into it. Uniswap V4 pools are listed by
+          IBEX only.
         </p>
         <p>
           <strong>What the vault checks when a pool is listed:</strong> that the pool really is a
