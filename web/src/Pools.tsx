@@ -33,18 +33,11 @@ const TG_URL: string | null = 'https://t.me/IBEX_Portal'
 
 /** Below this, a deposit of ordinary size IS the book. Said out loud. */
 const THIN_USD = 1000
-/** The scout's candidate screens, mirrored (scripts/pool_scout.py MIN_*): a pool
- *  whose balanced band clears all three is a "pick". The board's ORDER is the
- *  recommendation (user decision 2026-09-05): picks first, best net income
- *  after impermanent loss on top (keeper gas is NOT in that figure — it is the
- *  separate gas/day line), the first three labelled; thin and unmeasured pools
- *  sink to the bottom. The net figure shows in the card's stats row. */
-const PICK_MIN_NET_PCT_DAY = 0.5
-const PICK_MIN_CAPACITY_USD = 2_000
-const PICK_MIN_IN_RANGE = 80
-const PICK_TOP = 3
-/** 'picks' is the recommendation order; the others sort by one column */
-type Sort = 'picks' | 'cap' | 'apr' | 'net' | 'range' | 'band'
+/** The board's default ORDER: best net income after impermanent loss on top (keeper gas is NOT
+ *  in that figure — it is the separate gas/day line); thin and unmeasured pools sink to the
+ *  bottom. No pool is labelled a "pick" any more (owner, 2026-12-02). */
+/** 'order' is the default order; the others sort by one column */
+type Sort = 'order' | 'cap' | 'apr' | 'net' | 'range' | 'band'
 /** Token logos bundled with the site, by lowercase token address (files under public/tokens/,
  *  manifest written by scripts/token_icons.mjs). A token without one shows its first letter. */
 const TOKEN_ICONS: Record<string, string> = tokenIcons
@@ -68,7 +61,7 @@ export default function Pools({ onOpen, onHome }: {
 }) {
   const [venue, setVenue] = useState<Filter>('all')
   const [recs, setRecs] = useState<BandRecs | null>(null)
-  const [sort, setSort] = useState<Sort>('picks')
+  const [sort, setSort] = useState<Sort>('order')
   const [desc, setDesc] = useState(true)
   // the filter row; 0 / '' / false = not set
   const [minCap, setMinCap] = useState(0)
@@ -76,9 +69,8 @@ export default function Pools({ onOpen, onHome }: {
   const [netMin, setNetMin] = useState('')
   const [quote, setQuote] = useState('')
   const [income, setIncome] = useState('')
-  const [picksOnly, setPicksOnly] = useState(false)
-  const activeFilters = [minCap > 0, minApr > 0, netMin !== '', quote !== '', income !== '', picksOnly].filter(Boolean).length
-  const clearFilters = () => { setMinCap(0); setMinApr(0); setNetMin(''); setQuote(''); setIncome(''); setPicksOnly(false) }
+  const activeFilters = [minCap > 0, minApr > 0, netMin !== '', quote !== '', income !== ''].filter(Boolean).length
+  const clearFilters = () => { setMinCap(0); setMinApr(0); setNetMin(''); setQuote(''); setIncome('') }
   // search by ticker or contract address (a token's or the pool's); a query looks across both venues
   const [query, setQuery] = useState('')
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
@@ -90,14 +82,8 @@ export default function Pools({ onOpen, onHome }: {
     const pr = recs?.pools[vp.pool]?.profiles
     return pr?.balanced ?? pr?.conservative ?? pr?.aggressive
   }
-  // the same guarded net the card shows (netPctDay): a degenerate reading can
-  // neither be a pick nor outrank a real one
+  // the same guarded net the card shows (netPctDay): a degenerate reading cannot outrank a real one
   const netOf = (vp: VaultPool) => { const b = balOf(vp); return b ? (netPctDay(b) ?? -Infinity) : -Infinity }
-  const isPick = (vp: VaultPool) => {
-    const b = balOf(vp)
-    return !!b && (b.capacity_usd ?? 0) >= PICK_MIN_CAPACITY_USD
-      && b.in_range_pct >= PICK_MIN_IN_RANGE && netOf(vp) >= PICK_MIN_NET_PCT_DAY
-  }
   const q = query.trim().toLowerCase()
   const matches = (p: VaultPool) => !q || [p.label, p.token0.symbol, p.token1.symbol, p.pool, p.token0.addr, p.token1.addr, p.poolId]
     .some((s) => s.toLowerCase().includes(q))
@@ -107,15 +93,11 @@ export default function Pools({ onOpen, onHome }: {
   // such pairs became engine-dependent)
   const byNet = (a: VaultPool, b: VaultPool) => (netOf(b) - netOf(a)) || 0
   const thinOf = (vp: VaultPool) => { const c = balOf(vp)?.capacity_usd; return c != null && c < THIN_USD }
-  // four tiers, each by net: picks, other measured pools, thin books, then the
+  // three tiers, each by net: measured pools, thin books, then the
   // unmeasured in listing order — so "thin and unmeasured at the bottom" is true
-  const picks = recs ? lane.filter(isPick).sort(byNet) : []
-  // the ranks come from EVERY listed pool: a venue tab, a search or a filter never renumbers a pick
-  const allPicks = recs ? VAULT_POOLS.filter(isPick).sort(byNet) : []
   const tiers = [
-    picks,
-    lane.filter((p) => !isPick(p) && balOf(p) && !thinOf(p)).sort(byNet),
-    lane.filter((p) => !isPick(p) && balOf(p) && thinOf(p)).sort(byNet),
+    lane.filter((p) => balOf(p) && !thinOf(p)).sort(byNet),
+    lane.filter((p) => balOf(p) && thinOf(p)).sort(byNet),
     lane.filter((p) => !balOf(p)),
   ]
   const colOf = (vp: VaultPool): number => {
@@ -125,10 +107,9 @@ export default function Pools({ onOpen, onHome }: {
   }
   // a column sort orders the measured pools; the unmeasured keep the bottom either way
   const pools = !recs ? lane
-    : sort === 'picks' ? tiers.flat()
+    : sort === 'order' ? tiers.flat()
     : [...lane.filter((p) => balOf(p)).sort((a, b) => ((colOf(b) - colOf(a)) || 0) * (desc ? 1 : -1)), ...lane.filter((p) => !balOf(p))]
-  // a figure filter needs the figure: an unmeasured pool passes none of them. Applied AFTER the
-  // order and the pick ranks are settled, so a filter never renumbers the picks.
+  // a figure filter needs the figure: an unmeasured pool passes none of them
   const passes = (vp: VaultPool) => {
     const b = balOf(vp)
     if (minCap > 0 && !(b && (b.capacity_usd ?? 0) >= minCap)) return false
@@ -137,18 +118,16 @@ export default function Pools({ onOpen, onHome }: {
     if (netMin !== '' && !(b && netOf(vp) >= Number(netMin) && (Number(netMin) > 0 || netOf(vp) >= 0.005))) return false
     if (quote && vp.token0.symbol !== quote && vp.token1.symbol !== quote) return false
     if (income && (income === 'emissions') !== vp.gauged) return false
-    if (picksOnly && !isPick(vp)) return false
     return true
   }
   const shown = activeFilters ? pools.filter(passes) : pools
-  const sortBy = (k: Sort) => { if (k === sort && k !== 'picks') setDesc(!desc); else { setSort(k); setDesc(true) } }
+  const sortBy = (k: Sort) => { if (k === sort && k !== 'order') setDesc(!desc); else { setSort(k); setDesc(true) } }
   const th = (k: Sort, label: string, cls = '') => (
     <button className={`pth ${cls} ${sort === k ? 'on' : ''}`} onClick={() => sortBy(k)} disabled={!recs}
-      aria-label={`sort by ${label}`}>{label}{sort === k && k !== 'picks' ? (desc ? ' ↓' : ' ↑') : ''}</button>
+      aria-label={`sort by ${label}`}>{label}{sort === k && k !== 'order' ? (desc ? ' ↓' : ' ↑') : ''}</button>
   )
-  const pickRank = new Map(allPicks.slice(0, PICK_TOP).map((p, i) => [p.poolId, i + 1] as const))
   // Community pools: read from the vault, shown in their own section under the curated table.
-  // They take the venue tab and the search, never the figure filters or a pick rank. A removed
+  // They take the venue tab and the search, never the figure filters. A removed
   // pool, and one whose token would not say its decimals, is not offered (a position in one is
   // still on the dashboard).
   const community = usePools().filter((p) => p.community && p.active !== false && !p.unread
@@ -221,15 +200,12 @@ export default function Pools({ onOpen, onHome }: {
               <option value="fees">Swap fees</option>
             </select>
           </label>
-          <label className="pfcheck">
-            <input type="checkbox" checked={picksOnly} onChange={(e) => setPicksOnly(e.target.checked)} /> IBEX picks only
-          </label>
           {activeFilters > 0 && (
             <span className="dim">{shown.length} of {pools.length} pools · <button className="linkbtn" onClick={clearFilters}>Clear</button></span>
           )}
         </div>
         <div className="prow phead">
-          {th('picks', 'Pool', 'pleft')}
+          {th('order', 'Pool', 'pleft')}
           {th('cap', 'Capacity')}
           {th('apr', 'APR')}
           {th('net', 'Daily return', 'pwide')}
@@ -239,9 +215,7 @@ export default function Pools({ onOpen, onHome }: {
         </div>
         {shown.length === 0 && (
           <div className="pempty dim">
-            {pools.length > 0 ? (picksOnly && recs && allPicks.length === 0 ? 'No pool is an IBEX pick right now'
-              // the picks filter is on and no listed pool qualifies at all: not a filter set too tight
-              : 'No pool passes these filters')
+            {pools.length > 0 ? 'No pool passes these filters'
               : q ? (community.length > 0 ? 'No pool chosen by IBEX matches — see Community pools below'
                 : 'No listed pool matches — a pool has to be listed on IBEX before it can be used')
               : venue === 'v4' ? 'No Uniswap V4 pools yet' : 'No pools here yet'}
@@ -274,7 +248,6 @@ export default function Pools({ onOpen, onHome }: {
           const balName = pr?.balanced ? 'balanced' : pr?.conservative ? 'conservative' : 'aggressive'
           const unmeasured = !loading && !bal
           const thin = bal?.capacity_usd != null && bal.capacity_usd < THIN_USD
-          const rank = pickRank.get(vp.poolId)
           const venue = VENUES.find((v) => v.id === vp.venue)
           const days = recs ? Math.max(1, Math.round(recs.window_h / 24)) : '?'
           const net = bal ? netPctDay(bal) : null
@@ -300,11 +273,6 @@ export default function Pools({ onOpen, onHome }: {
                     ))}
                     {vp.lookalike && <span className="ptag warn">Uses the name of a token IBEX lists, from another address</span>}
                     <TokenScans vp={vp} short />
-                    {rank && (
-                      <span className="ptag pick" title={`Clears the same thresholds the scout applies (capacity ≥ $${PICK_MIN_CAPACITY_USD.toLocaleString()}, in range ≥ ${PICK_MIN_IN_RANGE}%, daily return ≥ ${PICK_MIN_NET_PCT_DAY}% after impermanent loss over the recorded window; keeper gas is separate) and ranks #${rank} by daily return. Still a statistic, not a promise.`}>
-                        IBEX pick #{rank}
-                      </span>
-                    )}
                     {unmeasured && <span className="ptag warn">Young pool — no recorded history yet, size unknown</span>}
                     {thin && <span className="ptag warn">Thin book — even a small deposit cuts its own return</span>}
                   </span>
