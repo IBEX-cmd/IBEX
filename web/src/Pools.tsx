@@ -6,6 +6,7 @@ import { ago, Brand } from './ui'
 import tokenIcons from './tokenicons.json'
 import { fetchListingOpen, fmtApr, fmtNetDay, incomeApr, isCuratedToken, netPctDay, VAULT_POOLS, fetchBandRecs, type BandRecs, type VaultPool, type Venue } from './vaultdata'
 import { usePools } from './poollist'
+import { TokenScans } from './TokenScans'
 
 /** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
  *  landing → pools → per-pool dashboard). The content decision is settled:
@@ -298,6 +299,7 @@ export default function Pools({ onOpen, onHome }: {
                       </a>
                     ))}
                     {vp.lookalike && <span className="ptag warn">Uses the name of a token IBEX lists, from another address</span>}
+                    <TokenScans vp={vp} short />
                     {rank && (
                       <span className="ptag pick" title={`Clears the same thresholds the scout applies (capacity ≥ $${PICK_MIN_CAPACITY_USD.toLocaleString()}, in range ≥ ${PICK_MIN_IN_RANGE}%, daily return ≥ ${PICK_MIN_NET_PCT_DAY}% after impermanent loss over the recorded window; keeper gas is separate) and ranks #${rank} by daily return. Still a statistic, not a promise.`}>
                         IBEX pick #{rank}

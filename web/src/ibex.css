@@ -451,6 +451,9 @@ button.act.newpos { margin-left: 12px; }
 .pchead p { margin: 0; font-size: 13px; max-width: 70ch; }
 a.ptag { text-decoration: none; color: inherit; text-transform: none; letter-spacing: 0; font-family: ui-monospace, "IBM Plex Mono", monospace; }
 a.ptag:hover { text-decoration: underline; }
+/* a hoodscanner tag that says trap or high risk keeps the warning colour though it is a link */
+a.ptag.warn { color: var(--ib-warn, #e0b341); font-family: inherit; }
+.ptag.scan { text-transform: none; letter-spacing: 0; }
 
 /* the acknowledgement a community pool asks for before a first deposit */
 .communityack { display: block; border: 1px solid var(--ib-warn, #d9a441); border-radius: 10px; padding: 10px 12px; font-size: 13px; }

@@ -14,6 +14,7 @@ import {
   fetchClosedPositions, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
 } from './vaultdata'
 import { usePools, usePoolsSettled } from './poollist'
+import { TokenScans } from './TokenScans'
 import { centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, TRACK_GAS, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { connect, disconnect, errText, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
@@ -1518,6 +1519,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             ))}
           </p>
           {vp.lookalike && <p className="warn">One of these tokens uses the name of a token IBEX lists, from another address. It is shown with part of its address.</p>}
+          <TokenScans vp={vp} />
           {priceCheck === null ? <p className="dim">Checking this pool&apos;s price against the market…</p>
             : priceCheck.state === 'failed' || priceCheck.state === 'held' ? <p className="warn">This pool&apos;s price could not be checked against the market just now, so deposits are off. It is tried again every half minute.</p>
             : priceCheck.state === 'none' ? <p className="warn">IBEX has no other price for these tokens, so this pool&apos;s price cannot be checked against the market. A pool trades at whatever price its creator and its traders set: compare it with a price you trust before you deposit.</p>
@@ -2749,6 +2751,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       <a href={`https://robin.etherscan.io/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr.slice(0, 6)}…{t.addr.slice(-4)}</a></span>
                   ))}
                   {vp.lookalike && <span className="warn"> · A token here uses the name of a token IBEX lists, from another address: it is shown with part of its address.</span>}
+                  <TokenScans vp={vp} />
                   {vp.unread && <span className="warn"> · A token here would not say how many decimals it has: amounts and prices may be shown at the wrong scale, so adding funds and setting a stop are switched off. Withdrawing is not affected.</span>}
                   {vp.venue === 'up' && !vp.gauged && vp.active !== false && <GaugeRefresh vp={vp} canSend={isOwner} connected={!!account} run={run} busy={busy} />}
                   {vp.active === false && <span className="warn"> · IBEX removed this pool: it takes no new deposits and the keeper no longer acts on it. You can still withdraw.</span>}

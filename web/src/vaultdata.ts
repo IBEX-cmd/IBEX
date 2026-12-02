@@ -2343,6 +2343,51 @@ export async function fetchClosedPositions(owner: `0x${string}`): Promise<{ rows
     generated: all.generated,
   }
 }
+// ── hoodscanner's verdict on community-pool tokens (2026-12-02) ─────────────────
+// The box asks hoodscanner once a day for each token of a community pool and publishes the answers
+// (scripts/token_scans.py). Shown next to the pool, nothing more: no deposit, stop or keeper rule
+// reads it. The file is somebody else's text twice over (hoodscanner's words about a stranger's
+// token), so every field is checked again here and the report link must be on hoodscanner's host.
+// VITE_SCANS_URL points a dev or fork build at a file of its own, as VITE_RECS_URL does for the band data
+const SCANS_URL: string = import.meta.env.VITE_SCANS_URL || 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/token_scans.json'
+export interface TokenScan {
+  kind: 'trap' | 'high' | 'some' | 'none'
+  reds: string[]            // hoodscanner's own sentences, cut to length
+  unread: boolean           // a check did not run: "no red flags" is then not a clean answer
+  scannedAt: number | null  // seconds
+  url: string | null
+}
+let scansAt = 0
+let scansP: Promise<Map<string, TokenScan> | null> | null = null
+/** hoodscanner's verdicts by token address (lower case); null when the file could not be read. */
+export function fetchTokenScans(): Promise<Map<string, TokenScan> | null> {
+  if (scansP && Date.now() - scansAt < 5 * 60_000) return scansP
+  scansAt = Date.now()
+  scansP = (IS_TESTNET ? Promise.resolve(null) : fetch(SCANS_URL, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)))
+    .then((d) => {
+      if (!d || typeof d.tokens !== 'object' || d.tokens === null) return null
+      const out = new Map<string, TokenScan>()
+      for (const [addr, v] of Object.entries(d.tokens as Record<string, Record<string, unknown>>)) {
+        if (!/^0x[0-9a-f]{40}$/.test(addr) || !v || typeof v !== 'object') continue
+        const kind = v.kind
+        if (kind !== 'trap' && kind !== 'high' && kind !== 'some' && kind !== 'none') continue
+        const reds = (Array.isArray(v.reds) ? v.reds : [])
+          .map((f) => (f && typeof f === 'object' && typeof (f as { text?: unknown }).text === 'string' ? (f as { text: string }).text.slice(0, 240) : ''))
+          .filter(Boolean).slice(0, 20)
+        const at = v.scannedAt
+        const url = v.url
+        out.set(addr, {
+          kind, reds, unread: v.unread === true,
+          scannedAt: typeof at === 'number' && Number.isFinite(at) && at > 0 ? at : null,
+          url: typeof url === 'string' && /^https:\/\/hoodscanner\.online\/[\x21-\x7e]*$/.test(url) && url.length <= 200 ? url : null,
+        })
+      }
+      return out
+    })
+    .catch(() => null)
+  return scansP
+}
+
 const RECS_URL: string | undefined =
   import.meta.env.VITE_RECS_URL || (IS_TESTNET ? undefined : LIVE_RECS_URL)
 
