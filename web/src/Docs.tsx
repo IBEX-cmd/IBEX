@@ -9,6 +9,8 @@ import feather from './assets/feather-dark.png'
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
 const ZAP = '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f'
+const V4_ADAPTER = '0x7f546657Fde42e78D2cCD03BfbA0144852680A0A'
+const V4_PRICE_REF = '0x9BcE08EEb1f9dFf339F11D88153644A3D56A516d'
 const ADMIN = '0x0D82A65fB3436Cb9692D777452e102788ffA8c68'   // IbexAdminSatellite v6 (2026-09-07)
 // V1's three (VAULT, GAS_BANK, ADMIN) are listed as closed since 2026-11-25. IBEX V2
 // (2026-09-09): the diamond holds every position, meters through its own gas bank and
@@ -1000,6 +1002,16 @@ export default function Docs({ onHome, scrollTo = null }: {
           but it also removes the subsidy that makes a difficult pair bearable.
         </p>
         <p>
+          <strong>Uniswap V4</strong> pools earn swap fees only, like Uniswap V3: no gauge and
+          no emissions. Three things are different. There is no zap: you bring the tokens the band needs yourself, and
+          anything it cannot use comes back in the same transaction. A sell order cannot
+          carry a stop and a band cannot carry a panic sell. And the vault compares a V4
+          pool&apos;s price with the price of the same tokens in the other pools IBEX lists:
+          while the two are too far apart it takes no deposit and no added funds there, and the
+          keeper sends no rebalance. Your own withdrawal is never held. The V4 pools IBEX lists
+          have no hook.
+        </p>
+        <p>
           <strong>Depth is the thing to look at, and it is not the same as
           yield.</strong> A pool's book can be so thin that a modest deposit
           becomes most of the liquidity in range. When that happens the fee
@@ -1026,7 +1038,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           The pools in the main table were chosen by IBEX. A <strong>community pool</strong> was
           listed by a user: anyone can list a pool of the up. exchange or of Uniswap V3, for a
-          small fee in ETH that the listing page shows. It appears in its own section of the pools
+          small fee in ETH that the listing page shows. Uniswap V4 pools are listed by IBEX only. It appears in its own section of the pools
           page straight away, and anyone can deposit into it.
         </p>
         <p>
@@ -1202,7 +1214,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           needs, the app offers to sell the difference for you first. It works
           out the exact split the band requires, sells that slice on the pool's
           own router, and hands both sides straight back to your wallet — then
-          the deposit runs as normal. It costs one extra signature.
+          the deposit runs as normal. It costs one extra signature. There is no zap on a
+          Uniswap V4 pool.
         </p>
         <p>
           Two things about it are worth knowing. It is a separate contract that
@@ -1267,7 +1280,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>5. Optional: a panic sell.</strong> On a plain band the form offers{' '}
-          <i>Panic sell if the price falls</i> (in expert mode, with a price of your own). If the
+          <i>Panic sell if the price falls</i> (in expert mode, with a price of your own; not on a
+          Uniswap V4 pool). If the
           price drops that far below your band, the keeper closes the position and sells what it
           holds back to the quote token. That sale is a swap and an exit: it costs the pool fee and
           slippage, the exit fee comes off what it pays you (see <Jump to="fees">Fees</Jump>), and
@@ -1582,7 +1596,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           order and sells what it holds back to the quote token through the same swap
           the zap uses, in one transaction, paid from your V2 gas tank. That sale is a
           swap, with the pool fee and the slippage a swap costs, and it happens only on
-          that order because you asked for it in advance. You set the stop with the order or later from the
+          that order because you asked for it in advance. A stop is not available on a
+          Uniswap V4 pool. You set the stop with the order or later from the
           card, with an allowance of 0.1% to 10% under the fair price (the five-minute
           average, or the live price when that pays more): the sale never goes
           through for less. The exit fee then comes off what the sale pays you
@@ -1798,6 +1813,12 @@ export default function Docs({ onHome, scrollTo = null }: {
             <code>{GAS_BANK2}</code></li>
           <li><a href={scan2(ZAP)} target="_blank" rel="noreferrer">Zap</a>
             <code>{ZAP}</code></li>
+          <li><a href={scan2(V4_ADAPTER)} target="_blank" rel="noreferrer">Uniswap V4 adapter</a>
+            <code>{V4_ADAPTER}</code>
+            <span className="dsmall">places and removes the vault&apos;s liquidity in Uniswap V4 pools</span></li>
+          <li><a href={scan2(V4_PRICE_REF)} target="_blank" rel="noreferrer">Uniswap V4 price reference</a>
+            <code>{V4_PRICE_REF}</code>
+            <span className="dsmall">the listed pools a V4 pool&apos;s price is compared with; a change is queued for an hour</span></li>
           <li><a href={scan2(ADMIN2)} target="_blank" rel="noreferrer">Admin timelock</a>
             <code>{ADMIN2}</code>
             <span className="dsmall">owns and administers the vault; approval-granting calls queue for an hour before they can run</span></li>
