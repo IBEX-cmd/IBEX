@@ -31,7 +31,9 @@ export function TokenScans({ vp, short }: { vp: VaultPool; short?: boolean }) {
     return (
       <>
         {tokens.map((t) => {
-          const s = scans?.get(t.addr.toLowerCase())
+          // the file not read is not "not scanned": the published verdict may be a trap (Checker on 175bc59)
+          if (!scans) return <span key={t.addr} className="ptag scan">hoodscanner: {t.symbol} result not loaded</span>
+          const s = scans.get(t.addr.toLowerCase())
           if (!s) return <span key={t.addr} className="ptag scan">hoodscanner: {t.symbol} not scanned yet</span>
           const text = `hoodscanner: ${t.symbol} ${words(s)}`
           return s.url
@@ -44,7 +46,8 @@ export function TokenScans({ vp, short }: { vp: VaultPool; short?: boolean }) {
   return (
     <>
       {tokens.map((t) => {
-        const s = scans?.get(t.addr.toLowerCase())
+        if (!scans) return <p key={t.addr} className="dim">hoodscanner&apos;s result for {t.symbol} could not be loaded just now.</p>
+        const s = scans.get(t.addr.toLowerCase())
         if (!s) return <p key={t.addr} className="dim">hoodscanner has not scanned {t.symbol} yet.</p>
         return (
           <p key={t.addr} className={bad(s) ? 'warn' : undefined}>

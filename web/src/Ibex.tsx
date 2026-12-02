@@ -2751,10 +2751,10 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                       <a href={`https://robin.etherscan.io/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr.slice(0, 6)}…{t.addr.slice(-4)}</a></span>
                   ))}
                   {vp.lookalike && <span className="warn"> · A token here uses the name of a token IBEX lists, from another address: it is shown with part of its address.</span>}
-                  <TokenScans vp={vp} />
                   {vp.unread && <span className="warn"> · A token here would not say how many decimals it has: amounts and prices may be shown at the wrong scale, so adding funds and setting a stop are switched off. Withdrawing is not affected.</span>}
                   {vp.venue === 'up' && !vp.gauged && vp.active !== false && <GaugeRefresh vp={vp} canSend={isOwner} connected={!!account} run={run} busy={busy} />}
                   {vp.active === false && <span className="warn"> · IBEX removed this pool: it takes no new deposits and the keeper no longer acts on it. You can still withdraw.</span>}
+                  <TokenScans vp={vp} />
                 </div>
               )}
               <header className="poolhead">
