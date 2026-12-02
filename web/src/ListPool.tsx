@@ -87,6 +87,7 @@ type Look = { state: 'idle' } | { state: 'looking' } | { state: 'no'; why: strin
 
 /** Look a pool address up on both venues: read its two tokens, its fee tier and its tick spacing,
  *  and ask each venue's adapter (as the vault will) whether that key gives this very pool. */
+const NOT_A_POOL = 'This address is not a pool of the up. exchange or of Uniswap V3.'
 async function lookUp(pool: `0x${string}`): Promise<Look> {
   try {
     if (VAULT_POOLS.some((p) => p.pool.toLowerCase() === pool.toLowerCase())) return { state: 'no', why: 'IBEX already lists this pool: it is in the table on the pools page.' }
@@ -96,7 +97,7 @@ async function lookUp(pool: `0x${string}`): Promise<Look> {
       allowFailure: true,
     })
     if (t0.status !== 'success' || t1.status !== 'success' || spacing.status !== 'success') {
-      return { state: 'no', why: 'This address is not a pool of the up. exchange or of Uniswap V3.' }
+      return { state: 'no', why: NOT_A_POOL }
     }
     const a = t0.result as `0x${string}`, b = t1.result as `0x${string}`
     // the vault names a pool by the venue's own key: the fee tier on Uniswap V3, the tick spacing on up.
@@ -107,7 +108,7 @@ async function lookUp(pool: `0x${string}`): Promise<Look> {
       allowFailure: true,
     })
     const hit = tries.find((_, i) => got[i].status === 'success' && String(got[i].result).toLowerCase() === pool.toLowerCase())
-    if (!hit) return { state: 'no', why: 'This address is not a pool of the up. exchange or of Uniswap V3.' }
+    if (!hit) return { state: 'no', why: NOT_A_POOL }
     const [open, id] = await client.multicall({
       contracts: [
         { address: VAULT2, abi: LISTING_ABI, functionName: 'listingVenue', args: [VENUE_ADAPTER[hit.venue]] },
@@ -329,7 +330,8 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                 placeholder="0x…" spellCheck={false} autoComplete="off" />
               {addr && !isAddress(addr) && !isPoolId(addr) && <small className="warn">{v4Open ? 'This is not a valid address or pool id.' : 'This is not a valid address.'}</small>}
               {look.state === 'looking' && <small className="dim">looking the pool up…</small>}
-              {look.state === 'no' && <small className="warn">{look.why}</small>}
+              {/* once the public can list Uniswap V4 pools, an address that is no pool gets the hint that a V4 pool is named by its id */}
+              {look.state === 'no' && <small className="warn">{look.why}{v4Open && look.why === NOT_A_POOL && ' For a Uniswap V4 pool, paste its pool id.'}</small>}
             </label>
             {found && (
               <div className="listfound">
