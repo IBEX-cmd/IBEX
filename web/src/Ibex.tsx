@@ -1522,7 +1522,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           {priceCheck === null ? <p className="dim">Checking this pool&apos;s price against the market…</p>
             : priceCheck.state === 'failed' || priceCheck.state === 'held' ? <p className="warn">This pool&apos;s price could not be checked against the market just now, so deposits are off. It is tried again every half minute.</p>
             : priceCheck.state === 'none' ? <p className="warn">IBEX has no other price for these tokens, so this pool&apos;s price cannot be checked against the market. A pool trades at whatever price its creator and its traders set: compare it with a price you trust before you deposit.</p>
-            : Math.abs(priceCheck.gapPct) >= gapLimitPct(priceCheck, PRICE_GAP_BLOCK_PCT) ? <p className="warn"><b>This pool&apos;s price is {Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(Math.abs(priceCheck.gapPct) < 10 ? 1 : 0)}% away from the market price</b> of these tokens in the pools IBEX lists. A deposit here would trade your tokens at this pool&apos;s price, so deposits are off while the gap is {fmtGapLimit(gapLimitPct(priceCheck, PRICE_GAP_BLOCK_PCT))}% or more.</p>
+            : priceCheck.capHit || Math.abs(priceCheck.gapPct) >= gapLimitPct(priceCheck, PRICE_GAP_BLOCK_PCT) ? <p className="warn"><b>This pool&apos;s price is {Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(Math.abs(priceCheck.gapPct) < 10 ? 1 : 0)}% away from the market price</b> of these tokens in the pools IBEX lists. A deposit here would trade your tokens at this pool&apos;s price, so deposits are off while the gap is {fmtGapLimit(gapLimitPct(priceCheck, PRICE_GAP_BLOCK_PCT))}% or more.</p>
             : Math.abs(priceCheck.gapPct) >= gapLimitPct(priceCheck, PRICE_GAP_BLOCK_PCT) / 2 ? <p className="warn">This pool&apos;s price is {Math.abs(priceCheck.gapPct).toFixed(1)}% away from the market price of these tokens in the pools IBEX lists.</p>
             : <p className="dim">This pool&apos;s price is within {Math.max(0.1, Math.abs(priceCheck.gapPct)).toFixed(1)}% of the market price of these tokens in the pools IBEX lists.</p>}
           <p>
@@ -1705,7 +1705,7 @@ function priceHolds(vp: VaultPool, c: PriceCheck | null, limitPct: number): bool
   if (!priceChecked(vp)) return false
   if (c === null || c.state === 'failed' || c.state === 'held') return true
   if (c.state === 'none') return vp.venue === 'v4'
-  return Math.abs(c.gapPct) >= gapLimitPct(c, limitPct)
+  return c.capHit === true || Math.abs(c.gapPct) >= gapLimitPct(c, limitPct)
 }
 
 /** Why an owner's own rebalance is held on a community pool, or '' when it is not: a rebalance
@@ -1719,7 +1719,7 @@ function rebalanceHeld(c: PriceCheck | null, blocked: boolean, limitPct: number)
   if (c.state === 'held') return (c.bound ? 'This pool\u2019s price is too far from the price of these tokens in the pools IBEX lists, so the vault places no band here just now and a rebalance is off.'
     : 'The vault cannot price this pool\u2019s tokens against the pools IBEX lists just now, so it places no band here and a rebalance is off.') + ' It is checked again every half minute. Withdrawing is not affected.'
   if (c.state === 'none') return 'IBEX has no pool deep enough to compare this pool\u2019s price with just now, so a rebalance is off here. It is checked again every half minute. Withdrawing is not affected.'
-  if (c.state === 'ok') return `This pool\u2019s price is ${pc(Math.abs(c.gapPct))}% away from the market price of these tokens in the pools IBEX lists. A rebalance would place your band around this pool\u2019s price, so for a band this wide it is off here while the gap is ${pc(gapLimitPct(c, limitPct))}% or more. Withdrawing is not affected.`
+  if (c.state === 'ok') return `This pool\u2019s price is ${pc(Math.abs(c.gapPct))}% away from the market price of these tokens in the pools IBEX lists. A rebalance would place your band around this pool\u2019s price, so ${c.capPct !== undefined && c.capPct <= limitPct ? '' : 'for a band this wide '}it is off here while the gap is ${pc(gapLimitPct(c, limitPct))}% or more. Withdrawing is not affected.`
   return 'This pool\u2019s price could not be checked against the market just now, so a rebalance is off here. It is tried again every half minute.'
 }
 /** The gap at which a band of this width is no longer re-placed on a community pool: half its

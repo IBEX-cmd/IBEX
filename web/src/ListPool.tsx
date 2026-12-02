@@ -241,10 +241,11 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
     if (!found || terms === null || terms === 'failed' || !terms.open) return
     setErr('')
     try {
-      let key = found.key, pool = found.pool
+      let key = found.key, pool = found.pool, twoSteps = false
       if (found.v4 && !found.v4.registered) {
         // a V4 pool is first registered with IBEX's adapter (which makes its facade), then listed by the index it was given
         const [c0, c1, fee, tickSpacing, hooks] = found.v4.key
+        twoSteps = true
         setBusy('Step 1 of 2: confirm the registration in your wallet')
         await sendTx({
           address: V4_ADAPTER!, abi: V4_REGISTER_ABI, functionName: 'register',
@@ -256,7 +257,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
         // from here the pool is registered: a second try must go straight to the listing
         setLook({ state: 'found', found: { ...found, key, pool, v4: { ...found.v4, registered: true } } })
       }
-      setBusy(found.v4 ? 'Step 2 of 2: confirm the listing in your wallet' : 'Confirm in your wallet')
+      setBusy(twoSteps ? 'Step 2 of 2: confirm the listing in your wallet' : 'Confirm in your wallet')
       await sendTx({
         address: VAULT2, abi: LIST_ABI, functionName: 'listPool',
         args: [adapterOf(found.venue), found.token0.addr, found.token1.addr, key], value: terms.fee,

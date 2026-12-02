@@ -1702,8 +1702,8 @@ export async function fetchEthPrice(): Promise<number | null> {
  *  than elsewhere). 'none': a token has no reference, nothing to compare with. 'failed': a read
  *  failed, or the reference is moving. */
 /** `capPct`, on a PUBLIC Uniswap V4 pool only: the gap at which nothing is sent whatever the band's
- *  width, the bound a registration today would give (v4BoundTicksNow), as a percentage. */
-export type PriceCheck = { state: 'ok'; gapPct: number; capPct?: number } | { state: 'none' } | { state: 'failed' }
+ *  width, the bound a registration today would give (v4BoundTicksNow), as a percentage; `capHit`: the gap is at or past it. */
+export type PriceCheck = { state: 'ok'; gapPct: number; capPct?: number; capHit?: boolean } | { state: 'none' } | { state: 'failed' }
   // a V4 pool's facade gives no average: `bound` = the pool is past its bound of the curated price
   // (PriceOutOfBounds); otherwise the curated price itself cannot be had (a reference removed or unset)
   | { state: 'held'; bound: boolean }
@@ -1845,7 +1845,9 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
     const gapPct = (Math.pow(1.0001, gapTicks) - 1) * 100
     if (vp.venue !== 'v4' || !vp.community) return { state: 'ok', gapPct }
     // a read that fails here is caught below: 'failed', which holds
-    return { state: 'ok', gapPct, capPct: (Math.pow(1.0001, await v4BoundTicksNow(vp)) - 1) * 100 }
+    // judged in ticks, as the keeper does: a percentage reads a gap below the market smaller than the same gap above it
+    const capTicks = await v4BoundTicksNow(vp)
+    return { state: 'ok', gapPct, capPct: (Math.pow(1.0001, capTicks) - 1) * 100, capHit: Math.abs(gapTicks) >= capTicks }
   } catch { return { state: 'failed' } }
 }
 /** a community pool this far from the market takes no deposit from the form; half of it is said out loud */
