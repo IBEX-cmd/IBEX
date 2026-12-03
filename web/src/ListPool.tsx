@@ -204,6 +204,8 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   const [done, setDone] = useState<string | null>(null)
+  // a transaction the wallet said it sent, and the chain has not shown a minute later
+  const [slow, setSlow] = useState(false)
   // the page names Uniswap V4 only once the vault lets the public list its pools
   const [v4Open, setV4Open] = useState(false)
   useEffect(() => { let live = true; fetchV4ListingOpen().then((y) => { if (live) setV4Open(y) }); return () => { live = false } }, [])
@@ -247,6 +249,9 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
   const list = async () => {
     if (!found || terms === null || terms === 'failed' || !terms.open) return
     setErr('')
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const sent = (text: string) => () => { setBusy(text); setSlow(false); clearTimeout(timer); timer = setTimeout(() => setSlow(true), 60_000) }
+    const landed = () => { clearTimeout(timer); setSlow(false) }
     try {
       let key = found.key, pool = found.pool, twoSteps = false
       if (found.v4 && !found.v4.registered) {
@@ -257,7 +262,8 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
         await sendTx({
           address: V4_ADAPTER!, abi: V4_REGISTER_ABI, functionName: 'register',
           args: [{ currency0: c0, currency1: c1, fee, tickSpacing, hooks }],
-        }, { onSent: () => setBusy('Step 1 of 2: waiting for the chain') })
+        }, { onSent: sent('Step 1 of 2: waiting for the chain') })
+        landed()
         // the endpoint that answers this read may be a block behind the one that confirmed the registration: ask a few times
         for (let i = 0; i < 5; i++) {
           key = Number(await client.readContract({ address: V4_ADAPTER!, abi: V4_REGISTER_ABI, functionName: 'indexOf', args: [found.v4.id] }))
@@ -273,13 +279,14 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
       await sendTx({
         address: VAULT2, abi: LIST_ABI, functionName: 'listPool',
         args: [adapterOf(found.venue), found.token0.addr, found.token1.addr, key], value: terms.fee,
-      }, { onSent: () => setBusy('Listing: waiting for the chain') })
+      }, { onSent: sent('Listing: waiting for the chain') })
+      landed()
       const id = await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'poolIdOf', args: [adapterOf(found.venue), pool] })
       await loadCommunityPools(true)
       setDone(id)
     } catch (e) {
       if (!isUserRejection(e)) setErr(refusal(e))
-    } finally { setBusy('') }
+    } finally { landed(); setBusy('') }
   }
   const doConnect = async (kind: 'injected' | 'walletconnect') => {
     setErr('')
@@ -309,7 +316,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
 
       {terms === null ? <p className="dim listnote">Loading…</p>
         : terms === 'failed' ? <p className="warn listnote">The chain did not answer, so this page cannot say whether listing is open. Reload to try again.</p>
-        : !terms.open ? <p className="listnote">Public listing is not open at the moment.</p>
+        : !terms.open ? <p className="listnote">Public listing is not open at the moment. <a href="#/suggest">Suggest a pool to IBEX</a> instead.</p>
         : done ? (
           <p className="ok suggestdone">
             Listed. The pool is under Community pools now.{' '}
@@ -323,7 +330,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                 <b>Gas: about {(Number(LISTING_GAS) / 1e6).toFixed(1)} million</b>
                 {terms.gasPrice != null && <>, roughly {fmtEth(terms.gasPrice * LISTING_GAS)} ETH at the current gas price</>}.
                 Most of it enlarges the pool&apos;s price history, which the vault needs to price deposits.
-                {v4Open && <> A Uniswap V4 pool costs less: about 1.9 million over its two transactions, most of it for the contract through which IBEX reads the pool&apos;s price.</>}
+                {v4Open && <> A Uniswap V4 pool costs less: about 2 million over its two transactions, most of it for the contract through which IBEX reads the pool&apos;s price.</>}
               </li>
               <li>A pool can be listed once. IBEX can remove a listed pool; a position in a removed pool can still be withdrawn.</li>
               <li>A pool created less than five minutes ago takes no deposit until it is five minutes old.</li>
@@ -371,7 +378,9 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                 {busy || `List this pool for ${fmtEth(terms.fee)} ETH`}
               </button>
             )}
+            {slow && <p className="warn">Nothing on the chain after a minute. Look at the transaction in your wallet: if it shows as failed or dropped, reload this page and send it again.</p>}
             {err && <p className="err">{err}</p>}
+            <p className="dim listnote">A pool that cannot be listed here? <a href="#/suggest">Suggest it to IBEX</a>.</p>
           </div>
         )}
     </div>

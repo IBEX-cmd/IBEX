@@ -996,10 +996,14 @@ export async function fetchListingState(): Promise<boolean | null> {
  *  Anything but a clear yes is a no: the pages then keep the text that names two exchanges. */
 export async function fetchV4ListingOpen(): Promise<boolean> {
   if (!V4_ADAPTER) return false
-  try {
-    const v = await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingVenue', args: [V4_ADAPTER] }) as readonly unknown[]
-    return v[0] === true
-  } catch { return false }
+  // asked twice: one read that did not come back must not make the pages say V4 pools cannot be listed
+  for (let i = 0; i < 2; i++) {
+    try {
+      const v = await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingVenue', args: [V4_ADAPTER] }) as readonly unknown[]
+      return v[0] === true
+    } catch { if (i === 0) await new Promise((r) => setTimeout(r, 1500)) }
+  }
+  return false
 }
 /** ...as a yes or no: anything but a clear yes offers no listing form. */
 export const fetchListingOpen = async (): Promise<boolean> => (await fetchListingState()) === true

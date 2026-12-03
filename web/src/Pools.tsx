@@ -162,7 +162,8 @@ export default function Pools({ onOpen, onHome }: {
             ))}
           </div>
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search a ticker or contract address" aria-label="search pools" spellCheck={false} />
-          <a className="addpool" href="#/suggest">Add a pool</a>
+          {/* the listing form while the vault says listing is open; the suggestion form otherwise, so the button never leads to a closed page */}
+          {listingOpen ? <a className="addpool" href="#/list">List a pool</a> : <a className="addpool" href="#/suggest">Suggest a pool</a>}
         </div>
         <div className="pfilters">
           <label>Capacity
