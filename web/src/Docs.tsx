@@ -213,7 +213,8 @@ function V4ListingConditions() {
       limits are tighter there too: the app takes no deposit, and the keeper moves no band, while
       the pool&apos;s price is further from the market than half the band&apos;s width or than the
       pool&apos;s own limit, whichever is less. That limit depends on the fees of the pools
-      involved; it is about 1% for most pools and never more than about 2.5%.
+      involved: about 1% for a pool with a low fee, about 2% for a pool with a 1% fee, and never
+      more than about 2.5%. If the market price cannot be read at all, both wait.
     </p>
   ) : null
 }
