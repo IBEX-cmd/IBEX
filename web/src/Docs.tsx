@@ -209,7 +209,11 @@ function V4ListingConditions() {
       of 1% or less, and two tokens that IBEX already has a price for from the pools it chose
       itself; a pool that holds ETH itself rather than WETH cannot be listed. Listing one takes
       two transactions: the first registers the pool with IBEX, the second lists it. A stop, a
-      panic sell and a swap into the pool are not available on a Uniswap V4 pool.
+      panic sell and a swap into the pool are not available on a Uniswap V4 pool. The price
+      limits are tighter there too: the app takes no deposit, and the keeper moves no band, while
+      the pool&apos;s price is further from the market than half the band&apos;s width or than the
+      pool&apos;s own limit, whichever is less. That limit depends on the fees of the pools
+      involved; it is about 1% for most pools and never more than about 2.5%.
     </p>
   ) : null
 }

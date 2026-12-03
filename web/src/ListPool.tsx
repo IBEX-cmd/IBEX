@@ -323,6 +323,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                 <b>Gas: about {(Number(LISTING_GAS) / 1e6).toFixed(1)} million</b>
                 {terms.gasPrice != null && <>, roughly {fmtEth(terms.gasPrice * LISTING_GAS)} ETH at the current gas price</>}.
                 Most of it enlarges the pool&apos;s price history, which the vault needs to price deposits.
+                {v4Open && <> A Uniswap V4 pool costs less: about 1.9 million over its two transactions, most of it for the contract through which IBEX reads the pool&apos;s price.</>}
               </li>
               <li>A pool can be listed once. IBEX can remove a listed pool; a position in a removed pool can still be withdrawn.</li>
               <li>A pool created less than five minutes ago takes no deposit until it is five minutes old.</li>
