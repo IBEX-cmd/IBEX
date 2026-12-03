@@ -18,6 +18,13 @@
   border: 1px solid transparent;
 }
 .vtab:hover { color: var(--ib-text, #dfe7e2); }
+a.vtab { text-decoration: none; }
+/* a pool's page has three entries in the bar: at phone width the two links keep to one line each and
+   the pool's name wraps under them instead of every entry breaking in two */
+@media (max-width: 560px) {
+  .anav .venues { flex-wrap: wrap; }
+  .anav .venues button.vtab, .anav .venues a.vtab { white-space: nowrap; padding: 7px 10px; }
+}
 .vtab.on {
   background: var(--ib-panel, #111714); color: var(--ib-green, #3ddc84);
   border-color: var(--ib-line, #1e2b25);
