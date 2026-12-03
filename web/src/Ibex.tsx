@@ -527,7 +527,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // ...nor while its price is far from the market, or could not be compared with it: the vault
   // prices a pool only against itself, so a pool created at a made-up price would sell the
   // deposit to its creator at that price (Auditor pass 2). Re-read every half minute.
-  const [priceCheck, priceBlocked] = usePriceCheck(vp)
+  const [priceCheck] = usePriceCheck(vp)
   const [widthPct, setWidthPct] = useState('2')
   const [own, setOwn] = useState(false)   // simple mode: a typed width instead of a profile card (user, 2026-09-29)
   const [delay, setDelay] = useState(900)
@@ -645,6 +645,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const effWidth = shape === STRATEGY_SPOT || shape === STRATEGY_CURVE
     ? centredWidth(widthBps, vp.tickSpacing, WIDTH_MAX_BPS) : plainWidth
   const widthTooWide = widthBps > WIDTH_MAX_BPS
+  // the gap that holds a deposit: 5%, and on a public Uniswap V4 pool half the band's width if
+  // that is less, the keeper's own rule for moving the band (design_v4.md 11.3). A band placed
+  // against a price further off than that lies wholly off the market, and the keeper then leaves
+  // it there (Auditor, 2026-12-03). The pool's own cap is applied on top by gapLimitPct.
+  const depositGapPct = v4PublicGapPct(vp, effWidth)
+  const priceBlocked = priceHolds(vp, priceCheck, depositGapPct)
   // the panic sell on a spot band (cut #5): a price below today's, in the shown orientation;
   // past it the keeper closes the band and sells everything to the quote token. Set in a
   // second signature right after the deposit; the allowance is fixed (STOP_DEFAULT_BPS).
@@ -1522,8 +1528,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           {priceCheck === null ? <p className="dim">Checking this pool&apos;s price against the market…</p>
             : priceCheck.state === 'failed' || priceCheck.state === 'held' ? <p className="warn">This pool&apos;s price could not be checked against the market just now, so deposits are off. It is tried again every half minute.</p>
             : priceCheck.state === 'none' ? <p className="warn">IBEX has no other price for these tokens, so this pool&apos;s price cannot be checked against the market. A pool trades at whatever price its creator and its traders set: compare it with a price you trust before you deposit.</p>
-            : priceCheck.capHit || Math.abs(priceCheck.gapPct) >= gapLimitPct(priceCheck, PRICE_GAP_BLOCK_PCT) ? <p className="warn"><b>This pool&apos;s price is {Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(Math.abs(priceCheck.gapPct) < 10 ? 1 : 0)}% away from the market price</b> of these tokens in the pools IBEX lists. A deposit here would trade your tokens at this pool&apos;s price, so deposits are off while the gap is {fmtGapLimit(gapLimitPct(priceCheck, PRICE_GAP_BLOCK_PCT))}% or more.</p>
-            : Math.abs(priceCheck.gapPct) >= gapLimitPct(priceCheck, PRICE_GAP_BLOCK_PCT) / 2 ? <p className="warn">This pool&apos;s price is {Math.abs(priceCheck.gapPct).toFixed(1)}% away from the market price of these tokens in the pools IBEX lists.</p>
+            : priceCheck.capHit || Math.abs(priceCheck.gapPct) >= gapLimitPct(priceCheck, depositGapPct) ? <p className="warn"><b>This pool&apos;s price is {Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(Math.abs(priceCheck.gapPct) < 10 ? 1 : 0)}% away from the market price</b> of these tokens in the pools IBEX lists. A deposit here would trade your tokens at this pool&apos;s price, so deposits are off while the gap is {fmtGapLimit(gapLimitPct(priceCheck, depositGapPct))}% or more.</p>
+            : Math.abs(priceCheck.gapPct) >= gapLimitPct(priceCheck, depositGapPct) / 2 ? <p className="warn">This pool&apos;s price is {Math.abs(priceCheck.gapPct).toFixed(1)}% away from the market price of these tokens in the pools IBEX lists.</p>
             : <p className="dim">This pool&apos;s price is within {Math.max(0.1, Math.abs(priceCheck.gapPct)).toFixed(1)}% of the market price of these tokens in the pools IBEX lists.</p>}
           <p>
             The price is checked when you deposit, not afterwards. In a small pool one trader can move the
@@ -1729,6 +1735,11 @@ function rebalanceHeld(c: PriceCheck | null, blocked: boolean, limitPct: number)
 /** a gap limit as the page prints it: 5, 1.1, 0.75 */
 const fmtGapLimit = (x: number) => (Number.isInteger(x) ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toFixed(2))
 const rebalanceGapLimitPct = (widthBps: number) => Math.min(PRICE_GAP_BLOCK_PCT, Math.max(0.01, widthBps / 200))
+/** The gap at which money is no longer taken into a band of this width: the deposit limit, and on
+ *  a PUBLIC Uniswap V4 pool half the band's width if that is less. A width that is not a number
+ *  gets the strictest limit. */
+const v4PublicGapPct = (vp: VaultPool, widthBps: number) =>
+  vp.venue === 'v4' && vp.community ? rebalanceGapLimitPct(Number.isFinite(widthBps) && widthBps > 0 ? widthBps : 1) : PRICE_GAP_BLOCK_PCT
 
 function RebalanceNow({ p, vp, busy, run }: { p: VaultPosition; vp: VaultPool; busy: string; run: Runner }) {
   const limitPct = rebalanceGapLimitPct(p.widthBps)
@@ -1838,7 +1849,9 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
   // hold the button rather than let that window through.
   // a community pool whose price has since left the market takes no more money either
   // (Auditor re-check, 2026-11-30: the gate was on the new-position form only)
-  const [priceCheck, priceBlocked] = usePriceCheck(vp)
+  // on a public Uniswap V4 pool at half the band's width if that is less than 5%, as a deposit is
+  const addGapPct = v4PublicGapPct(vp, p.widthBps)
+  const [priceCheck, priceBlocked] = usePriceCheck(vp, addGapPct)
   const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || !need || !!short || priceBlocked
 
   /** Typing one side fills the other at the band's ratio, with a touch over so
@@ -1965,7 +1978,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
       <span className="dim depnote">
         {!need ? 'Reading the pool price…'
           : priceBlocked ? (priceCheck === null ? 'Checking this pool\u2019s price against the market…'
-            : priceCheck.state === 'ok' ? `This pool\u2019s price is ${Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(Math.abs(priceCheck.gapPct) < 10 ? 1 : 0)}% away from the market price of these tokens in the pools IBEX lists, so adds are off while the gap is ${fmtGapLimit(gapLimitPct(priceCheck, PRICE_GAP_BLOCK_PCT))}% or more. Withdrawing is not affected.`
+            : priceCheck.state === 'ok' ? `This pool\u2019s price is ${Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(Math.abs(priceCheck.gapPct) < 10 ? 1 : 0)}% away from the market price of these tokens in the pools IBEX lists, so adds are off while the gap is ${fmtGapLimit(gapLimitPct(priceCheck, addGapPct))}% or more. Withdrawing is not affected.`
             : priceCheck.state === 'held' ? (priceCheck.bound ? 'This pool\u2019s price is too far from the price of these tokens in the pools IBEX lists, so the vault takes no adds here just now.'
               : 'The vault cannot price this pool\u2019s tokens against the pools IBEX lists just now, so it takes no adds here.') + ' It is checked again every half minute. Withdrawing is not affected.'
             : priceCheck.state === 'none' ? 'IBEX has no pool deep enough to compare this pool\u2019s price with just now, so adds are off here. It is checked again every half minute. Withdrawing is not affected.'

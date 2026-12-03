@@ -230,7 +230,10 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
     })()
     return () => { live = false }
   }, [account])
-  // a pasted address is looked up at once; the answer of an address since replaced is dropped
+  // a pasted address is looked up at once; the answer of an address since replaced is dropped.
+  // `again`: pasting the SAME value looks it up afresh (the form asks for that when a registration
+  // has not shown yet; without it the field did not change and nothing happened - Auditor, 2026-12-03)
+  const [again, setAgain] = useState(0)
   useEffect(() => {
     setAck(false); setErr('')
     if (!isAddress(addr) && !isPoolId(addr)) { setLook({ state: 'idle' }); return }
@@ -238,7 +241,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
     setLook({ state: 'looking' })
     ;(isPoolId(addr) ? lookUpV4(addr as `0x${string}`) : lookUp(addr as `0x${string}`)).then((l) => { if (live) setLook(l) })
     return () => { live = false }
-  }, [addr])
+  }, [addr, again])
 
   const found = look.state === 'found' ? look.found : null
   const list = async () => {
@@ -255,7 +258,12 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
           address: V4_ADAPTER!, abi: V4_REGISTER_ABI, functionName: 'register',
           args: [{ currency0: c0, currency1: c1, fee, tickSpacing, hooks }],
         }, { onSent: () => setBusy('Step 1 of 2: waiting for the chain') })
-        key = Number(await client.readContract({ address: V4_ADAPTER!, abi: V4_REGISTER_ABI, functionName: 'indexOf', args: [found.v4.id] }))
+        // the endpoint that answers this read may be a block behind the one that confirmed the registration: ask a few times
+        for (let i = 0; i < 5; i++) {
+          key = Number(await client.readContract({ address: V4_ADAPTER!, abi: V4_REGISTER_ABI, functionName: 'indexOf', args: [found.v4.id] }))
+          if (key !== 0) break
+          await new Promise((r) => setTimeout(r, 2000))
+        }
         if (key === 0) throw new Error('The registration did not show on the chain yet. Paste the pool id again in a moment to go on.')
         pool = await client.readContract({ address: V4_ADAPTER!, abi: V4_REGISTER_ABI, functionName: 'facades', args: [key] }) as `0x${string}`
         // from here the pool is registered: a second try must go straight to the listing
@@ -326,7 +334,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
             </ul>
             <label>
               <span>{v4Open ? 'Pool contract address, or the pool id for Uniswap V4' : 'Pool contract address'}</span>
-              <input className="addr" value={addr} onChange={(e) => setAddr(e.target.value.trim())}
+              <input className="addr" value={addr} onChange={(e) => setAddr(e.target.value.trim())} onPaste={() => setAgain((n) => n + 1)}
                 placeholder="0x…" spellCheck={false} autoComplete="off" />
               {addr && !isAddress(addr) && !isPoolId(addr) && <small className="warn">{v4Open ? 'This is not a valid address or pool id.' : 'This is not a valid address.'}</small>}
               {look.state === 'looking' && <small className="dim">looking the pool up…</small>}

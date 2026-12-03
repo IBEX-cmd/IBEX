@@ -2110,7 +2110,7 @@ function fetchPriceSeries(pool: string): Promise<[number, string][] | null> {
  *  sample more than ~10 minutes (6000 blocks at ~10 blocks/s; 2400 was ~4 min
  *  and sent routine reads to the provider — gate 2 2026-09-17) before the block
  *  is returned as `stale: true` so the caller can try the chain first. */
-async function priceFromIndex(pool: string, dec0: number, dec1: number, block: bigint): Promise<{ price: number; stale: boolean } | null> {
+async function priceFromIndex(pool: string, dec0: number, dec1: number, block: bigint): Promise<{ price: number; stale: boolean; old: boolean } | null> {
   const samples = await fetchPriceSeries(pool)
   if (!samples) return null
   const b = Number(block)
@@ -2118,7 +2118,10 @@ async function priceFromIndex(pool: string, dec0: number, dec1: number, block: b
   let lo = 0, hi = samples.length - 1
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (samples[mid][0] <= b) lo = mid; else hi = mid - 1 }
   const sp = Number(samples[lo][1]) / 2 ** 96
-  return { price: sp * sp * 10 ** (dec0 - dec1), stale: b - samples[lo][0] > 6000 }
+  // `old`: more than the longest look-back (about a day) before the block. The index stops
+  // republishing a pool it no longer keeps and the file stays where it was, so a sample of any age
+  // could stand for today's price (Auditor, 2026-12-03); an old one is never the fallback.
+  return { price: sp * sp * 10 ** (dec0 - dec1), stale: b - samples[lo][0] > 6000, old: b - samples[lo][0] > Number(LOOKBACK[LOOKBACK.length - 1]) }
 }
 
 /** Pool price (token1 per token0, human units) at `block`: the sqrt price of
@@ -2139,7 +2142,7 @@ export async function fetchPoolPriceAt(
         return sp * sp * 10 ** (dec0 - dec1)
       }
     } catch { /* window too busy or transient — try the next */ }
-    if (idx) return idx.price   // the chain's short window did not answer: the index's sample is close enough
+    if (idx && !idx.old) return idx.price   // the chain's short window did not answer: the index's sample is close enough
   }
   return null
 }
