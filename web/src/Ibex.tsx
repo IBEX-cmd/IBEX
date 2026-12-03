@@ -2389,6 +2389,10 @@ const fmtUsd = (v: number) => '$' + v.toLocaleString(undefined,
 // that decision has to be made on the price the pool actually holds.
 interface PoolState { tick: number; sqrtP: number }
 
+/** An address being watched read-only, handed from the dashboard to a pool's page and back: the two are separate
+ *  mounts, and on a mount the connected wallet takes the address box. Set by the links between them, used once. */
+let carriedAddr: string | null = null
+
 export default function Ibex({ onHome, focusPoolId, onBoard }: {
   onHome: () => void
   /** From #/app/<poolId> (the pool board): dashboard opens focused on one pool. */
@@ -2408,7 +2412,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   // an address typed or pasted with a wrong upper/lower-case pattern is still that address: it is
   // rewritten in its checksum form, so the reads do not reject it (Verify, 2026-11-29: the page
   // showed "invalid" beside another wallet's gas tank and this wallet's closed positions)
-  const [addr, setAddrRaw] = useState(() => normAddr(params.get('a') || lsGet('ibex.addr') || ''))
+  const [addr, setAddrRaw] = useState(() => normAddr(params.get('a') || carriedAddr || lsGet('ibex.addr') || ''))
+  /** the account that was connected when a watched address was handed to this mount (see carriedAddr) */
+  const carriedFor = useRef(carriedAddr ? account : null)
   const setAddr = (v: string) => setAddrRaw(normAddr(v))
   const [positions, setPositions] = useState<VaultPosition[]>([])
   // F8: wallet balances for EVERY vault pool's tokens, keyed by lowercased
@@ -2446,6 +2452,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
 
   const valid = /^0x[a-fA-F0-9]{40}$/.test(addr)
   const isOwner = !!account && valid && addr.toLowerCase() === account.toLowerCase()
+  /** on the links between the dashboard and a pool's page: a watched address goes along */
+  const carry = () => { carriedAddr = account && valid && !isOwner ? addr : null }
   // the viewed wallet's fees: the exit fee on its close buttons, and whether referrals still pay
   const [ownerFees, rereadOwnerFees] = useFlowFees(valid ? addr as `0x${string}` : null)
   const exitNote = charged(ownerFees, 'exitBps') > 0 ? ` · ${bpsPct(ownerFees!.exitBps)}% exit fee` : ''
@@ -2647,7 +2655,15 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   useEffect(() => { if (valid) lsSet('ibex.addr', addr) }, [addr, valid])
   // a run()'s error outlives the background refresh now; a different address is a different story
   useEffect(() => { statusOwner.current = null; setStatus('') }, [addr])
-  useEffect(() => { if (account) setAddr(account) }, [account])
+  // the connected wallet takes the address box when this page is mounted and when it connects or switches,
+  // except on a mount that a link between the dashboard and a pool's page handed a watched address to: that
+  // address stays until the wallet changes (Checker, 2026-12-03)
+  useEffect(() => {
+    carriedAddr = null
+    if (!account) { carriedFor.current = null; return }
+    if (account === carriedFor.current) return
+    setAddr(account)
+  }, [account])
 
   /** All writes funnel through here: one action at a time, errors surfaced,
    *  state refreshed after a confirmed transaction. */
@@ -2694,7 +2710,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
         <Brand onHome={onHome} />
         <div className="venues">
           <button className="vtab" onClick={onBoard}>← All pools</button>
-          {focusPool && <a className="vtab" href="#/app">My dashboard</a>}
+          {focusPool && <a className="vtab" href="#/app" onClick={carry}>My dashboard</a>}
           <span className="vtab on">{focusPool?.label ?? 'My dashboard'}</span>
         </div>
         {/* the box is for looking at any address; once a wallet is connected it only
@@ -2791,7 +2807,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               // then says "Bid open" or "Ask open" in green; Checker, 2026-12-03)
               const neutral = p.strategy === STRATEGY_LIMIT || (p.strategy === STRATEGY_BIDASK && (p.ranges?.filter((r) => r.weightBps !== 0).length ?? 0) < 2)
               return (
-                <a className="ovrow" key={pk(p)} href={`#/app/${vp.poolId}`}>
+                <a className="ovrow" key={pk(p)} href={`#/app/${vp.poolId}`} onClick={carry}>
                   <span className="ovpool"><b>{vp.label}</b> <span className="dim">{VENUE_LABEL[vp.venue]}{vp.community ? ' · community' : ''}</span></span>
                   <span className="dim">#{String(p.id)}</span>
                   <span className="usdv">{usd != null ? `≈ ${fmtUsd(usd)}` : '—'}</span>
