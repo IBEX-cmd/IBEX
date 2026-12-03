@@ -2773,13 +2773,17 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               const usd1 = st ? quoteUsd(vp, price, upPrice, ethUsd) : null
               const usd = amt && usd1 != null ? ((amt.amount0 / 10 ** vp.token0.decimals) * price + amt.amount1 / 10 ** vp.token1.decimals) * usd1 : null
               const inRange = st ? st.tick >= p.tickLower && st.tick < p.tickUpper : null
+              // no in-or-out word where the card would not agree with this test: a limit order, and a bid-ask with
+              // one flank left, whose band is that flank alone and which waits beside the price by design (the card
+              // then says "Bid open" or "Ask open" in green; Checker, 2026-12-03)
+              const neutral = p.strategy === STRATEGY_LIMIT || (p.strategy === STRATEGY_BIDASK && (p.ranges?.filter((r) => r.weightBps !== 0).length ?? 0) < 2)
               return (
                 <button className="ovrow" key={pk(p)} onClick={() => document.getElementById(`pool-${vp.poolId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
                   <span className="ovpool"><b>{vp.label}</b> <span className="dim">{VENUE_LABEL[vp.venue]}{vp.community ? ' · community' : ''}</span></span>
                   <span className="dim">#{String(p.id)}</span>
                   <span className="usdv">{usd != null ? `≈ ${fmtUsd(usd)}` : '—'}</span>
-                  <span className={inRange == null ? 'dim' : p.strategy === STRATEGY_LIMIT ? 'dim' : inRange ? 'ok' : 'bad'}>
-                    {inRange == null ? '—' : p.strategy === STRATEGY_LIMIT ? 'Limit order' : inRange ? 'In range' : 'Out of range'}
+                  <span className={inRange == null || neutral ? 'dim' : inRange ? 'ok' : 'bad'}>
+                    {inRange == null ? '—' : p.strategy === STRATEGY_LIMIT ? 'Limit order' : neutral ? shapeName(p.strategy) : inRange ? 'In range' : 'Out of range'}
                   </span>
                 </button>
               )
