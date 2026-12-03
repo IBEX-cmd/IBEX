@@ -471,3 +471,21 @@ a.ptag:hover { text-decoration: underline; }
 /* the mark on a community pool's card: who listed it, its token addresses, and its state */
 .communitynote { border: 1px solid var(--ib-warn, #e0b341); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; font-size: 12.5px; overflow-wrap: anywhere; }
 .communitynote a { font-family: ui-monospace, "IBM Plex Mono", monospace; }
+
+/* the dashboard's overview: one line per position when the address holds several (2026-12-03) */
+.overview { display: grid; gap: 2px; margin: 0 0 12px; border: 1px solid var(--ib-line, #1e2b25); border-radius: 10px; padding: 4px; }
+.ovrow {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto minmax(92px, auto); gap: 14px; align-items: baseline;
+  background: none; border: 0; border-radius: 7px; padding: 7px 10px; font: inherit; font-size: 13px; color: inherit; text-align: left; cursor: pointer;
+}
+.ovrow:hover { background: var(--ib-panel, #111714); }
+.ovrow > span:last-child { text-align: right; }
+.ovpool { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overnote { margin: 0 0 10px; }
+.venuename { margin-left: 9px; font-size: 12px; }
+/* phone: the exchange goes under the pair, so neither is cut off */
+@media (max-width: 560px) {
+  .ovrow { gap: 10px; }
+  .ovpool { white-space: normal; }
+  .ovpool .dim { display: block; }
+}

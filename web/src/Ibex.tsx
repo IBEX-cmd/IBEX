@@ -253,6 +253,8 @@ const DEPOSIT_ABI = VAULT2_WRITE_ABI
 /** Per-card state key. Kept as "v2:<id>" (the format from when V1 and V2 cards shared
  *  the board) because it is also part of the PnL cache key: existing caches stay valid. */
 const pk = (p: VaultPosition) => `v2:${p.id}`
+/** an exchange's name as the pools page says it: a pair can be listed on more than one */
+const VENUE_LABEL: Record<VaultPool['venue'], string> = { up: 'up.', uni: 'Uniswap V3', v4: 'Uniswap V4' }
 /** Whether a position's emissions-or-fees choice is known: only when the
  *  stakingEnabled read succeeded (gate 2 2026-09-17). */
 const choiceKnown = (p: VaultPosition) => p.stakingEnabled !== undefined
@@ -2501,6 +2503,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
 
   useEffect(() => { fetchBandRecs().then(setRecs) }, [])
 
+  // the positions this page shows, in the order of its pool cards
+  const shownPositions = useMemo(() => pools.flatMap((vp) => positions
+    .filter((p) => p.poolId.toLowerCase() === vp.poolId.toLowerCase()).map((p) => ({ vp, p }))), [pools, positions])
+  const severalShown = shownPositions.length > 1
+
   // dollar total across the address's positions at each pool's current price;
   // a position whose price read failed is counted as unpriced, never dropped
   const totalUsd = useMemo(() => {
@@ -2751,12 +2758,40 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
             {totalUsd.unpriced > 0 && <span className="dim"> · {totalUsd.unpriced} not priced</span>}
           </div>
         )}
+        {severalShown && tank2 && !tank2.active && (
+          <div className="readonlynote warn overnote">
+            The V2 gas tank is below its floor: the keeper does not rebalance or settle any of these positions until it is topped up (Keeper gas · V2, above)
+          </div>
+        )}
+        {!focusPool && shownPositions.length > 1 && (
+          // one line per position, so several pools read at a glance; a line leads to its card below
+          <div className="overview">
+            {shownPositions.map(({ vp, p }) => {
+              const st = poolState[vp.pool]
+              const amt = st ? positionHoldings(p, st.tick) : null
+              const price = st ? tickToPrice(st.tick, vp.token0.decimals, vp.token1.decimals) : 0
+              const usd1 = st ? quoteUsd(vp, price, upPrice, ethUsd) : null
+              const usd = amt && usd1 != null ? ((amt.amount0 / 10 ** vp.token0.decimals) * price + amt.amount1 / 10 ** vp.token1.decimals) * usd1 : null
+              const inRange = st ? st.tick >= p.tickLower && st.tick < p.tickUpper : null
+              return (
+                <button className="ovrow" key={pk(p)} onClick={() => document.getElementById(`pool-${vp.poolId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                  <span className="ovpool"><b>{vp.label}</b> <span className="dim">{VENUE_LABEL[vp.venue]}{vp.community ? ' · community' : ''}</span></span>
+                  <span className="dim">#{String(p.id)}</span>
+                  <span className="usdv">{usd != null ? `≈ ${fmtUsd(usd)}` : '—'}</span>
+                  <span className={inRange == null ? 'dim' : p.strategy === STRATEGY_LIMIT ? 'dim' : inRange ? 'ok' : 'bad'}>
+                    {inRange == null ? '—' : p.strategy === STRATEGY_LIMIT ? 'Limit order' : inRange ? 'In range' : 'Out of range'}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
         {pools.map((vp: VaultPool) => {
           const st = poolState[vp.pool]
           const mine = byPool[vp.pool] ?? []
           const price = st ? tickToPrice(st.tick, vp.token0.decimals, vp.token1.decimals) : 0
           return (
-            <section className="pool" key={vp.poolId}>
+            <section className="pool" key={vp.poolId} id={`pool-${vp.poolId}`}>
               {vp.community && (
                 <div className="communitynote">
                   <b>Community pool, not reviewed.</b> A user listed it; nobody at IBEX checked it or its tokens:{' '}
@@ -2774,6 +2809,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               <header className="poolhead">
                 <div className="pooltitle">
                   <b>{vp.label}</b>
+                  <span className="dim venuename">{VENUE_LABEL[vp.venue]}</span>
                   {vp.gauged && <span className="tag">Gauged</span>}
                   {isOwner && !(vp.community && (vp.active === false || vp.unread)) && (
                     <button className="act newpos" disabled={!!busy}
@@ -2937,7 +2973,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                         </div>
                       )
                     })()}
-                    {tank2 && !tank2.active && (
+                    {tank2 && !tank2.active && !severalShown && (
                       <div className="dim readonlynote warn">
                         The V2 gas tank is below its floor: the keeper does not rebalance
                         {isLimit ? ' or settle' : ''} this position until it is topped up (Keeper gas · V2, above)
