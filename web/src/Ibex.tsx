@@ -2412,7 +2412,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   // an address typed or pasted with a wrong upper/lower-case pattern is still that address: it is
   // rewritten in its checksum form, so the reads do not reject it (Verify, 2026-11-29: the page
   // showed "invalid" beside another wallet's gas tank and this wallet's closed positions)
-  const [addr, setAddrRaw] = useState(() => normAddr(params.get('a') || carriedAddr || lsGet('ibex.addr') || ''))
+  const [addr, setAddrRaw] = useState(() => normAddr(carriedAddr || params.get('a') || lsGet('ibex.addr') || ''))
   /** the account that was connected when a watched address was handed to this mount (see carriedAddr) */
   const carriedFor = useRef(carriedAddr ? account : null)
   const setAddr = (v: string) => setAddrRaw(normAddr(v))
@@ -2452,8 +2452,12 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
 
   const valid = /^0x[a-fA-F0-9]{40}$/.test(addr)
   const isOwner = !!account && valid && addr.toLowerCase() === account.toLowerCase()
-  /** on the links between the dashboard and a pool's page: a watched address goes along */
-  const carry = () => { carriedAddr = account && valid && !isOwner ? addr : null }
+  /** on the links between the dashboard and a pool's page: a watched address goes along. Only on a plain left
+   *  click: with a modifier key the link opens in another tab and this one stays where it is */
+  const carry = (e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    carriedAddr = account && valid && !isOwner ? addr : null
+  }
   // the viewed wallet's fees: the exit fee on its close buttons, and whether referrals still pay
   const [ownerFees, rereadOwnerFees] = useFlowFees(valid ? addr as `0x${string}` : null)
   const exitNote = charged(ownerFees, 'exitBps') > 0 ? ` · ${bpsPct(ownerFees!.exitBps)}% exit fee` : ''
