@@ -2507,6 +2507,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const shownPositions = useMemo(() => pools.flatMap((vp) => positions
     .filter((p) => p.poolId.toLowerCase() === vp.poolId.toLowerCase()).map((p) => ({ vp, p }))), [pools, positions])
   const severalShown = shownPositions.length > 1
+  // positions in more than one pool: the dashboard is the list alone, one line per position, and each line
+  // opens its pool's own page; the cards of a dozen pools under each other were no dashboard (owner, 2026-12-03)
+  const listOnly = !focusPool && pools.length > 1
   /** out of range as the overview says it: read, not a limit order, not a bid-ask with one flank left */
   const isOut = ({ vp, p }: { vp: VaultPool; p: VaultPosition }) => {
     const st = poolState[vp.pool]
@@ -2772,10 +2775,10 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
           </div>
         )}
         {!focusPool && shownPositions.length > 1 && (
-          // one line per position, so several pools read at a glance; a line leads to its card below
+          // one line per position, so several pools read at a glance; a line opens its pool's page
           <div className="overview">
             {/* a position the price has left comes first (a limit order and a one-flank bid-ask wait beside the price by
-                design and keep their place); the pool cards below keep their own order, so nothing jumps under the reader */}
+                design and keep their place) */}
             {[...shownPositions].sort((a, b) => Number(isOut(b)) - Number(isOut(a))).map(({ vp, p }) => {
               const st = poolState[vp.pool]
               const amt = st ? positionHoldings(p, st.tick) : null
@@ -2788,24 +2791,24 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
               // then says "Bid open" or "Ask open" in green; Checker, 2026-12-03)
               const neutral = p.strategy === STRATEGY_LIMIT || (p.strategy === STRATEGY_BIDASK && (p.ranges?.filter((r) => r.weightBps !== 0).length ?? 0) < 2)
               return (
-                <button className="ovrow" key={pk(p)} onClick={() => document.getElementById(`pool-${vp.poolId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                <a className="ovrow" key={pk(p)} href={`#/app/${vp.poolId}`}>
                   <span className="ovpool"><b>{vp.label}</b> <span className="dim">{VENUE_LABEL[vp.venue]}{vp.community ? ' · community' : ''}</span></span>
                   <span className="dim">#{String(p.id)}</span>
                   <span className="usdv">{usd != null ? `≈ ${fmtUsd(usd)}` : '—'}</span>
                   <span className={inRange == null || neutral ? 'dim' : inRange ? 'ok' : 'bad'}>
                     {inRange == null ? '—' : p.strategy === STRATEGY_LIMIT ? 'Limit order' : neutral ? shapeName(p.strategy) : inRange ? 'In range' : 'Out of range'}
                   </span>
-                </button>
+                </a>
               )
             })}
           </div>
         )}
-        {pools.map((vp: VaultPool) => {
+        {(listOnly ? [] : pools).map((vp: VaultPool) => {
           const st = poolState[vp.pool]
           const mine = byPool[vp.pool] ?? []
           const price = st ? tickToPrice(st.tick, vp.token0.decimals, vp.token1.decimals) : 0
           return (
-            <section className="pool" key={vp.poolId} id={`pool-${vp.poolId}`}>
+            <section className="pool" key={vp.poolId}>
               {vp.community && (
                 <div className="communitynote">
                   <b>Community pool, not reviewed.</b> A user listed it; nobody at IBEX checked it or its tokens:{' '}

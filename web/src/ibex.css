@@ -483,7 +483,7 @@ a.ptag:hover { text-decoration: underline; }
 .overview { display: grid; gap: 2px; margin: 0 0 12px; border: 1px solid var(--ib-line, #1e2b25); border-radius: 10px; padding: 4px; }
 .ovrow {
   display: grid; grid-template-columns: minmax(0, 1fr) auto auto minmax(92px, auto); gap: 14px; align-items: baseline;
-  background: none; border: 0; border-radius: 7px; padding: 7px 10px; font: inherit; font-size: 13px; color: inherit; text-align: left; cursor: pointer;
+  background: none; border: 0; border-radius: 7px; padding: 7px 10px; font: inherit; font-size: 13px; color: inherit; text-align: left; cursor: pointer; text-decoration: none;
 }
 .ovrow:hover { background: var(--ib-panel, #111714); }
 .ovrow > span:last-child { text-align: right; }
