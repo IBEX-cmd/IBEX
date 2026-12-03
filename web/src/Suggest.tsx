@@ -19,7 +19,9 @@ export default function Suggest({ onHome, onBoard }: { onHome: () => void; onBoa
   // a Telegram handle so the operator can answer: 5-32 letters, digits or
   // underscores, with or without the @ (the relay stores it with one)
   const tgOk = TG_HANDLE.test(tg)
-  const ready = isAddress(token) && isAddress(pool) && tgOk && state !== 'sending'
+  // a Uniswap V4 pool has no address of its own: it is named by its 32-byte id
+  const poolOk = isAddress(pool) || /^0x[0-9a-fA-F]{64}$/.test(pool)
+  const ready = isAddress(token) && poolOk && tgOk && state !== 'sending'
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -71,10 +73,10 @@ export default function Suggest({ onHome, onBoard }: { onHome: () => void; onBoa
             {token && !isAddress(token) && <small className="warn">not a valid address</small>}
           </label>
           <label>
-            <span>Pool contract address</span>
+            <span>Pool contract address, or the pool id for Uniswap V4</span>
             <input className="addr" value={pool} onChange={(e) => setPool(e.target.value.trim())}
               placeholder="0x…" spellCheck={false} autoComplete="off" />
-            {pool && !isAddress(pool) && <small className="warn">not a valid address</small>}
+            {pool && !poolOk && <small className="warn">not a valid address or pool id</small>}
           </label>
           <label>
             <span>Your Telegram handle <em className="dim">(so we can get back to you)</em></span>

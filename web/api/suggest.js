@@ -16,6 +16,7 @@
 import { makeThrottle } from '../lib/throttle.js'
 
 const ADDR = /^0x[0-9a-fA-F]{40}$/
+const POOL_ID = /^0x[0-9a-fA-F]{64}$/
 const TG_HANDLE = /^@?[A-Za-z0-9_]{5,32}$/   // Telegram usernames: 5-32 [A-Za-z0-9_]
 const NOTE_MAX = 280
 
@@ -41,8 +42,9 @@ export default async function handler(req, res) {
   const note = String(body.note || '').trim().slice(0, NOTE_MAX)
   const tgRaw = String(body.tg || '').trim()
   if (body.website) return res.status(200).json({ ok: true })   // honeypot: pretend success
-  if (!ADDR.test(tokenCa) || !ADDR.test(poolCa)) {
-    return res.status(400).json({ error: 'token and pool must be 0x addresses' })
+  // the pool: an address, or a Uniswap V4 pool id (32 bytes)
+  if (!ADDR.test(tokenCa) || !(ADDR.test(poolCa) || POOL_ID.test(poolCa))) {
+    return res.status(400).json({ error: 'token must be a 0x address, pool a 0x address or a Uniswap V4 pool id' })
   }
   if (!TG_HANDLE.test(tgRaw)) {
     return res.status(400).json({ error: 'a Telegram handle is required (5-32 letters, digits or underscores)' })

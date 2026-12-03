@@ -214,7 +214,7 @@ function V4ListingConditions() {
       the pool&apos;s price is further from the market than half the band&apos;s width or than the
       pool&apos;s own limit, whichever is less. That limit depends on the fees of the pools
       involved: about 1% for a pool with a low fee, about 2% for a pool with a 1% fee, and never
-      more than about 2.5%. If the market price cannot be read at all, both wait.
+      more than about 2.5%. If the market price cannot be read at all, the app and the keeper both wait.
     </p>
   ) : null
 }

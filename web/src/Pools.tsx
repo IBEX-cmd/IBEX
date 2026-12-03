@@ -162,7 +162,7 @@ export default function Pools({ onOpen, onHome }: {
             ))}
           </div>
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search a ticker or contract address" aria-label="search pools" spellCheck={false} />
-          {/* the listing form while the vault says listing is open; the suggestion form otherwise, so the button never leads to a closed page */}
+          {/* the listing form while the vault says listing is open; the suggestion form otherwise. Read once, at load: should listing close afterwards, the listing page says so and links on to the suggestion form */}
           {listingOpen ? <a className="addpool" href="#/list">List a pool</a> : <a className="addpool" href="#/suggest">Suggest a pool</a>}
         </div>
         <div className="pfilters">
@@ -233,7 +233,7 @@ export default function Pools({ onOpen, onHome }: {
             any name, so check its address before you deposit.
           </p>
         </div>
-        {community.length === 0 && <div className="pempty dim">{q ? 'No community pool matches' : 'No community pools yet'}</div>}
+        {community.length === 0 && <div className="pempty dim">{q ? 'No community pool matches' : venue !== 'all' ? 'No community pools on this exchange' : 'No community pools yet'}</div>}
         {community.map(row)}
       </div>
     </div>
