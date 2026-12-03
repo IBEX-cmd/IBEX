@@ -2507,6 +2507,13 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   const shownPositions = useMemo(() => pools.flatMap((vp) => positions
     .filter((p) => p.poolId.toLowerCase() === vp.poolId.toLowerCase()).map((p) => ({ vp, p }))), [pools, positions])
   const severalShown = shownPositions.length > 1
+  /** out of range as the overview says it: read, not a limit order, not a bid-ask with one flank left */
+  const isOut = ({ vp, p }: { vp: VaultPool; p: VaultPosition }) => {
+    const st = poolState[vp.pool]
+    if (!st || p.strategy === STRATEGY_LIMIT) return false
+    if (p.strategy === STRATEGY_BIDASK && (p.ranges?.filter((r) => r.weightBps !== 0).length ?? 0) < 2) return false
+    return !(st.tick >= p.tickLower && st.tick < p.tickUpper)
+  }
 
   // dollar total across the address's positions at each pool's current price;
   // a position whose price read failed is counted as unpriced, never dropped
@@ -2766,7 +2773,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
         {!focusPool && shownPositions.length > 1 && (
           // one line per position, so several pools read at a glance; a line leads to its card below
           <div className="overview">
-            {shownPositions.map(({ vp, p }) => {
+            {/* a position the price has left comes first (a limit order and a one-flank bid-ask wait beside the price by
+                design and keep their place); the pool cards below keep their own order, so nothing jumps under the reader */}
+            {[...shownPositions].sort((a, b) => Number(isOut(b)) - Number(isOut(a))).map(({ vp, p }) => {
               const st = poolState[vp.pool]
               const amt = st ? positionHoldings(p, st.tick) : null
               const price = st ? tickToPrice(st.tick, vp.token0.decimals, vp.token1.decimals) : 0
