@@ -2695,7 +2695,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
         <div className="venues">
           <button className="vtab" onClick={onBoard}>← All pools</button>
           {focusPool && <a className="vtab" href="#/app">My dashboard</a>}
-          <span className="vtab on">{focusPool?.label ?? 'My positions'}</span>
+          <span className="vtab on">{focusPool?.label ?? 'My dashboard'}</span>
         </div>
         {/* the box is for looking at any address; once a wallet is connected it only
             repeats the account chip, so on a phone it makes way for the content
