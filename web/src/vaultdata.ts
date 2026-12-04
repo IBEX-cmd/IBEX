@@ -879,6 +879,16 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'PONS', decimals: 18, addr: PONS }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 60, gauged: false, v4Id: v4PoolId(PONS, USDG, 3000, 60),
   },
+  // Uniswap V4, the first pool of the second adapter (listed 2026-12-04): ETH / USDG 0.05%, no hook. In the
+  // pool's key the first currency is native ETH (the zero address), which is what `v4Id` is made from; the
+  // vault holds WETH for it, so the page's token0 is WETH and a deposit or a payout is in WETH, never ETH.
+  {
+    poolId: pid('v4b:ETH/USDG:f500'),
+    label: 'WETH / USDG · 0.05%', venue: 'v4',
+    pool: '0x87Ec2c1B878c06855b65ED2F012260BEC5D0A06b',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 10, gauged: false, v4Id: v4PoolId('0x0000000000000000000000000000000000000000', USDG, 500, 10),
+  },
 ]
 
 // ── Community pools: listed by anyone through ListingFacet.listPool, read from the vault ──────

@@ -51,7 +51,10 @@ async function fetchCandles(vp: VaultPool, tf: Tf, signal: AbortSignal): Promise
   // are token1 per token0. Invert whenever that differs from the orientation
   // the app shows for this pool (USDG over WETH over the rest; see shownPrice)
   let rowsAreT1perT0: boolean
-  if (base === vp.token0.addr.toLowerCase()) rowsAreT1perT0 = true
+  // a Uniswap V4 pool of native ETH: GeckoTerminal names the pool's first currency by the zero address,
+  // where the vault and this page hold WETH for it. ETH sorts first in a V4 key, so it is token0.
+  const nativeBase = vp.venue === 'v4' && base === '0x0000000000000000000000000000000000000000'
+  if (base === vp.token0.addr.toLowerCase() || nativeBase) rowsAreT1perT0 = true
   else if (base === vp.token1.addr.toLowerCase()) rowsAreT1perT0 = false
   else throw new Error('GeckoTerminal pair does not match this pool')
   const invert = rowsAreT1perT0 === quoteInToken0(vp)
