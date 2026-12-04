@@ -1774,50 +1774,7 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
         net: new Map<number, number>(),      // initialised tick within 5% of the spot -> its liquidityNet
       }] as const
     }))
-    // Depth is counted through the liquidity that is really there, tick by tick, over the 5% either
-    // way: liquidity() at the spot taken as constant would let ONE position a single spacing wide
-    // read as depth across the whole move (Checker on 37e82fb). Two more rounds of reads: the tick
-    // bitmap words that cover the move, then liquidityNet of every initialised tick in it.
-    const span = (r: { spot: number; spacing: number }) => [Math.ceil((r.spot - PRICE_REF_MOVE_TICKS) / r.spacing), Math.floor((r.spot + PRICE_REF_MOVE_TICKS) / r.spacing)] as const
-    const wordCalls = pools.flatMap((p) => {
-      const [lo, hi] = span(read.get(p.pool.toLowerCase())!)
-      const out: { pool: `0x${string}`; word: number }[] = []
-      for (let w = lo >> 8; w <= hi >> 8; w++) out.push({ pool: p.pool, word: w })
-      return out
-    })
-    const words = wordCalls.length === 0 ? [] : await client.multicall({
-      contracts: wordCalls.map((c) => ({ address: c.pool, abi: DEPTH_ABI, functionName: 'tickBitmap', args: [c.word] } as const)), allowFailure: false, batchSize: PRICE_REF_BATCH_BYTES,
-    })
-    const tickCalls: { pool: `0x${string}`; tick: number }[] = []
-    wordCalls.forEach((c, k) => {
-      const r = read.get(c.pool.toLowerCase())!, [lo, hi] = span(r), bits = words[k] as bigint
-      for (let b = 0; b < 256; b++) {
-        const i = c.word * 256 + b
-        if (i >= lo && i <= hi && (bits >> BigInt(b)) & 1n) tickCalls.push({ pool: c.pool, tick: i * r.spacing })
-      }
-    })
-    const nets = tickCalls.length === 0 ? [] : await client.multicall({
-      contracts: tickCalls.map((c) => ({ address: c.pool, abi: DEPTH_ABI, functionName: 'ticks', args: [c.tick] } as const)), allowFailure: false, batchSize: PRICE_REF_BATCH_BYTES,
-    })
-    tickCalls.forEach((c, k) => read.get(c.pool.toLowerCase())!.net.set(c.tick, Number((nets[k] as readonly [bigint, bigint])[1])))
-    /** dollars a trade must bring to move the pool's price 5% from its spot, the lesser of up
-     *  (paid in token1) and down (paid in token0), capped: the keeper's _depth_usd */
-    const depthUsd = (r: { spot: number; liq: number; spacing: number; net: Map<number, number> }, usd0: number, usd1: number) => {
-      const walk = (up: boolean) => {
-        const end = up ? r.spot + PRICE_REF_MOVE_TICKS : r.spot - PRICE_REF_MOVE_TICKS
-        const ticks = [...r.net.keys()].filter((t) => (up ? t > r.spot : t <= r.spot)).sort((a, b) => (up ? a - b : b - a))
-        let at = r.spot, have = r.liq, cost = 0
-        for (const to of [...ticks, end]) {
-          const a = Math.pow(1.0001, at / 2), b = Math.pow(1.0001, to / 2)
-          cost += up ? have * (b - a) * usd1 : have * (1 / b - 1 / a) * usd0
-          if (cost >= PRICE_REF_CAP_USD) return PRICE_REF_CAP_USD
-          const n = r.net.get(to)
-          if (to !== end && n !== undefined) { have = Math.max(0, up ? have + n : have - n); at = to }
-        }
-        return cost
-      }
-      return Math.min(walk(true), walk(false))
-    }
+    await readDepthNets(pools, read)
     const levels = new Map<string, number | null>()
     const level = (tok: string): number | null => {
       const key = tok.toLowerCase()
@@ -1862,6 +1819,54 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
     const capTicks = await v4BoundTicksNow(vp)
     return { state: 'ok', gapPct, capPct: (Math.pow(1.0001, capTicks) - 1) * 100, capHit: Math.abs(gapTicks) >= capTicks }
   } catch { return { state: 'failed' } }
+}
+type DepthRead = { spot: number; liq: number; spacing: number; net: Map<number, number> }
+/** Fills `net` of every pool in `read` (initialised tick within 5% of the spot -> its liquidityNet).
+ *  Depth is counted through the liquidity that is really there, tick by tick, over the 5% either
+ *  way: liquidity() at the spot taken as constant would let ONE position a single spacing wide
+ *  read as depth across the whole move (Checker on 37e82fb). Two more rounds of reads: the tick
+ *  bitmap words that cover the move, then liquidityNet of every initialised tick in it. */
+async function readDepthNets(pools: readonly { pool: `0x${string}` }[], read: Map<string, DepthRead>): Promise<void> {
+  const span = (r: { spot: number; spacing: number }) => [Math.ceil((r.spot - PRICE_REF_MOVE_TICKS) / r.spacing), Math.floor((r.spot + PRICE_REF_MOVE_TICKS) / r.spacing)] as const
+  const wordCalls = pools.flatMap((p) => {
+    const [lo, hi] = span(read.get(p.pool.toLowerCase())!)
+    const out: { pool: `0x${string}`; word: number }[] = []
+    for (let w = lo >> 8; w <= hi >> 8; w++) out.push({ pool: p.pool, word: w })
+    return out
+  })
+  const words = wordCalls.length === 0 ? [] : await client.multicall({
+    contracts: wordCalls.map((c) => ({ address: c.pool, abi: DEPTH_ABI, functionName: 'tickBitmap', args: [c.word] } as const)), allowFailure: false, batchSize: PRICE_REF_BATCH_BYTES,
+  })
+  const tickCalls: { pool: `0x${string}`; tick: number }[] = []
+  wordCalls.forEach((c, k) => {
+    const r = read.get(c.pool.toLowerCase())!, [lo, hi] = span(r), bits = words[k] as bigint
+    for (let b = 0; b < 256; b++) {
+      const i = c.word * 256 + b
+      if (i >= lo && i <= hi && (bits >> BigInt(b)) & 1n) tickCalls.push({ pool: c.pool, tick: i * r.spacing })
+    }
+  })
+  const nets = tickCalls.length === 0 ? [] : await client.multicall({
+    contracts: tickCalls.map((c) => ({ address: c.pool, abi: DEPTH_ABI, functionName: 'ticks', args: [c.tick] } as const)), allowFailure: false, batchSize: PRICE_REF_BATCH_BYTES,
+  })
+  tickCalls.forEach((c, k) => read.get(c.pool.toLowerCase())!.net.set(c.tick, Number((nets[k] as readonly [bigint, bigint])[1])))
+}
+/** dollars a trade must bring to move the pool's price 5% from its spot, the lesser of up
+ *  (paid in token1) and down (paid in token0), capped: the keeper's _depth_usd */
+const depthUsd = (r: DepthRead, usd0: number, usd1: number) => {
+  const walk = (up: boolean) => {
+    const end = up ? r.spot + PRICE_REF_MOVE_TICKS : r.spot - PRICE_REF_MOVE_TICKS
+    const ticks = [...r.net.keys()].filter((t) => (up ? t > r.spot : t <= r.spot)).sort((a, b) => (up ? a - b : b - a))
+    let at = r.spot, have = r.liq, cost = 0
+    for (const to of [...ticks, end]) {
+      const a = Math.pow(1.0001, at / 2), b = Math.pow(1.0001, to / 2)
+      cost += up ? have * (b - a) * usd1 : have * (1 / b - 1 / a) * usd0
+      if (cost >= PRICE_REF_CAP_USD) return PRICE_REF_CAP_USD
+      const n = r.net.get(to)
+      if (to !== end && n !== undefined) { have = Math.max(0, up ? have + n : have - n); at = to }
+    }
+    return cost
+  }
+  return Math.min(walk(true), walk(false))
 }
 /** a community pool this far from the market takes no deposit from the form; half of it is said out loud */
 export const PRICE_GAP_BLOCK_PCT = 5
@@ -2509,6 +2514,89 @@ export const ZAP_ABI = [
   ...(['Expired', 'SwapTooLarge', 'NothingIn', 'BadKind', 'Reentrancy'] as const)
     .map((name) => ({ name, type: 'error', inputs: [] } as const)),
 ] as const
+
+// ── the swap before a deposit into a Uniswap V4 pool (docs/design_v4_swap_in.md) ──────────────
+
+const SWAP_REF_ABI = [
+  { name: 'observePair', type: 'function', stateMutability: 'view',
+    inputs: [{ type: 'address' }, { type: 'address' }, { type: 'uint32[]' }], outputs: [{ type: 'int56[]' }] },
+  { name: 'references', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }],
+    outputs: [{ name: 'poolId', type: 'bytes32' }, { name: 'pool', type: 'address' }, { name: 'hub', type: 'address' }, { name: 'tokenIs0', type: 'bool' }] },
+] as const
+
+/** a curated pool the swap could go through, as it stands now */
+export interface SwapCandidate {
+  pool: VaultPool
+  tick: number; feePips: number; liquidity: number
+  /** it is the price reference of one of the two tokens: the swap pool only when nothing else is left (rule 1) */
+  isReference: boolean
+}
+/** What a swap before a V4 deposit can go through. `none` carries the reason no swap is offered. */
+export type SwapVia =
+  | { state: 'ok'; v4Tick: number; avgTick: number; candidates: SwapCandidate[] }
+  | { state: 'none'; reason: string }
+
+/** The curated up. and Uniswap V3 pools of a V4 pool's own pair that may carry the swap, with the
+ *  curated 5-minute average of the pair (the price reference the pool's facade reads) and the V4
+ *  pool's tick. Left out here: a community pool (never a candidate), a pool under the depth floor
+ *  a price reference must pass (PRICE_REF_MIN_USD, the keeper's count). The planner applies the
+ *  rest (zap2.ts). Null when a read failed: the caller keeps what it had. */
+export async function fetchSwapVia(vp: VaultPool): Promise<SwapVia | null> {
+  if (vp.venue !== 'v4') return null
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  const pools = VAULT_POOLS.filter((p) => p.venue !== 'v4' && same(p.token0.addr, vp.token0.addr) && same(p.token1.addr, vp.token1.addr))
+  if (pools.length === 0) return { state: 'none', reason: 'IBEX lists no up. or Uniswap V3 pool of these two tokens to swap through.' }
+  try {
+    const ref = await client.readContract({ address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'priceReference' })
+    const window = [PRICE_REF_WINDOW_S, 0] as const
+    const [here, pair, ref0, ref1, lvl0, lvl1] = await client.multicall({
+      contracts: [
+        { address: vp.pool, abi: slotAbi(vp), functionName: 'slot0' },
+        { address: ref, abi: SWAP_REF_ABI, functionName: 'observePair', args: [vp.token0.addr, vp.token1.addr, window] },
+        { address: ref, abi: SWAP_REF_ABI, functionName: 'references', args: [vp.token0.addr] },
+        { address: ref, abi: SWAP_REF_ABI, functionName: 'references', args: [vp.token1.addr] },
+        // each token's own level against the dollar token, for the depth count
+        { address: ref, abi: SWAP_REF_ABI, functionName: 'observePair', args: [vp.token0.addr, USDG, window] },
+        { address: ref, abi: SWAP_REF_ABI, functionName: 'observePair', args: [vp.token1.addr, USDG, window] },
+      ],
+      allowFailure: true,
+    })
+    if (here.status !== 'success' || ref0.status !== 'success' || ref1.status !== 'success') return null
+    // no curated average of the pair (a token with no reference, a reference removed): no swap
+    if (pair.status !== 'success') return { state: 'none', reason: 'The pools IBEX lists give no average price for these two tokens just now.' }
+    const avgOf = (cum: unknown) => { const c = cum as readonly bigint[]; return Math.floor(Number(c[1] - c[0]) / PRICE_REF_WINDOW_S) }
+    const avgTick = avgOf(pair.result)
+    // dollars per raw unit: the dollar token is a millionth; another token from its level against it
+    const usdOf = (tok: string, lvl: typeof lvl0): number | null =>
+      same(tok, USDG) ? 1e-6 : lvl.status === 'success' ? Math.pow(1.0001, avgOf(lvl.result)) / 1e6 : null
+    const [usd0, usd1] = [usdOf(vp.token0.addr, lvl0), usdOf(vp.token1.addr, lvl1)]
+    const refPools = [ref0.result, ref1.result].map((r) => ((r as readonly unknown[])[1] as string).toLowerCase())
+
+    const state = await client.multicall({
+      contracts: pools.flatMap((p) => [
+        { address: p.pool, abi: slotAbi(p), functionName: 'slot0' },
+        { address: p.pool, abi: POOL_FEE_ABI, functionName: 'fee' },
+        { address: p.pool, abi: POOL_LIQ_ABI, functionName: 'liquidity' },
+      ] as const),
+      allowFailure: false,
+    })
+    const read = new Map(pools.map((p, i) => [p.pool.toLowerCase(), {
+      spot: Number((state[i * 3] as readonly unknown[])[1]), liq: Number(state[i * 3 + 2] as bigint),
+      spacing: p.tickSpacing, net: new Map<number, number>(),
+    }] as const))
+    await readDepthNets(pools, read)
+    const candidates: SwapCandidate[] = []
+    pools.forEach((p, i) => {
+      const r = read.get(p.pool.toLowerCase())!
+      // the depth floor; a pool whose dollars cannot be counted is not a candidate
+      if (usd0 === null || usd1 === null || !(depthUsd(r, usd0, usd1) >= PRICE_REF_MIN_USD)) return
+      candidates.push({ pool: p, tick: r.spot, feePips: Number(state[i * 3 + 1] as number), liquidity: r.liq,
+                        isReference: refPools.includes(p.pool.toLowerCase()) })
+    })
+    if (candidates.length === 0) return { state: 'none', reason: 'The pools of these two tokens that IBEX lists are too thin to swap through just now.' }
+    return { state: 'ok', v4Tick: Number((here as { result: readonly unknown[] }).result[1]), avgTick, candidates }
+  } catch { return null }
+}
 
 /** Live tick and pool fee — what the zap needs to size the swap. The fee comes
  *  from the vault's own pool record rather than the pool, so the number we

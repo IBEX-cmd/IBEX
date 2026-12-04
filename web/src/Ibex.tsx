@@ -3,7 +3,7 @@ import { formatUnits, getAddress, keccak256, parseUnits, toBytes, toEventSelecto
 import { client } from './chain'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
-  fetchVaultPositions, fetchZapPoolState, fmtApr, fmtNetDay, GAS_BANK_WRITE_ABI, incomeApr,
+  fetchVaultPositions, fetchSwapVia, fetchZapPoolState, type SwapCandidate, type SwapVia, fmtApr, fmtNetDay, GAS_BANK_WRITE_ABI, incomeApr,
   DEPOSIT_VAULT, GAS_BANK2, VAULT2, VAULT2_ABI, VAULT2_TARGET, VAULT2_WRITE_ABI,
   canRefreshGauge, LISTING_ABI, loadCommunityPools, fetchPriceCheck, gapLimitPct, hubOf, isCuratedToken, isStockPool, netPctDay, PRICE_GAP_BLOCK_PCT, readUntrusted, type PriceCheck, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, allPools,
   STOP_DEFAULT_BPS, STOP_SLIPPAGE_MAX_BPS, STOP_SLIPPAGE_MIN_BPS,
@@ -14,7 +14,8 @@ import {
   fetchClosedPositions, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
 } from './vaultdata'
 import { usePools, usePoolsSettled } from './poollist'
-import { centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
+import { centeredRange, centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
+import { chooseSwapPool, planTwoPool, SwapDeclined } from './zap2'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, TRACK_GAS, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { AccountChanged, connect, disconnect, errText, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
@@ -24,6 +25,11 @@ const BandChart = lazy(() => import('./BandChart'))
 const Simulator = lazy(() => import('./Simulator'))
 import { ago, Brand, since } from './ui'
 import type { SimBand } from './Simulator'
+
+/** What the form's swap line and buttons work from. On a Uniswap V4 pool the swap runs in a
+ *  curated pool of the same pair (`via`), and `thin` says the floor sits close under the
+ *  expected fill: the price is moving against the seller and the swap may not go through. */
+type FormPlan = NonNullable<ReturnType<typeof planZap>> & { via?: SwapCandidate; thin?: boolean }
 
 /** Slippage floor on the zap's swap leg. 1% is loose enough to survive a
  *  block of drift on these books and tight enough to stop a sandwich. */
@@ -556,6 +562,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const [profile, setProfile] = useState<string | null>(null)
   const [zapOn, setZapOn] = useState(true)
   const [pool, setPool] = useState<{ tick: number; feePips: number; liquidity: number } | null>(null)
+  // a Uniswap V4 pool: the curated pools of its pair a swap can go through, re-read with the tick
+  const [via, setVia] = useState<SwapVia | null>(null)
   // shapes (leg D): expert mode only, V2 only; simple mode always mints spot
   const [shape, setShape] = useState<number>(STRATEGY_SPOT)
   const [shells, setShells] = useState(3)
@@ -603,7 +611,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     // emptied only for ANOTHER pool: a switch between simple and expert mode re-runs this effect
     // for the same pool, and emptying it there took "Match" and the swap offer away until the
     // next read landed, up to twenty seconds when that read failed (Verify, 2026-11-30)
-    if (poolOf.current !== vp.poolId) { setPool(null); poolOf.current = vp.poolId }
+    if (poolOf.current !== vp.poolId) { setPool(null); setVia(null); poolOf.current = vp.poolId }
     const want = ZAP || expert
     if (want) fetchZapPoolState(vp).then((s) => { if (live) setPool((prev) => s ?? prev) })   // a failed read keeps what the same pool last gave
     // keep the tick fresh while the form is open, in every mode: the zap plan, the
@@ -614,7 +622,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     const iv = want
       ? setInterval(() => { fetchZapPoolState(vp).then((s) => { if (live && s) setPool((prev) => prev && prev.tick === s.tick ? prev : s) }) }, 20_000)
       : null
-    return () => { live = false; if (iv) clearInterval(iv) }
+    const readVia = () => { fetchSwapVia(vp).then((v) => { if (live && v) setVia(v) }) }   // a failed read keeps the last one
+    const iv2 = ZAP && vp.venue === 'v4' ? (readVia(), setInterval(readVia, 20_000)) : null
+    return () => { live = false; if (iv) clearInterval(iv); if (iv2) clearInterval(iv2) }
   }, [vp, expert])
 
   // both modes start on the balanced recommendation. Simple mode re-selects it
@@ -835,9 +845,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // already fit closely enough that swapping would only burn fees.
   // `declined` is the planner's own reason for offering no swap (too much price impact —
   // gate 2 2026-09-17); shown where the swap line would be, so the missing button is explained
-  const [plan, declined] = useMemo((): [ReturnType<typeof planZap>, string | null] => {
-    // no swap is offered on a Uniswap V4 pool: the zap has no V4 router
-    if (!ZAP || vp.venue === 'v4' || !pool || bad || shape !== STRATEGY_SPOT) return [null, null]
+  const [plan, declined] = useMemo((): [FormPlan | null, string | null] => {
+    if (!ZAP || bad || shape !== STRATEGY_SPOT) return [null, null]
+    // a Uniswap V4 pool: the zap has no V4 router, so the swap runs in a curated pool of the pair
+    if (vp.venue === 'v4') return via ? planVia(via, a0, a1, vp.tickSpacing, effWidth) : [null, null]
+    if (!pool) return [null, null]
     try {
       return [planZap({
         bal0: a0, bal1: a1, tick: pool.tick, spacing: vp.tickSpacing,
@@ -845,11 +857,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         liquidity: pool.liquidity,
       }), null]
     } catch (e) { return [null, e instanceof ZapDeclined ? e.message : null] }
-  }, [pool, a0, a1, effWidth, vp, bad, shape])
+  }, [pool, via, a0, a1, effWidth, vp, bad, shape])
 
   const zapping = zapOn && plan !== null
   const zapTok = plan?.sellToken0 ? vp.token0 : vp.token1
   const zapGet = plan?.sellToken0 ? vp.token1 : vp.token0
+  // a Uniswap V4 pool: the swap runs somewhere else, and the form says where
+  const zapVia = plan?.via ? ` in the ${VENUE_LABEL[plan.via.pool.venue]} ${plan.via.pool.label} pool` : ''
 
   /** A zap that already went through, and the deposit legs it produced. A
    *  deposit can fail after the swap has settled — a rejected signature, a
@@ -864,8 +878,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const runZap = async (p: NonNullable<typeof plan>, feePips: number, deadline: bigint, step: (l: string) => void): Promise<[bigint, bigint]> => {
     const sell = p.sellToken0 ? vp.token0 : vp.token1
     const buy = p.sellToken0 ? vp.token1 : vp.token0
-    if (vp.venue === 'v4') throw new Error('No swap is available on a Uniswap V4 pool.')
-    const venue = ZAP_ROUTER[vp.venue]
+    // the pool the swap runs in: this one, or on a Uniswap V4 pool the curated pool the plan chose
+    const swapPool = p.via?.pool ?? vp
+    if (swapPool.venue === 'v4') throw new Error('No swap is available on a Uniswap V4 pool.')
+    const venue = ZAP_ROUTER[swapPool.venue]
     const allowance = await client.readContract({
       address: sell.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, ZAP!],
     }) as bigint
@@ -879,12 +895,17 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     const hash = await sendTx({
       address: ZAP!, abi: ZAP_ABI, functionName: 'zap',
       args: [sell.addr, buy.addr, p.amountIn, p.amountIn, venue.kind, venue.addr,
-             vp.venue === 'uni' ? feePips : vp.tickSpacing, p.minOut, deadline],
+             swapPool.venue === 'uni' ? feePips : swapPool.tickSpacing, p.minOut, deadline],
     }, { from: account, onSent: () => step('Swap sent · waiting for it to confirm'), onReceipt: (r) => { swapRcpt = r } }).catch((e) => {
       // the zap's own refusals in plain words (gate-2 review 2026-09-07)
       const n = revertName(e)
+      // through a curated pool the floor follows the 5-minute average: a retry at once meets the same average
+      if (n === 'Undersold' && p.via) throw new Error('The price moved against this swap by more than its 1% tolerance, so nothing was sold. Wait a few minutes, or bring both tokens.')
       if (n === 'Undersold') throw new Error('The price moved more than 1% while the swap was pending — nothing was sold. Try again.')
       if (n === 'Expired') throw new Error('The 20-minute deadline passed before the swap confirmed — nothing was sold. Try again.')
+      // a push between the pre-check and the block reverts the mined swap with no name to read (fork test 2026-12-04)
+      if (p.via && e instanceof Error && e.message.startsWith('Transaction reverted on-chain')) throw new Error(
+        'The swap did not go through, so nothing was sold. The price most likely moved against it by more than its 1% tolerance. Wait a few minutes, or bring both tokens.')
       throw e
     })
     // Read what the swap paid out of its own receipt. A balance delta would
@@ -944,15 +965,26 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       // hours old, and a stale tick sets a slippage floor that is loose in
       // exactly the direction an attacker wants.
       await refuseIfPriceOff(vp, depositGapPct, 'the swap')
-      const now = await fetchZapPoolState(vp)
-      if (!now) throw new Error('Could not read the pool price — try again')
-      const fresh = planZap({
-        bal0: a0, bal1: a1, tick: now.tick, spacing: vp.tickSpacing,
-        widthBps: effWidth, feePips: now.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
-        liquidity: now.liquidity,
-      })
+      let fresh: FormPlan | null, feeNow: number
+      if (vp.venue === 'v4') {
+        // everything again: the candidates and their depth, both tokens' references, the average, the V4 tick
+        const v = await fetchSwapVia(vp)
+        if (!v) throw new Error('Could not read the pool price — try again')
+        const [f, why] = planVia(v, a0, a1, vp.tickSpacing, effWidth)
+        if (!f && why) throw new Error(`${why} Nothing was sent.`)
+        fresh = f; feeNow = f?.via?.feePips ?? 0
+      } else {
+        const now = await fetchZapPoolState(vp)
+        if (!now) throw new Error('Could not read the pool price — try again')
+        fresh = planZap({
+          bal0: a0, bal1: a1, tick: now.tick, spacing: vp.tickSpacing,
+          widthBps: effWidth, feePips: now.feePips, slippageBps: ZAP_SLIPPAGE_BPS,
+          liquidity: now.liquidity,
+        })
+        feeNow = now.feePips
+      }
       if (fresh) {
-        ;[d0, d1] = await runZap(fresh, now.feePips, deadline, step)
+        ;[d0, d1] = await runZap(fresh, feeNow, deadline, step)
         // the form now shows the post-swap legs, so a retry after a failed
         // deposit (or a press of max) re-plans from what the wallet holds
         // and never sells a second slice (audit 2026-09-07)
@@ -1268,13 +1300,16 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           <span className="dim">
             {zapOn
               ? <>Swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol}
-                  {' '}→ {zapGet.symbol} first, so both sides fit. One extra signature.</>
+                  {' '}→ {zapGet.symbol} first{zapVia}, so both sides fit. One extra signature.</>
               : <>Your amounts don't match this band — the vault will refund what it can't use.</>}
           </span>
         </div>
       )}
       {!plan && declined && a0 > 0n && a1 > 0n && (
         <div className="zapnote"><span className="dim">{declined} The vault refunds what the band can&apos;t use.</span></div>
+      )}
+      {plan?.thin && zapOn && (
+        <div className="wrapnote">The price is moving against this swap, so it may not go through. If it does not, nothing is sold.</div>
       )}
       {!expert && recs && (
         <>
@@ -1573,7 +1608,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             )}
             <span className="dim depnote">
               {plan
-                ? <>Swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol} → {zapGet.symbol} first
+                ? <>Swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol} → {zapGet.symbol} first{zapVia}{' '}
                     and deposits both sides in a centred band — a normal, keeper-managed position.</>
                 : declined}
             </span>
@@ -1601,7 +1636,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             {zapping ? 'Balance & deposit' : 'Deposit both tokens'}{panicOn ? ' + panic sell' : ''}
           </button>
           <span className="dim depnote">
-            {zapping && 'Swaps first, then deposits both sides — two signatures plus approvals'}
+            {zapping && `Swaps first${zapVia}, then deposits both sides — two signatures plus approvals`}
           </span>
         </div>
       )}
@@ -1720,6 +1755,35 @@ function priceHolds(vp: VaultPool, c: PriceCheck | null, limitPct: number): bool
   if (c === null || c.state === 'failed' || c.state === 'held') return true
   if (c.state === 'none') return vp.venue === 'v4'
   return c.capHit === true || Math.abs(c.gapPct) >= gapLimitPct(c, limitPct)
+}
+
+/** The swap before a deposit into a Uniswap V4 pool (docs/design_v4_swap_in.md): planned in each
+ *  curated pool of the pair that can carry it, the band taken from the V4 pool's own tick; the
+ *  one to use chosen by rule 1. [plan, why there is none]: both null when the amounts already fit. */
+function planVia(via: SwapVia, bal0: bigint, bal1: bigint, spacing: number, widthBps: number): [FormPlan | null, string | null] {
+  if (via.state === 'none') return [null, via.reason]
+  const band = centeredRange(via.v4Tick, spacing, widthBps)
+  if (!band) return [null, null]
+  let why: string | null = null, fits = false
+  const planned = via.candidates.flatMap((c) => {
+    try {
+      const plan = planTwoPool({
+        bal0, bal1, v4Tick: via.v4Tick, ...band, swapTick: c.tick, swapFeePips: c.feePips,
+        swapLiquidity: c.liquidity, avgTick: via.avgTick, slippageBps: ZAP_SLIPPAGE_BPS,
+      })
+      if (plan === null) fits = true
+      return plan === null ? [] : [{ ...c, plan }]
+    } catch (e) {
+      if (!(e instanceof SwapDeclined)) throw e
+      why = e.message
+      return []
+    }
+  })
+  const chosen = chooseSwapPool(planned)
+  if (!chosen) return [null, fits ? null : why]
+  const { pool, tick, feePips, liquidity, isReference, plan } = chosen
+  return [{ sellToken0: plan.sellToken0, amountIn: plan.amountIn, minOut: plan.minOut, ...band,
+            via: { pool, tick, feePips, liquidity, isReference }, thin: plan.marginBps < ZAP_SLIPPAGE_BPS / 2 }, null]
 }
 
 /** The same check once more, at the moment money is about to move. The buttons rest on a reading
