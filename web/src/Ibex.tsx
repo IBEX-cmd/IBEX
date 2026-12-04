@@ -403,7 +403,9 @@ function ProfileCards({ recs, sel, onSel }: {
   )
 }
 
-interface Balances { eth: bigint; t0: bigint; t1: bigint }
+// unread0 / unread1: that token's balance could not be read (a community token whose balanceOf
+// failed or timed out), so t0 / t1 is a stand-in 0, not a balance
+interface Balances { eth: bigint; t0: bigint; t1: bigint; unread0?: boolean; unread1?: boolean }
 
 /** New-position form. Fill one side for a single-sided deposit, both for a
  *  classic centered deposit. Approvals run first, in the same click. */
@@ -1972,9 +1974,10 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
   // an amount above what the wallet can pay (its token, plus its ETH on the WETH side when paying
   // with ETH): said here and the button held, or the approvals go out and the add then fails with
   // a chain error (Checker's nit on 53598dd)
+  // a balance the page could not read is unknown, not zero: no verdict on that side (Checker on 5eb7422)
   const over = !balances ? null
-    : a0 > balances.t0 + plusEth(vp.token0) ? { tok: vp.token0, by: a0 - balances.t0 - plusEth(vp.token0) }
-    : a1 > balances.t1 + plusEth(vp.token1) ? { tok: vp.token1, by: a1 - balances.t1 - plusEth(vp.token1) }
+    : !balances.unread0 && a0 > balances.t0 + plusEth(vp.token0) ? { tok: vp.token0, by: a0 - balances.t0 - plusEth(vp.token0) }
+    : !balances.unread1 && a1 > balances.t1 + plusEth(vp.token1) ? { tok: vp.token1, by: a1 - balances.t1 - plusEth(vp.token1) }
     : null
   // unticked, with ETH that would cover it: the line says so
   const overWrappable = !!over && over.tok === wethTok && !payEth && ethSpendable >= over.by
@@ -2846,6 +2849,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
     eth: walletBal.eth,
     t0: walletBal.byToken[vp.token0.addr.toLowerCase()] ?? 0n,
     t1: walletBal.byToken[vp.token1.addr.toLowerCase()] ?? 0n,
+    unread0: walletBal.byToken[vp.token0.addr.toLowerCase()] === undefined,
+    unread1: walletBal.byToken[vp.token1.addr.toLowerCase()] === undefined,
   }), [walletBal])
 
   const byPool = useMemo(() => {
