@@ -1969,6 +1969,15 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
   const wethAmt = wethTok === vp.token0 ? a0 : a1
   const wethBal = (wethTok === vp.token0 ? balances?.t0 : balances?.t1) ?? 0n
   const wethGap = payEthOn && wethAmt > wethBal ? wethAmt - wethBal : 0n
+  // an amount above what the wallet can pay (its token, plus its ETH on the WETH side when paying
+  // with ETH): said here and the button held, or the approvals go out and the add then fails with
+  // a chain error (Checker's nit on 53598dd)
+  const over = !balances ? null
+    : a0 > balances.t0 + plusEth(vp.token0) ? { tok: vp.token0, by: a0 - balances.t0 - plusEth(vp.token0) }
+    : a1 > balances.t1 + plusEth(vp.token1) ? { tok: vp.token1, by: a1 - balances.t1 - plusEth(vp.token1) }
+    : null
+  // unticked, with ETH that would cover it: the line says so
+  const overWrappable = !!over && over.tok === wethTok && !payEth && ethSpendable >= over.by
 
   /** Typing one side fills the other at the band's ratio, with a touch over so
    *  rounding cannot leave it a hair short — the surplus comes straight back.
@@ -2110,7 +2119,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
     <div className="deprow opts editor">
       {row(vp.token0, v0, enter(0), balances?.t0)}
       {row(vp.token1, v1, enter(1), balances?.t1)}
-      <button className="act" disabled={bad || !!busy} onClick={submit}>Add</button>
+      <button className="act" disabled={bad || !!over || !!busy} onClick={submit}>Add</button>
       <span className="dim depnote">
         {!need ? 'Reading the pool price…'
           : priceBlocked ? (priceCheck === null ? 'Checking this pool\u2019s price against the market…'
@@ -2119,6 +2128,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
               : 'The vault cannot price this pool\u2019s tokens against the pools IBEX lists just now, so it takes no adds here.') + ' It is checked again every half minute. Withdrawing is not affected.'
             : priceCheck.state === 'none' ? 'IBEX has no pool deep enough to compare this pool\u2019s price with just now, so adds are off here. It is checked again every half minute. Withdrawing is not affected.'
             : 'This pool\u2019s price could not be checked against the market just now, so adds are off. It is tried again every half minute.')
+          : over ? `${fmt(over.by, over.tok.decimals, 6)} ${over.tok.symbol} more than your wallet holds — ${overWrappable ? 'tick Pay with ETH to wrap it from your ETH, or lower the amount' : 'lower the amount'}`
           : short ? `Add some ${short} too — at this price the band cannot mint without it`
           : clamped ? `Your ${clamped} balance caps this — the rest of the other side comes back`
           : 'Keeps the same band — whatever it cannot use comes straight back'}
