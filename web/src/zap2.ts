@@ -59,9 +59,9 @@ export function planTwoPool(a: {
   // rule 4: the swap pool must be at the curated average
   const off = Math.abs(a.swapTick - a.avgTick)
   if (!Number.isFinite(off) || off > SWAP_AVG_LIMIT_TICKS) throw new SwapDeclined(
-    `The pool this swap would go through is priced ${(Math.abs(Math.pow(1.0001, a.swapTick - a.avgTick) - 1) * 100).toFixed(1)}% away from the 5-minute average of the pools IBEX lists, more than the 1% a swap accepts.`)
+    `No swap just now: the swap pool's price is ${(Math.abs(Math.pow(1.0001, a.swapTick - a.avgTick) - 1) * 100).toFixed(1)}% from the 5-minute average (limit 1%). Wait a few minutes, or bring both tokens.`)
   const L = a.swapLiquidity
-  if (!(L > 0)) throw new SwapDeclined('The pool this swap would go through has no liquidity at its price just now.')
+  if (!(L > 0)) throw new SwapDeclined('No swap just now: the swap pool has no liquidity at its price.')
 
   const [b0, b1] = [Number(a.bal0), Number(a.bal1)]
   const r = bandRatio(a.v4Tick, a.tickLower, a.tickUpper)
@@ -82,7 +82,7 @@ export function planTwoPool(a: {
       : (r === Infinity ? b1 : (r * b1 - b0) / (r + f / fill))
     sold = Math.max(0, Math.min(sold, sellToken0 ? b0 : b1))
     const after = sqrtAfter(sp, sellToken0, sold, a.swapFeePips, L)
-    if (!(after > 0) || !Number.isFinite(after)) throw new SwapDeclined('This swap is too large for the pool it would go through.')
+    if (!(after > 0) || !Number.isFinite(after)) throw new SwapDeclined('This swap is too large for the swap pool. Use a smaller amount, or bring both tokens.')
     fill = sp * after
   }
   // Number() rounds to nearest: never plan to sell a wei more than is there
@@ -95,7 +95,7 @@ export function planTwoPool(a: {
   const after = sqrtAfter(sp, sellToken0, Number(amountIn), a.swapFeePips, L)
   const impact = Math.abs((after * after) / (sp * sp) - 1)
   if (impact * 10_000 > SWAP_MAX_IMPACT_BPS) throw new SwapDeclined(
-    `This swap would move the pool it goes through about ${(impact * 100).toFixed(1)}%, more than the ${SWAP_MAX_IMPACT_BPS / 100}% a swap accepts. Balance a smaller amount, or bring both tokens.`)
+    `This swap would move the swap pool's price about ${(impact * 100).toFixed(1)}% (limit ${SWAP_MAX_IMPACT_BPS / 100}%). Use a smaller amount, or bring both tokens.`)
 
   // rule 5: the floor is the tolerance under the BETTER of the live fill and the fill at the
   // average (same fee, same impact). A pool pushed against the seller inside rule 4's limit still

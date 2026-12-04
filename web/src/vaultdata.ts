@@ -2545,7 +2545,7 @@ export async function fetchSwapVia(vp: VaultPool): Promise<SwapVia | null> {
   if (vp.venue !== 'v4') return null
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const pools = VAULT_POOLS.filter((p) => p.venue !== 'v4' && same(p.token0.addr, vp.token0.addr) && same(p.token1.addr, vp.token1.addr))
-  if (pools.length === 0) return { state: 'none', reason: 'IBEX lists no up. or Uniswap V3 pool of these two tokens to swap through.' }
+  if (pools.length === 0) return { state: 'none', reason: 'No swap here: IBEX lists no up. or Uniswap V3 pool of these two tokens. Bring both tokens.' }
   try {
     const ref = await client.readContract({ address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'priceReference' })
     const window = [PRICE_REF_WINDOW_S, 0] as const
@@ -2563,7 +2563,7 @@ export async function fetchSwapVia(vp: VaultPool): Promise<SwapVia | null> {
     })
     if (here.status !== 'success' || ref0.status !== 'success' || ref1.status !== 'success') return null
     // no curated average of the pair (a token with no reference, a reference removed): no swap
-    if (pair.status !== 'success') return { state: 'none', reason: 'The pools IBEX lists give no average price for these two tokens just now.' }
+    if (pair.status !== 'success') return { state: 'none', reason: 'No swap just now: no average price for these two tokens. Bring both tokens, or try later.' }
     const avgOf = (cum: unknown) => { const c = cum as readonly bigint[]; return Math.floor(Number(c[1] - c[0]) / PRICE_REF_WINDOW_S) }
     const avgTick = avgOf(pair.result)
     // dollars per raw unit: the dollar token is a millionth; another token from its level against it
@@ -2593,7 +2593,7 @@ export async function fetchSwapVia(vp: VaultPool): Promise<SwapVia | null> {
       candidates.push({ pool: p, tick: r.spot, feePips: Number(state[i * 3 + 1] as number), liquidity: r.liq,
                         isReference: refPools.includes(p.pool.toLowerCase()) })
     })
-    if (candidates.length === 0) return { state: 'none', reason: 'The pools of these two tokens that IBEX lists are too thin to swap through just now.' }
+    if (candidates.length === 0) return { state: 'none', reason: 'No swap just now: the pools of these two tokens are too thin. Bring both tokens.' }
     return { state: 'ok', v4Tick: Number((here as { result: readonly unknown[] }).result[1]), avgTick, candidates }
   } catch { return null }
 }

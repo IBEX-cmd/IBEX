@@ -208,9 +208,9 @@ function V4ListingConditions() {
       <strong>A Uniswap V4 pool has more conditions:</strong> it must have no hook, a fixed fee
       of 1% or less, and two tokens that IBEX already has a price for from the pools it chose
       itself; a pool that holds ETH itself rather than WETH cannot be listed. Listing one takes
-      two transactions: the first registers the pool with IBEX, the second lists it. A stop and a
-      panic sell are not available on a Uniswap V4 pool, and the swap before a deposit is offered
-      only when IBEX lists an up. or Uniswap V3 pool of the same two tokens to run it in. The price
+      two transactions: the first registers the pool with IBEX, the second lists it. A Uniswap V4 pool
+      has no stop and no panic sell. The swap before a deposit runs in an up. or Uniswap V3 pool
+      of the same two tokens, if IBEX lists one. The price
       limits are tighter there too: the app takes no deposit, and the keeper moves no band, while
       the pool&apos;s price is further from the market than half the band&apos;s width or than the
       pool&apos;s own limit, whichever is less. That limit depends on the fees of the pools
@@ -1039,9 +1039,9 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>Uniswap V4</strong> pools earn swap fees only, like Uniswap V3: no gauge and
-          no emissions. Three things are different. The zap does not swap in the V4 pool: it swaps in an
-          up. or Uniswap V3 pool of the same two tokens that IBEX lists, when there is one deep enough.
-          When there is none you bring the tokens the band needs yourself, and
+          no emissions. Three things are different. The zap swaps in an up. or Uniswap V3 pool of
+          the same two tokens, not in the V4 pool. If IBEX lists none that is deep enough, you
+          bring both tokens yourself, and
           anything it cannot use comes back in the same transaction. A sell order cannot
           carry a stop and a band cannot carry a panic sell. And the vault compares a V4
           pool&apos;s price with the price of the same tokens in the other pools IBEX lists:
@@ -1253,9 +1253,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           needs, the app offers to sell the difference for you first. It works
           out the exact split the band requires, sells that slice on the pool's
           own router, and hands both sides straight back to your wallet — then
-          the deposit runs as normal. It costs one extra signature. For a Uniswap V4
-          pool the slice is sold in an up. or Uniswap V3 pool of the same two tokens that IBEX
-          lists; when there is none deep enough, no zap is offered there.
+          the deposit runs as normal. It costs one extra signature. On a Uniswap V4
+          pool the swap runs in an up. or Uniswap V3 pool of the same two tokens. If IBEX lists
+          none that is deep enough, there is no zap.
         </p>
         <p>
           Two things about it are worth knowing. It is a separate contract that

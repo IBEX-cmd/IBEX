@@ -76,7 +76,7 @@ declined(() => planTwoPool({ ...base, bal0: 10_000n * E18, bal1: 0n, avgTick: Na
 ok(planTwoPool({ ...base, bal0: 10_000n * E18, bal1: 0n, swapTick: T - 100 }) !== null, 'exactly 100 ticks is inside the limit')
 
 // ---- rule 3: a thin swap pool is declined at 3% impact; a pool with no liquidity is declined
-declined(() => planTwoPool({ ...base, bal0: 10_000n * E18, bal1: 0n, swapLiquidity: 2e16 }), /move the pool it goes through/, 'thin swap pool')
+declined(() => planTwoPool({ ...base, bal0: 10_000n * E18, bal1: 0n, swapLiquidity: 2e16 }), /move the swap pool's price/, 'thin swap pool')
 declined(() => planTwoPool({ ...base, bal0: 10_000n * E18, bal1: 0n, swapLiquidity: 0 }), /no liquidity/, 'empty swap pool')
 // with impact inside the limit the fill is worse than the price less the fee, and the ratio still holds
 {

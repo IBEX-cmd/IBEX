@@ -900,12 +900,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       // the zap's own refusals in plain words (gate-2 review 2026-09-07)
       const n = revertName(e)
       // through a curated pool the floor follows the 5-minute average: a retry at once meets the same average
-      if (n === 'Undersold' && p.via) throw new Error('The price moved against this swap by more than its 1% tolerance, so nothing was sold. Wait a few minutes, or bring both tokens.')
+      if (n === 'Undersold' && p.via) throw new Error('The price moved more than 1% against this swap. Nothing was sold. Wait a few minutes, or bring both tokens.')
       if (n === 'Undersold') throw new Error('The price moved more than 1% while the swap was pending — nothing was sold. Try again.')
       if (n === 'Expired') throw new Error('The 20-minute deadline passed before the swap confirmed — nothing was sold. Try again.')
       // a push between the pre-check and the block reverts the mined swap with no name to read (fork test 2026-12-04)
       if (p.via && e instanceof Error && e.message.startsWith('Transaction reverted on-chain')) throw new Error(
-        'The swap did not go through, so nothing was sold. The price most likely moved against it by more than its 1% tolerance. Wait a few minutes, or bring both tokens.')
+        'The swap did not go through. Nothing was sold. Wait a few minutes, or bring both tokens.')
       throw e
     })
     // Read what the swap paid out of its own receipt. A balance delta would
@@ -1309,7 +1309,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <div className="zapnote"><span className="dim">{declined} The vault refunds what the band can&apos;t use.</span></div>
       )}
       {plan?.thin && zapOn && (
-        <div className="wrapnote">The price is moving against this swap, so it may not go through. If it does not, nothing is sold.</div>
+        <div className="wrapnote">The price is moving against this swap. It may not go through; if so, nothing is sold.</div>
       )}
       {!expert && recs && (
         <>
@@ -1608,8 +1608,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             )}
             <span className="dim depnote">
               {plan
-                ? <>Swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol} → {zapGet.symbol} first{zapVia}{' '}
-                    and deposits both sides in a centred band — a normal, keeper-managed position.</>
+                ? plan.via
+                  ? <>Swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol} → {zapGet.symbol}{zapVia},
+                      then deposits both sides in a centred band.</>
+                  : <>Swaps {fmt(plan.amountIn, zapTok.decimals, showDecs(zapTok.decimals))} {zapTok.symbol} → {zapGet.symbol} first{' '}
+                      and deposits both sides in a centred band — a normal, keeper-managed position.</>
                 : declined}
             </span>
           </div>
