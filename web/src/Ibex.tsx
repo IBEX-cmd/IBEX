@@ -1357,7 +1357,21 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </>
       )}
       {!expert && !recs && (
-        <span className="dim recnote">No recommendation data for this pool yet — using 2% / 15 min defaults.</span>
+        <>
+          {/* no cards to pick from (a community pool gets no recommendation): the width and the delay
+              are settable here, or simple mode had no band choice at all (owner, 2026-12-04) */}
+          <span className="dim recnote">No recommended bands for this pool yet. The band is 2% wide with a 15-minute delay unless you set your own.</span>
+          <div className="deprow opts">
+            <label><span>Your own width %</span>
+              <input value={own ? widthPct : ''} placeholder="2"
+                onChange={(e) => { const v = num(e.target.value); if (v === '') { setOwn(false); setWidthPct('2'); setDelay(900); return } setWidthPct(v); setOwn(true) }}
+                inputMode="decimal" /></label>
+            {own && (
+              <label><span>Rebalance delay</span>
+                <DelayField s={delay} onChange={(s) => setDelay(s)} /></label>
+            )}
+          </div>
+        </>
       )}
       {expert && (
         <>
