@@ -287,7 +287,7 @@ export async function sendTx(req: {
   // between two steps would sign the rest while the page still counts for the first (a swap's
   // proceeds read for the wrong address; Auditor, 2026-12-04). Stop instead.
   if (opts?.from && opts.from.toLowerCase() !== account.toLowerCase()) throw new AccountChanged(
-    'The account in your wallet changed after this started, so it stopped here. Nothing more was sent. Start again with the account you want to use.')
+    'Your wallet account changed, so this stopped. Nothing more was sent. Start again with the account you want.')
   await ensureChain(p)
   /* eslint-disable @typescript-eslint/no-explicit-any */
   if (opts?.blindGas) {

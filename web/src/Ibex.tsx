@@ -1047,7 +1047,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           console.error('panic sell after deposit', { attempt, blind, id: String(id), tick: panicTick }, e)
           // the account was switched after the deposit: final, and said in its own words (the general
           // sentence is cut at 80 characters below and says "nothing more was sent" after a deposit that was)
-          if (e instanceof AccountChanged) throw new Error('Deposited, but the panic sell was not set: the account in your wallet changed after the deposit. Switch back to the account that deposited and set it from the card.')
+          if (e instanceof AccountChanged) throw new Error('Deposited, but the panic sell was not set because your wallet account changed. Switch back and set it from the card.')
           const said = shapeRefusal(e)
           const declined = isUserRejection(e)
           // a stop refusal, the user's own no, or a transaction already sent is final; anything
@@ -1731,7 +1731,7 @@ async function refuseIfPriceOff(vp: VaultPool, limitPct: number, what: string): 
   if (!priceChecked(vp)) return
   if (priceHolds(vp, await fetchPriceCheck(vp), limitPct)) throw new Error(
     // under 200 characters with the longest step name: the status line cuts a message there (errText)
-    `This pool\u2019s price is too far from the market price in the pools IBEX lists, or could not be checked, so it stopped before ${what}. Nothing more was sent.`)
+    `This pool\u2019s price moved too far from the market price, or could not be checked. Stopped before ${what}; nothing more was sent.`)
 }
 
 /** Why an owner's own rebalance is held on a community pool, or '' when it is not: a rebalance
