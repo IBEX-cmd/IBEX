@@ -1957,6 +1957,19 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
   const [priceCheck, priceBlocked] = usePriceCheck(vp, addGapPct)
   const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || !need || !!short || priceBlocked
 
+  // "Pay with ETH", as on the new-position form (owner, 2026-12-04: a wallet holding ETH and no
+  // WETH could not add to a WETH pool): the wallet's ETH, less a little for gas, counts on the
+  // WETH side, and the add wraps what it needs beyond the wallet's WETH first, as one more signature
+  const wethTok = hubOf(vp.token0) === 'WETH' ? vp.token0
+    : hubOf(vp.token1) === 'WETH' ? vp.token1 : null
+  const [payEth, setPayEth] = useState(true)
+  const ethSpendable = balances && balances.eth > GAS_DUST ? balances.eth - GAS_DUST : 0n
+  const payEthOn = !!wethTok && payEth && ethSpendable > 0n
+  const plusEth = (tok: { symbol: string }) => (tok === wethTok && payEthOn ? ethSpendable : 0n)
+  const wethAmt = wethTok === vp.token0 ? a0 : a1
+  const wethBal = (wethTok === vp.token0 ? balances?.t0 : balances?.t1) ?? 0n
+  const wethGap = payEthOn && wethAmt > wethBal ? wethAmt - wethBal : 0n
+
   /** Typing one side fills the other at the band's ratio, with a touch over so
    *  rounding cannot leave it a hair short — the surplus comes straight back.
    *  Clamped to what the wallet actually holds: a short counterpart still adds,
@@ -1966,7 +1979,8 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
     setClamped('')
     if (sqrtP === undefined || !need || !(need.amount0 > 0) || !(need.amount1 > 0)) return
     const [mineTok, otherTok] = side === 0 ? [vp.token0, vp.token1] : [vp.token1, vp.token0]
-    const bal = side === 0 ? balances?.t1 : balances?.t0
+    const held = side === 0 ? balances?.t1 : balances?.t0
+    const bal = held === undefined ? undefined : held + plusEth(otherTok)
     // No autofill until balances are known. Near a band edge the honest ask for
     // the vanishing side is genuinely enormous, and the clamp below is what
     // keeps it sane — without it that number reaches the field and the
@@ -2021,6 +2035,18 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
     if (lacks) throw new Error(
       `The price moved — this band now needs more ${lacks} than you entered. Close and reopen Add funds to re-price.`)
 
+    // wrap what the WETH side needs beyond the wallet's WETH, from the LIVE balances: a retry
+    // after a failed add must not wrap a second time on stale numbers
+    if (payEthOn && wethTok && wethAmt > 0n) {
+      const live = await client.readContract({ address: wethTok.addr, abi: ERC20_ABI, functionName: 'balanceOf', args: [account] }) as bigint
+      if (wethAmt > live) {
+        const gap = wethAmt - live
+        const eth = await client.getBalance({ address: account })
+        if (eth < gap + GAS_DUST) throw new Error(`${fmt(gap, 18, 6)} WETH short and not enough ETH to wrap it — lower the amount.`)
+        await sendTx({ address: wethTok.addr, abi: ERC20_ABI, functionName: 'deposit', value: gap }, { from: account })
+      }
+    }
+
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
     const target = VAULT2_TARGET
     for (const [amt, tok] of [[a0, vp.token0], [a1, vp.token1]] as const) {
@@ -2057,7 +2083,11 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
   })
 
   const row = (tok: { symbol: string; decimals: number }, val: string,
-               set: (s: string) => void, bal: bigint | undefined) => (
+               set: (s: string) => void, bal: bigint | undefined) => {
+    // the WETH side, paying with ETH: the wallet's ETH counts, and Max takes both
+    const eth = plusEth(tok)
+    const total = bal !== undefined ? bal + eth : undefined
+    return (
     <label>
       <span>{tok.symbol}</span>
       {/* frozen while a submit is in flight: the amounts being signed are the
@@ -2066,13 +2096,15 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
         onChange={(e) => set(num(e.target.value))} />
       <span className="balrow dim">
         Balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
-        {bal !== undefined && bal > 0n && (
+        {eth > 0n && bal !== undefined && <> + {fmt(eth, 18, 4)} ETH</>}
+        {total !== undefined && total > 0n && (
           <button className="linkbtn" disabled={!!busy}
-            onClick={() => set(formatUnits(bal, tok.decimals))}>Max</button>
+            onClick={() => set(formatUnits(total, tok.decimals))}>Max</button>
         )}
       </span>
     </label>
-  )
+    )
+  }
 
   return (
     <div className="deprow opts editor">
@@ -2094,6 +2126,21 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
           ? <> · the vault&apos;s fees could not be read right now: an add may carry a fee</>
           : charged(fees, 'entryBps') > 0 && <> · entry fee: {bpsPct(fees.entryBps)}% of what this add takes from your wallet</>)}
       </span>
+      {wethTok && balances && balances.eth > GAS_DUST && (
+        <div className="zapnote">
+          <label className="check">
+            <input type="checkbox" checked={payEth} disabled={!!busy} onChange={(e) => setPayEth(e.target.checked)} />
+            Pay with ETH
+          </label>
+          <span className="dim">
+            {wethGap > 0n
+              ? <>Wraps {fmt(wethGap, 18, 6)} ETH → WETH first, so the add has what it needs. One extra signature.</>
+              : payEthOn
+              ? <>Your ETH counts toward the WETH side; whatever the add needs beyond your WETH is wrapped first.</>
+              : <>The WETH side comes from your WETH balance only.</>}
+          </span>
+        </div>
+      )}
     </div>
   )
 }

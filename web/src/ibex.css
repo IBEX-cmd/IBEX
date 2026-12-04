@@ -243,6 +243,9 @@ button.act.newpos { margin-left: 12px; }
 .zapnote { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; font-size: 13px; }
 .zapnote .check { flex: none; }
 .zapnote .dim { font-size: 13px; }
+/* inside the Add funds row: its own line, and the checkbox not at the amount fields' width */
+.deprow .zapnote { flex-basis: 100%; }
+.deprow.opts .zapnote .check input { width: auto; }
 .editor { border-top: 1px dashed var(--ib-line, #1e2b25); padding-top: 12px; margin-top: 10px; }
 .posact { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 11px; }
 .stopedit { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
