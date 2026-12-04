@@ -971,7 +971,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         const v = await fetchSwapVia(vp)
         if (!v) throw new Error('Could not read the pool price — try again')
         const [f, why] = planVia(v, a0, a1, vp.tickSpacing, effWidth)
-        if (!f && why) throw new Error(`${why} Nothing was sent.`)
+        if (!f && why) throw new Error(`${why} Nothing more was sent.`)
         fresh = f; feeNow = f?.via?.feePips ?? 0
       } else {
         const now = await fetchZapPoolState(vp)

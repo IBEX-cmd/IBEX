@@ -2538,14 +2538,15 @@ export type SwapVia =
 
 /** The curated up. and Uniswap V3 pools of a V4 pool's own pair that may carry the swap, with the
  *  curated 5-minute average of the pair (the price reference the pool's facade reads) and the V4
- *  pool's tick. Left out here: a community pool (never a candidate), a pool under the depth floor
+ *  pool's tick. Left out here: a community pool (never a candidate), a pool the vault has delisted, a pool under the depth floor
  *  a price reference must pass (PRICE_REF_MIN_USD, the keeper's count). The planner applies the
  *  rest (zap2.ts). Null when a read failed: the caller keeps what it had. */
 export async function fetchSwapVia(vp: VaultPool): Promise<SwapVia | null> {
   if (vp.venue !== 'v4') return null
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const pools = VAULT_POOLS.filter((p) => p.venue !== 'v4' && same(p.token0.addr, vp.token0.addr) && same(p.token1.addr, vp.token1.addr))
-  if (pools.length === 0) return { state: 'none', reason: 'No swap here: IBEX lists no up. or Uniswap V3 pool of these two tokens. Bring both tokens.' }
+  const unlisted = { state: 'none', reason: 'No swap here: IBEX lists no up. or Uniswap V3 pool of these two tokens. Bring both tokens.' } as const
+  if (pools.length === 0) return unlisted
   try {
     const ref = await client.readContract({ address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'priceReference' })
     const window = [PRICE_REF_WINDOW_S, 0] as const
@@ -2577,22 +2578,30 @@ export async function fetchSwapVia(vp: VaultPool): Promise<SwapVia | null> {
         { address: p.pool, abi: slotAbi(p), functionName: 'slot0' },
         { address: p.pool, abi: POOL_FEE_ABI, functionName: 'fee' },
         { address: p.pool, abi: POOL_LIQ_ABI, functionName: 'liquidity' },
+        // still listed on the vault: removePool, the brake for one pool, takes it out of the swap path too (Checker, 2026-12-04)
+        { address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [p.poolId] },
       ] as const),
       allowFailure: false,
     })
+    const N = 4
     const read = new Map(pools.map((p, i) => [p.pool.toLowerCase(), {
-      spot: Number((state[i * 3] as readonly unknown[])[1]), liq: Number(state[i * 3 + 2] as bigint),
+      spot: Number((state[i * N] as readonly unknown[])[1]), liq: Number(state[i * N + 2] as bigint),
       spacing: p.tickSpacing, net: new Map<number, number>(),
     }] as const))
     await readDepthNets(pools, read)
     const candidates: SwapCandidate[] = []
+    let listed = 0
     pools.forEach((p, i) => {
       const r = read.get(p.pool.toLowerCase())!
+      const cfg = state[i * N + 3] as readonly unknown[]
+      if (cfg[5] !== true || !same(cfg[0] as string, p.pool)) return
+      listed++
       // the depth floor; a pool whose dollars cannot be counted is not a candidate
       if (usd0 === null || usd1 === null || !(depthUsd(r, usd0, usd1) >= PRICE_REF_MIN_USD)) return
-      candidates.push({ pool: p, tick: r.spot, feePips: Number(state[i * 3 + 1] as number), liquidity: r.liq,
+      candidates.push({ pool: p, tick: r.spot, feePips: Number(state[i * N + 1] as number), liquidity: r.liq,
                         isReference: refPools.includes(p.pool.toLowerCase()) })
     })
+    if (listed === 0) return unlisted
     if (candidates.length === 0) return { state: 'none', reason: 'No swap just now: the pools of these two tokens are too thin. Bring both tokens.' }
     return { state: 'ok', v4Tick: Number((here as { result: readonly unknown[] }).result[1]), avgTick, candidates }
   } catch { return null }
