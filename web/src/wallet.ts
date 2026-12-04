@@ -273,6 +273,9 @@ export async function disconnect() {
 
 /** Simulate → sign → wait for the receipt. Simulation first means a revert
  *  surfaces as a readable reason before the wallet ever pops. */
+/** sendTx's refusal when the wallet's account is no longer the one a run began with */
+export class AccountChanged extends Error {}
+
 export async function sendTx(req: {
   address: Address; abi: Abi; functionName: string
   args?: readonly unknown[]; value?: bigint
@@ -283,7 +286,7 @@ export async function sendTx(req: {
   // swap, deposit). The wallet signs with whichever account is selected NOW, so an account switched
   // between two steps would sign the rest while the page still counts for the first (a swap's
   // proceeds read for the wrong address; Auditor, 2026-12-04). Stop instead.
-  if (opts?.from && opts.from.toLowerCase() !== account.toLowerCase()) throw new Error(
+  if (opts?.from && opts.from.toLowerCase() !== account.toLowerCase()) throw new AccountChanged(
     'The account in your wallet changed after this started, so it stopped here. Nothing more was sent. Start again with the account you want to use.')
   await ensureChain(p)
   /* eslint-disable @typescript-eslint/no-explicit-any */

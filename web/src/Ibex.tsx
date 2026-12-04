@@ -16,7 +16,7 @@ import {
 import { usePools, usePoolsSettled } from './poollist'
 import { centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, TRACK_GAS, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
-import { connect, disconnect, errText, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
+import { AccountChanged, connect, disconnect, errText, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
 // the chart library is its own chunk, fetched the first time a chart opens
@@ -1045,6 +1045,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           sentStop = true
         } catch (e) {
           console.error('panic sell after deposit', { attempt, blind, id: String(id), tick: panicTick }, e)
+          // the account was switched after the deposit: final, and said in its own words (the general
+          // sentence is cut at 80 characters below and says "nothing more was sent" after a deposit that was)
+          if (e instanceof AccountChanged) throw new Error('Deposited, but the panic sell was not set: the account in your wallet changed after the deposit. Switch back to the account that deposited and set it from the card.')
           const said = shapeRefusal(e)
           const declined = isUserRejection(e)
           // a stop refusal, the user's own no, or a transaction already sent is final; anything
