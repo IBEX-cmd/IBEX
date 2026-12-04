@@ -943,7 +943,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       // Re-price against the live tick. The displayed quote can be minutes or
       // hours old, and a stale tick sets a slippage floor that is loose in
       // exactly the direction an attacker wants.
-      await refuseIfPriceOff(vp, depositGapPct, 'swap')
+      await refuseIfPriceOff(vp, depositGapPct, 'the swap')
       const now = await fetchZapPoolState(vp)
       if (!now) throw new Error('Could not read the pool price — try again')
       const fresh = planZap({
@@ -978,7 +978,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                      { from: account, onSent: () => step('Approval sent · waiting for it to confirm') })
       }
     }
-    await refuseIfPriceOff(vp, depositGapPct, 'deposit')
+    await refuseIfPriceOff(vp, depositGapPct, 'the deposit')
     step('Deposit · confirm in your wallet')
     let depositRcpt: TransactionReceipt | undefined
     const sent = { from: account, onSent: () => step('Deposit sent · waiting for it to confirm'), onReceipt: (r: TransactionReceipt) => { depositRcpt = r } }
@@ -1080,7 +1080,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                      { from: account, onSent: () => step('Approval sent · waiting for it to confirm') })
       }
     }
-    await refuseIfPriceOff(vp, depositGapPct, 'deposit')
+    await refuseIfPriceOff(vp, depositGapPct, 'the deposit')
     step('Deposit · confirm in your wallet')
     const expiry = shape === STRATEGY_LIMIT && expiryH !== ''
       ? BigInt(Math.floor(Date.now() / 1000) + Math.round(Number(expiryH) * 3600)) : 0n
@@ -1731,7 +1731,7 @@ async function refuseIfPriceOff(vp: VaultPool, limitPct: number, what: string): 
   if (!priceChecked(vp)) return
   if (priceHolds(vp, await fetchPriceCheck(vp), limitPct)) throw new Error(
     // under 200 characters with the longest step name: the status line cuts a message there (errText)
-    `This pool\u2019s price is too far from the market price in the pools IBEX lists, or could not be checked, so it stopped before the ${what}. Nothing more was sent.`)
+    `This pool\u2019s price is too far from the market price in the pools IBEX lists, or could not be checked, so it stopped before ${what}. Nothing more was sent.`)
 }
 
 /** Why an owner's own rebalance is held on a community pool, or '' when it is not: a rebalance
@@ -1949,7 +1949,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
         await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [target.address, amt] }, { from: account })
       }
     }
-    await refuseIfPriceOff(vp, addGapPct, 'add')
+    await refuseIfPriceOff(vp, addGapPct, 'adding the funds')
     try {
       await sendTx({
         ...target, functionName: 'increaseLiquidity',
