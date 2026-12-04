@@ -271,11 +271,11 @@ export async function disconnect() {
   if (p && p === wcProvider) { try { await wcProvider!.disconnect() } catch { /* session already gone */ } }
 }
 
-/** Simulate → sign → wait for the receipt. Simulation first means a revert
- *  surfaces as a readable reason before the wallet ever pops. */
 /** sendTx's refusal when the wallet's account is no longer the one a run began with */
 export class AccountChanged extends Error {}
 
+/** Simulate → sign → wait for the receipt. Simulation first means a revert
+ *  surfaces as a readable reason before the wallet ever pops. */
 export async function sendTx(req: {
   address: Address; abi: Abi; functionName: string
   args?: readonly unknown[]; value?: bigint
