@@ -1730,7 +1730,8 @@ function priceHolds(vp: VaultPool, c: PriceCheck | null, limitPct: number): bool
 async function refuseIfPriceOff(vp: VaultPool, limitPct: number, what: string): Promise<void> {
   if (!priceChecked(vp)) return
   if (priceHolds(vp, await fetchPriceCheck(vp), limitPct)) throw new Error(
-    `This pool\u2019s price is no longer close enough to the market price of these tokens in the pools IBEX lists, or could not be checked just now, so it stopped before the ${what}. Nothing more was sent; what you approved or swapped so far is still in your wallet. Close and reopen the form to see the price.`)
+    // under 200 characters with the longest step name: the status line cuts a message there (errText)
+    `This pool\u2019s price is too far from the market price in the pools IBEX lists, or could not be checked, so it stopped before the ${what}. Nothing more was sent.`)
 }
 
 /** Why an owner's own rebalance is held on a community pool, or '' when it is not: a rebalance
