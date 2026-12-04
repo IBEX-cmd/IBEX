@@ -1360,7 +1360,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <>
           {/* no cards to pick from (a community pool gets no recommendation): the width and the delay
               are settable here, or simple mode had no band choice at all (owner, 2026-12-04) */}
-          <span className="dim recnote">No recommended bands for this pool yet. The band is 2% wide with a 15-minute delay unless you set your own.</span>
+          <span className="dim recnote">No recommended bands for this pool yet. The band is 2% wide with a 15-minute delay unless you set your own below.</span>
           <div className="deprow opts">
             {/* a width or a delay set in expert mode stays set on the way back here, with `own` still
                 false: show what will be minted, not an empty field over a note saying 2% (Checker, 2026-12-04) */}
