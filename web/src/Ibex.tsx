@@ -828,7 +828,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     const gap = wethAmt - live
     const eth = await client.getBalance({ address: account })
     if (eth < gap + GAS_DUST) throw new Error(`${fmt(gap, 18, 6)} WETH short and not enough ETH to wrap it — lower the amount.`)
-    await sendTx({ address: wethTok.addr, abi: ERC20_ABI, functionName: 'deposit', value: gap })
+    await sendTx({ address: wethTok.addr, abi: ERC20_ABI, functionName: 'deposit', value: gap }, { from: account })
   }
 
   // What the band actually needs versus what was typed. Null when the amounts
@@ -872,7 +872,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     if (allowance < p.amountIn) {
       step(`Approve ${sell.symbol} for the swap · confirm in your wallet`)
       await sendTx({ address: sell.addr, abi: ERC20_ABI, functionName: 'approve', args: [ZAP!, p.amountIn] },
-                   { onSent: () => step('Approval sent · waiting for it to confirm') })
+                   { from: account, onSent: () => step('Approval sent · waiting for it to confirm') })
     }
     step('Swap · confirm in your wallet')
     let swapRcpt: TransactionReceipt | undefined
@@ -880,7 +880,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       address: ZAP!, abi: ZAP_ABI, functionName: 'zap',
       args: [sell.addr, buy.addr, p.amountIn, p.amountIn, venue.kind, venue.addr,
              vp.venue === 'uni' ? feePips : vp.tickSpacing, p.minOut, deadline],
-    }, { onSent: () => step('Swap sent · waiting for it to confirm'), onReceipt: (r) => { swapRcpt = r } }).catch((e) => {
+    }, { from: account, onSent: () => step('Swap sent · waiting for it to confirm'), onReceipt: (r) => { swapRcpt = r } }).catch((e) => {
       // the zap's own refusals in plain words (gate-2 review 2026-09-07)
       const n = revertName(e)
       if (n === 'Undersold') throw new Error('The price moved more than 1% while the swap was pending — nothing was sold. Try again.')
@@ -943,6 +943,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       // Re-price against the live tick. The displayed quote can be minutes or
       // hours old, and a stale tick sets a slippage floor that is loose in
       // exactly the direction an attacker wants.
+      await refuseIfPriceOff(vp, depositGapPct, 'swap')
       const now = await fetchZapPoolState(vp)
       if (!now) throw new Error('Could not read the pool price — try again')
       const fresh = planZap({
@@ -974,12 +975,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       if (allowance < amt) {
         step(`Approve ${tok.symbol} for the deposit · confirm in your wallet`)
         await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [DEPOSIT_VAULT, amt] },
-                     { onSent: () => step('Approval sent · waiting for it to confirm') })
+                     { from: account, onSent: () => step('Approval sent · waiting for it to confirm') })
       }
     }
+    await refuseIfPriceOff(vp, depositGapPct, 'deposit')
     step('Deposit · confirm in your wallet')
     let depositRcpt: TransactionReceipt | undefined
-    const sent = { onSent: () => step('Deposit sent · waiting for it to confirm'), onReceipt: (r: TransactionReceipt) => { depositRcpt = r } }
+    const sent = { from: account, onSent: () => step('Deposit sent · waiting for it to confirm'), onReceipt: (r: TransactionReceipt) => { depositRcpt = r } }
     // a vault refusal in plain words (the raw "reverted with signature 0x…"
     // is what the user saw for a pool with too short an observation ring)
     const plain = (e: unknown) => { const s = depositRefusal(e, 'Press max again to re-price, then try again.'); throw s ? new Error(s) : e }
@@ -1039,7 +1041,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         const blind = attempt >= 2
         try {
           await sendTx({ address: VAULT2!, abi: VAULT2_WRITE_ABI, functionName: 'setStop', args: [id, panicTick!, STOP_DEFAULT_BPS] },
-                       { onSent: () => { broadcast = true; step('Panic sell sent · waiting for it to confirm') }, ...(blind ? { blindGas: 400_000n } : {}) })
+                       { from: account, onSent: () => { broadcast = true; step('Panic sell sent · waiting for it to confirm') }, ...(blind ? { blindGas: 400_000n } : {}) })
           sentStop = true
         } catch (e) {
           console.error('panic sell after deposit', { attempt, blind, id: String(id), tick: panicTick }, e)
@@ -1072,9 +1074,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       if (allowance < amt) {
         step(`Approve ${tok.symbol} for the deposit · confirm in your wallet`)
         await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [VAULT2!, amt] },
-                     { onSent: () => step('Approval sent · waiting for it to confirm') })
+                     { from: account, onSent: () => step('Approval sent · waiting for it to confirm') })
       }
     }
+    await refuseIfPriceOff(vp, depositGapPct, 'deposit')
     step('Deposit · confirm in your wallet')
     const expiry = shape === STRATEGY_LIMIT && expiryH !== ''
       ? BigInt(Math.floor(Date.now() / 1000) + Math.round(Number(expiryH) * 3600)) : 0n
@@ -1090,7 +1093,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       // takes the overload that carries it (with the flag, whichever way it is set)
       args: (stopOn ? [params, !(vp.gauged && !stake), stopTick, stopSlipBps]
         : vp.gauged && !stake ? [params, false] : [params]) as never,
-    }, { onSent: () => step('Deposit sent · waiting for it to confirm') }).catch((e) => { const said = shapeRefusal(e) ?? depositRefusal(e, 'Try again in a moment.'); throw said ? new Error(said) : e })
+    }, { from: account, onSent: () => step('Deposit sent · waiting for it to confirm') }).catch((e) => { const said = shapeRefusal(e) ?? depositRefusal(e, 'Try again in a moment.'); throw said ? new Error(said) : e })
     setV0(''); setV1(''); setStopPrice(''); onDone()
   }) }
 
@@ -1716,6 +1719,17 @@ function priceHolds(vp: VaultPool, c: PriceCheck | null, limitPct: number): bool
   return c.capHit === true || Math.abs(c.gapPct) >= gapLimitPct(c, limitPct)
 }
 
+/** The same check once more, at the moment money is about to move. The buttons rest on a reading
+ *  up to half a minute old, and the wallet's prompts (wrap, approvals, swap) can take minutes: a
+ *  thin public pool pushed in that time would get the band, or the swap's floor, at the pushed
+ *  price, and the vault's own limit is wider than the page's (Auditor, 2026-12-04). Refuses with
+ *  nothing sent. A curated pool is not checked. */
+async function refuseIfPriceOff(vp: VaultPool, limitPct: number, what: string): Promise<void> {
+  if (!priceChecked(vp)) return
+  if (priceHolds(vp, await fetchPriceCheck(vp), limitPct)) throw new Error(
+    `This pool\u2019s price is no longer close enough to the market price of these tokens in the pools IBEX lists, or could not be checked just now, so it stopped before the ${what}. Nothing more was sent; what you approved or swapped so far is still in your wallet. Close and reopen the form to see the price.`)
+}
+
 /** Why an owner's own rebalance is held on a community pool, or '' when it is not: a rebalance
  *  re-places the band around the pool's own price, so while that price is far from the market
  *  the site does not send one (Checker on 8748a54). The keeper has the same limit of its own
@@ -1928,14 +1942,15 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
         address: tok.addr, abi: ERC20_ABI, functionName: 'allowance', args: [account, target.address],
       }) as bigint
       if (allowance < amt) {
-        await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [target.address, amt] })
+        await sendTx({ address: tok.addr, abi: ERC20_ABI, functionName: 'approve', args: [target.address, amt] }, { from: account })
       }
     }
+    await refuseIfPriceOff(vp, addGapPct, 'add')
     try {
       await sendTx({
         ...target, functionName: 'increaseLiquidity',
         args: [p.id, a0, a1, deadline],
-      })
+      }, { from: account })
     } catch (e) {
       // Backstop for anything the checks above still let through: a bare revert
       // on this path carries no reason string, and "the contract reverted" is

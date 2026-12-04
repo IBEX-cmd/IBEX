@@ -276,9 +276,15 @@ export async function disconnect() {
 export async function sendTx(req: {
   address: Address; abi: Abi; functionName: string
   args?: readonly unknown[]; value?: bigint
-}, opts?: { onSent?: (hash: `0x${string}`) => void; onReceipt?: (rcpt: TransactionReceipt) => void; blindGas?: bigint }): Promise<`0x${string}`> {
+}, opts?: { onSent?: (hash: `0x${string}`) => void; onReceipt?: (rcpt: TransactionReceipt) => void; blindGas?: bigint; from?: Address | null }): Promise<`0x${string}`> {
   const p = provider
   if (!p || !account) throw new Error('Connect your wallet first.')
+  // `from` is the account a run of several transactions began with (a deposit: wrap, approvals,
+  // swap, deposit). The wallet signs with whichever account is selected NOW, so an account switched
+  // between two steps would sign the rest while the page still counts for the first (a swap's
+  // proceeds read for the wrong address; Auditor, 2026-12-04). Stop instead.
+  if (opts?.from && opts.from.toLowerCase() !== account.toLowerCase()) throw new Error(
+    'The account in your wallet changed after this started, so it stopped here. Nothing more was sent. Start again with the account you want to use.')
   await ensureChain(p)
   /* eslint-disable @typescript-eslint/no-explicit-any */
   if (opts?.blindGas) {
