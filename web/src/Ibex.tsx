@@ -836,10 +836,21 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     if (!balancedMax) return
     const s0 = formatUnits(balancedMax.d0, vp.token0.decimals), s1 = formatUnits(balancedMax.d1, vp.token1.decimals)
     setV0(s0); setV1(s1)
-    const left = side === 0 ? spendable0 - balancedMax.d0 : side === 1 ? spendable1 - balancedMax.d1 : 0n
+    if (side === undefined) { setMatchNote(null); return }
     const [mine, other] = side === 0 ? [vp.token0, vp.token1] : [vp.token1, vp.token0]
-    setMatchNote(left > 0n ? { text: `Filled both sides: the band needs ${other.symbol} beside ${mine.symbol}, so ${fmt(left, mine.decimals, showDecs(mine.decimals))} ${mine.symbol} stays in your wallet`,
-                              v0: s0, v1: s1 } : null)
+    // paying with ETH, the WETH side's balance is the wallet's WETH plus its ETH, and the deposit wraps
+    // only what the WETH does not cover: name each of the two that stays (Checker on 6cec5dc)
+    const d = side === 0 ? balancedMax.d0 : balancedMax.d1
+    const tokBal = (side === 0 ? balances?.t0 : balances?.t1) ?? 0n
+    const plusEth = mine === wethTok && payEthOn ? ethSpendable : 0n
+    const tokLeft = tokBal > d ? tokBal - d : 0n
+    const ethLeft = d > tokBal ? plusEth - (d - tokBal) : plusEth
+    const parts = [
+      ...(tokLeft > 0n ? [`${fmt(tokLeft, mine.decimals, showDecs(mine.decimals))} ${mine.symbol}`] : []),
+      ...(ethLeft > 0n ? [`${fmt(ethLeft, 18, 4)} ETH`] : []),
+    ]
+    setMatchNote(parts.length ? { text: `Filled both sides: the band needs ${other.symbol} beside ${mine.symbol}, so ${parts.join(' and ')} ${parts.length > 1 ? 'stay' : 'stays'} in your wallet`,
+                                 v0: s0, v1: s1 } : null)
   }
   /** Wrap what the typed WETH amount needs beyond the wallet's WETH, from the
    *  LIVE balance: a retry after a failed deposit must not wrap a second time
@@ -1151,6 +1162,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     // the WETH side, paying with ETH: the wallet's ETH counts, and max takes both
     const plusEth = tok === wethTok && payEthOn ? ethSpendable : 0n
     const total = bal !== undefined ? bal + plusEth : undefined
+    // only when "fill both" itself would show: both sides above 0 (an unread balance reads 0; Checker on 6cec5dc)
+    const maxFillsBoth = !expert && !!balancedMax && balancedMax.d0 > 0n && balancedMax.d1 > 0n
     return (
       <span className="balrow dim">
         Balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
@@ -1159,8 +1172,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             side alone left the other side as it was, and a newcomer had to work out the match by hand
             (owner, 2026-12-05, depositing on the hooked pool) */}
         {total !== undefined && total > 0n && !off && (
-          <button className="linkbtn" title={!expert && balancedMax ? 'fill both sides to the most this band takes without a swap' : undefined}
-                  onClick={() => !expert && balancedMax ? fillBoth(side) : set(formatUnits(total, tok.decimals))}>Max</button>
+          <button className="linkbtn" title={maxFillsBoth ? 'fill both sides to the most this band takes without a swap' : undefined}
+                  onClick={() => maxFillsBoth ? fillBoth(side) : set(formatUnits(total, tok.decimals))}>Max</button>
         )}
         {bandNeed && !off && otherAmt > 0n && (
           <button className="linkbtn" title={`fill ${tok.symbol} to what the band needs beside the ${other.symbol} entered`}
