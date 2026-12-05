@@ -1,7 +1,7 @@
 import './docs.css'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
-import { fetchFlowFees, fetchListingState, fetchV4ListingOpen, type FlowFees } from './vaultdata'
+import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, type FlowFees } from './vaultdata'
 import head from './assets/ibex-head-dark.png'
 import wordmark from './assets/ibex-wordmark-dark.png'
 import feather from './assets/feather-dark.png'
@@ -202,8 +202,43 @@ function CommunityVenues() {
       page straight away, and anyone can deposit into it. Uniswap V4 pools are listed by
       IBEX only.</>
 }
+/** The same for the second V4 adapter (hooks, native ETH, a fee the hook sets): its text shows only once
+ *  the vault answers that its venue is open too (design_v4_second_adapter.md 14.5). */
+function useV4HookListing(): boolean {
+  const [open, setOpen] = useState(false)
+  useEffect(() => { let on = true; fetchV4HookListingOpen().then((y) => { if (on) setOpen(y) }); return () => { on = false } }, [])
+  return open
+}
 function V4ListingConditions() {
-  return useV4Listing() ? (
+  const open = useV4Listing()
+  const hooks = useV4HookListing()
+  // DRAFT, for the owner's approval (design 14.5): the text once the second adapter's venue is open
+  if (open && hooks) return (
+    <p>
+      <strong>A Uniswap V4 pool has more conditions:</strong> a fixed fee of 1% or less, or a fee
+      its hook sets, and two tokens that IBEX already has a price for from the pools it chose
+      itself. A pool that trades ETH itself rather than WETH can be listed: IBEX holds that side
+      as WETH, so deposits and withdrawals there are in WETH. One whose other token sorts below
+      WETH by address cannot. A pool can have a <strong>hook</strong>, a contract somebody else
+      wrote that runs on every trade and every deposit in the pool, unless the hook can act on
+      withdrawals or take a cut of a deposit: those are refused. Nobody at IBEX reads a hook
+      before it is listed, and its owner may be able to change it at any time. A hook can refuse
+      deposits and rebalances, so a position can stay out of range for a long time, and it can
+      take the swap fees or stop trading, so a position can earn nothing; a fee the hook sets has
+      no ceiling. The pool&apos;s page says when a pool has a hook. Listing one takes
+      two transactions: the first registers the pool with IBEX, the second lists it. A Uniswap V4 pool
+      has no stop and no panic sell. The swap before a deposit runs in an up. or Uniswap V3 pool
+      of the same two tokens, if IBEX lists one that is deep enough. The price
+      limits are tighter there too: the app takes no deposit, and the keeper moves no band, while
+      the pool&apos;s price is further from the market than half the band&apos;s width or than the
+      pool&apos;s own limit, whichever is less. That limit depends on the fees of the pools
+      involved: about 1% for a pool with a low fee, about 2% for a pool with a 1% fee, and never
+      more than about 2.5%. A fee the hook sets counts as nothing in it, so on such a pool the
+      limit is lower, about half a percent plus the fees of the pools it is compared with. If the
+      market price cannot be read at all, the app and the keeper both wait.
+    </p>
+  )
+  return open ? (
     <p>
       <strong>A Uniswap V4 pool has more conditions:</strong> it must have no hook, a fixed fee
       of 1% or less, and two tokens that IBEX already has a price for from the pools it chose
