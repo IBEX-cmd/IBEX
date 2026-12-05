@@ -400,7 +400,8 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                     This pool has a hook (<a href={`${EXPLORER}/address/${found.v4.key[4]}`} target="_blank" rel="noreferrer">{found.v4.key[4]}</a>):
                     a contract somebody else wrote that runs on every trade and every deposit in the pool. Nobody at IBEX has
                     read it. It cannot act on withdrawals, but it can refuse deposits and rebalances and it can take the
-                    swap fees. Depositors see the same notice on the pool&apos;s page.
+                    swap fees. It can also make each rebalance use much more gas, paid from the depositor&apos;s gas
+                    tank. Depositors see the same notice on the pool&apos;s page.
                   </p>
                 )}
                 {found.v4 && !found.v4.registered && (

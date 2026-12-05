@@ -224,7 +224,8 @@ function V4ListingConditions() {
       withdrawals or take a cut of a deposit: those are refused. Nobody at IBEX reads a hook
       before it is listed, and its owner may be able to change it at any time. A hook can refuse
       deposits and rebalances, so a position can stay out of range for a long time, and it can
-      take the swap fees or stop trading, so a position can earn nothing; a fee the hook sets has
+      take the swap fees or stop trading, so a position can earn nothing; it can make each rebalance
+      use much more gas, up to about ten times a normal one, paid from your gas tank; a fee the hook sets has
       no ceiling. The pool&apos;s page says when a pool has a hook. Listing one takes
       two transactions: the first registers the pool with IBEX, the second lists it. A Uniswap V4 pool
       has no stop and no panic sell. The swap before a deposit runs in an up. or Uniswap V3 pool

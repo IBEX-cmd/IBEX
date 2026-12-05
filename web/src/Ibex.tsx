@@ -3039,7 +3039,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   has read it, and its owner may be able to change it at any time. It cannot act on withdrawals: IBEX
                   takes no hook that can. It can refuse deposits and rebalances, so a position can
                   stay out of range for a long time, and it can take the swap fees or stop trading, so a position can
-                  earn nothing here.
+                  earn nothing here. It can also make each rebalance use much more gas, up to about ten times a normal
+                  one. That gas comes from your gas tank, and the keeper stops when the tank runs dry.
                 </div>
               )}
               {vp.community && (
