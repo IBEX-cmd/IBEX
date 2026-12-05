@@ -1286,7 +1286,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <span className="dim recnote">
           This pool's spacing mints bands in {(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : vp.tickSpacing >= 10 ? 1 : 2)}% steps
           {effWidth !== plainWidth && <>, and a band sits centred on the price only with an odd number of them</>} —
-          this deposit will use {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%
+          this deposit will use {(effWidth / 100).toFixed(effWidth % 100 === 0 ? 0 : 2)}%
           {shape === STRATEGY_SPOT && effWidth !== plainWidth && <> (one-sided: {(plainWidth / 100).toFixed(plainWidth >= 100 ? 0 : 2)}%)</>}.
         </span>
       )}
@@ -1699,7 +1699,7 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
       <label><span>Width %</span>
         <input value={widthPct} onChange={(e) => setWidthPct(num(e.target.value))} inputMode="decimal" /></label>
       {!bad && effWidth !== widthBps && (
-        <span className="dim">snaps to {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%{effWidth !== plainWidth && <> — an odd number of spacings keeps the band centred</>}</span>
+        <span className="dim">snaps to {(effWidth / 100).toFixed(effWidth % 100 === 0 ? 0 : 2)}%{effWidth !== plainWidth && <> — an odd number of spacings keeps the band centred</>}</span>
       )}
       {curveTooWide && <span className="warn">The outermost shell ({(effWidth * 2 ** (shells - 1) / 100).toFixed(0)}%) is over the {WIDTH_MAX_BPS / 100}% cap</span>}
       {delayBad(delay) && <span className="warn">Delay: 0 to 7 days</span>}
@@ -2999,7 +2999,7 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   (<a href={`https://robin.etherscan.io/address/${vp.hook}`} target="_blank" rel="noreferrer">{vp.hook.slice(0, 6)}…{vp.hook.slice(-4)}</a>):
                   a contract that sets the swap fee and runs on every trade and every deposit in this pool. Its owner,
                   not IBEX, can change its code and its fee at any time. IBEX read the code that runs today and is
-                  alerted when that code changes while IBEX keeps a position there; the fee income shown is what the
+                  alerted when that code changes while a position is open there; the fee income shown is what the
                   pool earned, not a promise.
                 </div>
               )}
