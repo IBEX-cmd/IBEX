@@ -830,6 +830,17 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     return need0 != null ? { d0: need0 > spendable0 ? spendable0 : need0, d1: spendable1 } : null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bandNeed, balances, spendable0, spendable1])
+  /** both sides to the most the band takes without a swap; `side` is the side whose max was pressed,
+   *  and the note says what of its balance the band leaves in the wallet */
+  const fillBoth = (side?: 0 | 1) => {
+    if (!balancedMax) return
+    const s0 = formatUnits(balancedMax.d0, vp.token0.decimals), s1 = formatUnits(balancedMax.d1, vp.token1.decimals)
+    setV0(s0); setV1(s1)
+    const left = side === 0 ? spendable0 - balancedMax.d0 : side === 1 ? spendable1 - balancedMax.d1 : 0n
+    const [mine, other] = side === 0 ? [vp.token0, vp.token1] : [vp.token1, vp.token0]
+    setMatchNote(left > 0n ? { text: `Filled both sides: the band needs ${other.symbol} beside ${mine.symbol}, so ${fmt(left, mine.decimals, showDecs(mine.decimals))} ${mine.symbol} stays in your wallet`,
+                              v0: s0, v1: s1 } : null)
+  }
   /** Wrap what the typed WETH amount needs beyond the wallet's WETH, from the
    *  LIVE balance: a retry after a failed deposit must not wrap a second time
    *  on stale numbers. Nothing to do when the wallet already holds enough. */
@@ -1144,8 +1155,12 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       <span className="balrow dim">
         Balance {bal !== undefined ? fmt(bal, tok.decimals, showDecs(tok.decimals)) : '…'}
         {plusEth > 0n && bal !== undefined && <> + {fmt(plusEth, 18, 4)} ETH</>}
+        {/* simple mode: max fills both sides to what the band takes, as "fill both" does; a max on one
+            side alone left the other side as it was, and a newcomer had to work out the match by hand
+            (owner, 2026-12-05, depositing on the hooked pool) */}
         {total !== undefined && total > 0n && !off && (
-          <button className="linkbtn" onClick={() => set(formatUnits(total, tok.decimals))}>Max</button>
+          <button className="linkbtn" title={!expert && balancedMax ? 'fill both sides to the most this band takes without a swap' : undefined}
+                  onClick={() => !expert && balancedMax ? fillBoth(side) : set(formatUnits(total, tok.decimals))}>Max</button>
         )}
         {bandNeed && !off && otherAmt > 0n && (
           <button className="linkbtn" title={`fill ${tok.symbol} to what the band needs beside the ${other.symbol} entered`}
@@ -1241,9 +1256,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           the most both sides can place at this band without a swap:{' '}
           <em>{fmt(balancedMax.d0, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol}</em> +{' '}
           <em>{fmt(balancedMax.d1, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}</em>
-          <button className="linkbtn" onClick={() => {
-            setV0(formatUnits(balancedMax.d0, vp.token0.decimals)); setV1(formatUnits(balancedMax.d1, vp.token1.decimals)); setMatchNote(null)
-          }}>Fill both</button>
+          <button className="linkbtn" onClick={() => fillBoth()}>Fill both</button>
         </div>
       )}
       {matchNote && matchNote.v0 === v0 && matchNote.v1 === v1 && <div className="wrapnote">{matchNote.text}</div>}
