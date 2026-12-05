@@ -51,7 +51,7 @@ const V4_MAX_FEE = 10_000
 const REFUSED_HOOK_BITS = 0x303n
 /** decided text (owner, 2026-12-02) */
 const HOOK_REFUSED = 'This pool\u2019s hook can block or tax withdrawals. It cannot be listed.'
-/** DRAFT, for the owner's approval: a native-ETH pool whose other token's address sorts below WETH's */
+/** decided text (owner, 2026-12-05): a native-ETH pool whose other token's address sorts below WETH's */
 const NATIVE_BELOW_WETH = 'This pool trades ETH against a token that IBEX cannot pair with WETH in the same order. It cannot be listed.'
 const SYMBOL_ABI = [{ name: 'symbol', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }] as const
 /** listPool with the errors it can revert with, so a refusal reads as its name */
@@ -391,7 +391,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
               <div className="listfound">
                 <p><b>{found.token0.symbol} / {found.token1.symbol}</b> on {VENUE_NAME[found.venue]}
                   {found.v4 ? (found.v4.key[2] === V4_DYNAMIC_FEE ? ' · fee set by the hook' : ` · fee ${found.v4.key[2] / 10000}%`) : found.venue === 'uni' ? ` · fee ${found.key / 10000}%` : ` · tick spacing ${found.key}`}</p>
-                {/* DRAFT, for the owner's approval (design 14.5): what the form says before a listing on the second adapter */}
+                {/* decided text (owner, 2026-12-05; design 14.5): what the form says before a listing on the second adapter */}
                 {found.v4 && found.v4.key[0].toLowerCase() === ZERO && (
                   <p className="dim">This pool trades ETH itself. IBEX holds that side as WETH: deposits into the pool and withdrawals from it are in WETH.</p>
                 )}
