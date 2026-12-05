@@ -1284,7 +1284,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       )}
       {!widthTooWide && !widthTooNarrow && (effWidth !== widthBps || plainWidth !== widthBps) && (
         <span className="dim recnote">
-          This pool's spacing mints bands in {(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : 1)}% steps
+          This pool's spacing mints bands in {(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : vp.tickSpacing >= 10 ? 1 : 2)}% steps
           {effWidth !== plainWidth && <>, and a band sits centred on the price only with an odd number of them</>} —
           this deposit will use {(effWidth / 100).toFixed(effWidth >= 100 ? 0 : 2)}%
           {shape === STRATEGY_SPOT && effWidth !== plainWidth && <> (one-sided: {(plainWidth / 100).toFixed(plainWidth >= 100 ? 0 : 2)}%)</>}.
@@ -2999,7 +2999,8 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   (<a href={`https://robin.etherscan.io/address/${vp.hook}`} target="_blank" rel="noreferrer">{vp.hook.slice(0, 6)}…{vp.hook.slice(-4)}</a>):
                   a contract that sets the swap fee and runs on every trade and every deposit in this pool. Its owner,
                   not IBEX, can change its code and its fee at any time. IBEX read the code that runs today and is
-                  alerted when it changes; the fee income shown is what the pool earned, not a promise.
+                  alerted when that code changes while IBEX keeps a position there; the fee income shown is what the
+                  pool earned, not a promise.
                 </div>
               )}
               {vp.community && (
