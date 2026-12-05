@@ -212,7 +212,7 @@ function useV4HookListing(): boolean {
 function V4ListingConditions() {
   const open = useV4Listing()
   const hooks = useV4HookListing()
-  // DRAFT, for the owner's approval (design 14.5): the text once the second adapter's venue is open
+  // decided text (owner, 2026-12-05; design 14.5): the text once the second adapter's venue is open
   if (open && hooks) return (
     <p>
       <strong>A Uniswap V4 pool has more conditions:</strong> a fixed fee of 1% or less, or a fee
