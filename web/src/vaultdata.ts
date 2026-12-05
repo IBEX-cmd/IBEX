@@ -191,6 +191,9 @@ export const FACADE_KEY_ABI = [
   { name: 'poolId', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'bytes32' }] },
   { name: 'priceReference', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
 ] as const
+const FACADE_DYNAMIC_ABI = [
+  { name: 'dynamicFee', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] },
+] as const
 export const PRICE_REFERENCE_ABI = [
   { name: 'pairFeeTicks', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }, { type: 'address' }], outputs: [{ type: 'uint256' }] },
   { name: 'priced', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'bool' }] },
@@ -205,7 +208,18 @@ async function v4BoundTicksNow(vp: VaultPool): Promise<number> {
     allowFailure: false,
   })
   const pair = await client.readContract({ address: ref, abi: PRICE_REFERENCE_ABI, functionName: 'pairFeeTicks', args: [vp.token0.addr, vp.token1.addr] })
-  return Math.min(250, 50 + Math.ceil(Number(fee) / 100) + Number(pair))
+  // a fee the pool's hook sets counts as nothing, as in the adapter and the keeper: the facade's fee()
+  // there is only the pool's stored fee (Checker on 0ff5b23). The first adapter's facade has no
+  // dynamicFee() and reverts: a fixed fee. Any other failure is thrown, so the check reads 'failed'
+  let dynamic: boolean
+  try {
+    dynamic = await client.readContract({ address: vp.pool, abi: FACADE_DYNAMIC_ABI, functionName: 'dynamicFee' }) as boolean
+  } catch (e) {
+    const cause = e instanceof ContractFunctionExecutionError ? e.cause : e
+    if (!(cause instanceof ContractFunctionRevertedError)) throw e
+    dynamic = false
+  }
+  return Math.min(250, 50 + (dynamic ? 0 : Math.ceil(Number(fee) / 100)) + Number(pair))
 }
 const V4_POSM_ABI = [
   { name: 'getPositionLiquidity', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint128' }] },
