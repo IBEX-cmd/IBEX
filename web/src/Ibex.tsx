@@ -2993,6 +2993,15 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
           const price = st ? tickToPrice(st.tick, vp.token0.decimals, vp.token1.decimals) : 0
           return (
             <section className="pool" key={vp.poolId}>
+              {vp.hook && (
+                <div className="communitynote">
+                  <b>This pool has a hook</b>{' '}
+                  (<a href={`https://robin.etherscan.io/address/${vp.hook}`} target="_blank" rel="noreferrer">{vp.hook.slice(0, 6)}…{vp.hook.slice(-4)}</a>):
+                  a contract that sets the swap fee and runs on every trade and every deposit in this pool. Its owner,
+                  not IBEX, can change its code and its fee at any time. IBEX read the code that runs today and is
+                  alerted when it changes; the fee income shown is what the pool earned, not a promise.
+                </div>
+              )}
               {vp.community && (
                 <div className="communitynote">
                   <b>Community pool, not reviewed.</b> A user listed it; nobody at IBEX checked it or its tokens:{' '}

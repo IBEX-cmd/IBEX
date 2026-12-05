@@ -214,10 +214,11 @@ const V4_ADAPTER_ABI = [
   { name: 'collect', type: 'function', stateMutability: 'nonpayable', inputs: [{ name: 'tokenId', type: 'uint256' }, { name: 'recipient', type: 'address' }],
     outputs: [{ name: 'amount0', type: 'uint256' }, { name: 'amount1', type: 'uint256' }] },
 ] as const
-/** a hookless V4 pool's id: the hash of its key (the two tokens in address order, fee, tick spacing, no hook) */
-const v4PoolId = (token0: `0x${string}`, token1: `0x${string}`, feePips: number, spacing: number) => keccak256(encodeAbiParameters(
+/** a V4 pool's id: the hash of its key (the two tokens in address order, fee, tick spacing, hook; no hook by default) */
+const v4PoolId = (token0: `0x${string}`, token1: `0x${string}`, feePips: number, spacing: number,
+                  hooks: `0x${string}` = '0x0000000000000000000000000000000000000000') => keccak256(encodeAbiParameters(
   [{ type: 'address' }, { type: 'address' }, { type: 'uint24' }, { type: 'int24' }, { type: 'address' }],
-  [token0, token1, feePips, spacing, '0x0000000000000000000000000000000000000000']))
+  [token0, token1, feePips, spacing, hooks]))
 /** a facade's refusals to give an average price: the pool is past its bound of the curated price, or has no curated price */
 const NO_PRICE_ERRORS = ['PriceOutOfBounds', 'PoolNotCurated', 'NotPriced', 'ChainTooLong'] as const
 
@@ -241,6 +242,8 @@ export interface VaultPool {
   lookalike?: boolean
   /** community pools only: a token would not say its decimals; 18 is assumed, amounts may be at the wrong scale */
   unread?: boolean
+  /** Uniswap V4 only: the pool's hook, a contract somebody else owns that runs on every trade and add */
+  hook?: `0x${string}`
 }
 
 // Curated-pool tokens (2026-08-31 listing; all 18 decimals except USDG's 6)
@@ -888,6 +891,17 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     pool: '0x87Ec2c1B878c06855b65ED2F012260BEC5D0A06b',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: false, v4Id: v4PoolId('0x0000000000000000000000000000000000000000', USDG, 500, 10),
+  },
+  // Uniswap V4, the second adapter's second pool (listed 2026-12-05): ETH / USDG with a hook that sets the swap
+  // fee (0x800000 in the key: the dynamic-fee flag) and a tick spacing of 1. The hook is a proxy whose owner can
+  // change its code and fee settings at any time (docs/design_v4_second_adapter.md 14.8); the keeper watches it.
+  {
+    poolId: pid('v4b:ETH/USDG:dyn:987e'),
+    label: 'WETH / USDG · hook fee', venue: 'v4',
+    pool: '0x7E52Aa7F9dFf2D1a17A2baD44C2C162bACc98e30',
+    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 1, gauged: false, hook: '0x987E330F00B79864a07FE81dFaC344D0078ABCC0',
+    v4Id: v4PoolId('0x0000000000000000000000000000000000000000', USDG, 0x800000, 1, '0x987E330F00B79864a07FE81dFaC344D0078ABCC0'),
   },
 ]
 

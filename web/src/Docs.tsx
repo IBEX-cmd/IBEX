@@ -1048,8 +1048,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           while the two are too far apart it takes no deposit and no added funds there, no
           rebalance goes through (the keeper&apos;s or your own <i>Rebalance now</i>), and a
           filled order is not closed until the prices agree again, so it can un-fill in the
-          meantime. Your own withdrawal, and cancelling an order, are never held. The V4 pools
-          IBEX lists have no hook.
+          meantime. Your own withdrawal, and cancelling an order, are never held. One V4 pool
+          IBEX lists has a hook, WETH / USDG with the fee set by the hook: its owner, not IBEX,
+          can change the hook&apos;s code and fee at any time. The others have none.
         </p>
         <p>
           <strong>Depth is the thing to look at, and it is not the same as
