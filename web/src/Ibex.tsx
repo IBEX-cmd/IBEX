@@ -1287,7 +1287,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           This pool's spacing mints bands in {(vp.tickSpacing / 100).toFixed(vp.tickSpacing >= 100 ? 0 : vp.tickSpacing >= 10 ? 1 : 2)}% steps
           {effWidth !== plainWidth && <>, and a band sits centred on the price only with an odd number of them</>} —
           this deposit will use {(effWidth / 100).toFixed(effWidth % 100 === 0 ? 0 : 2)}%
-          {shape === STRATEGY_SPOT && effWidth !== plainWidth && <> (one-sided: {(plainWidth / 100).toFixed(plainWidth >= 100 ? 0 : 2)}%)</>}.
+          {shape === STRATEGY_SPOT && effWidth !== plainWidth && <> (one-sided: {(plainWidth / 100).toFixed(plainWidth % 100 === 0 ? 0 : 2)}%)</>}.
         </span>
       )}
       {delayBad(delay) && (
