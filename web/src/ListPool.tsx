@@ -173,7 +173,8 @@ async function lookUpV4(id: `0x${string}`): Promise<Look> {
     let adapter: `0x${string}`
     if (!second) {
       if (!open1) return { state: 'no', why: `This looks like a Uniswap V4 pool id. ${notV4}` }
-      if (fee > V4_MAX_FEE) return { state: 'no', why: 'This pool\u2019s fee is set by a hook or is over 1%. Such a pool cannot be listed.' }
+      // a fixed fee here (a fee the hook sets goes to the second adapter): it can only be over 1%
+      if (fee > V4_MAX_FEE) return { state: 'no', why: 'This pool\u2019s fee is over 1%. Such a pool cannot be listed.' }
       adapter = V4_ADAPTER
     } else if (!open2 || !V4_HOOK_ADAPTER) {
       // the second venue closed: what the form has always said
