@@ -3019,7 +3019,9 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
           const price = st ? tickToPrice(st.tick, vp.token0.decimals, vp.token1.decimals) : 0
           return (
             <section className="pool" key={vp.poolId}>
-              {vp.hook && (
+              {/* a hook on a pool IBEX lists: IBEX read it. On a community pool nobody at IBEX did (design 14.4, the
+                  owner's decision 2 of 14.6): that notice is below, never this one */}
+              {vp.hook && !vp.community && (
                 <div className="communitynote">
                   <b>This pool has a hook</b>{' '}
                   (<a href={`https://robin.etherscan.io/address/${vp.hook}`} target="_blank" rel="noreferrer">{vp.hook.slice(0, 6)}…{vp.hook.slice(-4)}</a>):
@@ -3027,6 +3029,17 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
                   not IBEX, can change its code and its fee at any time. IBEX read the code that runs today and is
                   alerted when that code changes while a position is open there; the fee income shown is what the
                   pool earned, not a promise.
+                </div>
+              )}
+              {vp.hook && vp.community && (
+                <div className="communitynote">
+                  <b>This pool has a hook</b>{' '}
+                  (<a href={`https://robin.etherscan.io/address/${vp.hook}`} target="_blank" rel="noreferrer">{vp.hook.slice(0, 6)}…{vp.hook.slice(-4)}</a>):
+                  a contract somebody else wrote that runs on every trade and every deposit in this pool. Nobody at IBEX
+                  has read it, and its owner may be able to change it at any time. It cannot act on withdrawals: IBEX
+                  takes no hook that can. It can refuse deposits and rebalances, so a position can
+                  stay out of range for a long time, and it can take the swap fees or stop trading, so a position can
+                  earn nothing here.
                 </div>
               )}
               {vp.community && (

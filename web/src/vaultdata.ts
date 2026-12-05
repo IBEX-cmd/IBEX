@@ -179,6 +179,11 @@ export type V3Venue = Exclude<Venue, 'v4'>
 export const V4_POSM: `0x${string}` | null = NET.v4Posm
 /** IBEX's position adapter for Uniswap V4: the venue a public V4 listing names */
 export const V4_ADAPTER: `0x${string}` | null = NET.v4Adapter
+/** IBEX's second position adapter for Uniswap V4 (pools with a hook, native ETH or a fee the hook sets): a
+ *  community pool on it is a V4 pool too, and a public listing names it once the vault says its venue is open */
+export const V4_HOOK_ADAPTER: `0x${string}` | null = NET.v4HookAdapter
+/** is this one of IBEX's V4 position adapters? */
+const isV4Adapter = (a: string) => [V4_ADAPTER, V4_HOOK_ADAPTER].some((x) => !!x && x.toLowerCase() === a.toLowerCase())
 const isV4Manager = (m: string | undefined) => !!V4_POSM && !!m && m.toLowerCase() === V4_POSM.toLowerCase()
 /** a pool's slot0 in the shape its venue answers: the up. exchange has six fields, Uniswap V3 and a V4 facade seven */
 export const slotAbi = (p: { venue: Venue }) => (p.venue === 'up' ? POOL_ABI : UNI_POOL_ABI)
@@ -193,6 +198,11 @@ export const FACADE_KEY_ABI = [
 ] as const
 const FACADE_DYNAMIC_ABI = [
   { name: 'dynamicFee', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] },
+] as const
+/** what only the second adapter's facades answer: the pool's hook (the zero address for none) and whether the hook sets the fee */
+const FACADE_HOOK_ABI = [
+  ...FACADE_DYNAMIC_ABI,
+  { name: 'hooks', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
 ] as const
 export const PRICE_REFERENCE_ABI = [
   { name: 'pairFeeTicks', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }, { type: 'address' }], outputs: [{ type: 'uint256' }] },
@@ -1043,6 +1053,18 @@ export async function fetchV4ListingOpen(): Promise<boolean> {
   }
   return false
 }
+/** Can the public list pools of the SECOND V4 adapter (a hook, native ETH, a fee the hook sets) right now? The
+ *  vault's own answer, asked twice as above; anything but a clear yes is a no, and the pages keep today's text. */
+export async function fetchV4HookListingOpen(): Promise<boolean> {
+  if (!V4_HOOK_ADAPTER) return false
+  for (let i = 0; i < 2; i++) {
+    try {
+      const v = await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingVenue', args: [V4_HOOK_ADAPTER] }) as readonly unknown[]
+      return v[0] === true
+    } catch { if (i === 0) await new Promise((r) => setTimeout(r, 1500)) }
+  }
+  return false
+}
 /** ...as a yes or no: anything but a clear yes offers no listing form. */
 export const fetchListingOpen = async (): Promise<boolean> => (await fetchListingState()) === true
 
@@ -1159,24 +1181,33 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
         return m ? { symbol: m.symbol, decimals: m.decimals ?? 18, addr: a as `0x${string}`, lookalike: m.lookalike, unread: m.decimals === null } : null
       }
       const curatedIds = new Set(VAULT_POOLS.map((p) => p.poolId.toLowerCase()))
-      // the facades of the V4 pools in the list (IBEX's own contracts, made by the adapter): fee and pool id
-      const facades = V4_ADAPTER === null ? [] : cfgs.flatMap((c) => {
+      // the facades of the V4 pools in the list (IBEX's own contracts, made by an adapter): fee and pool id, and on
+      // the second adapter the pool's hook and whether the hook sets the fee
+      const facades = cfgs.flatMap((c) => {
         if (c.status !== 'success') return []
         const r = c.result as readonly unknown[]
-        return String(r[6]).toLowerCase() === V4_ADAPTER!.toLowerCase() ? [r[0] as `0x${string}`] : []
+        const second = !!V4_HOOK_ADAPTER && String(r[6]).toLowerCase() === V4_HOOK_ADAPTER.toLowerCase()
+        return isV4Adapter(String(r[6])) ? [{ f: r[0] as `0x${string}`, second }] : []
       })
-      const facadeKeys = new Map<string, { fee: number; v4Id: `0x${string}` }>()
+      const facadeKeys = new Map<string, { fee: number; v4Id: `0x${string}`; dynamic: boolean; hook?: `0x${string}` }>()
       if (facades.length) {
         const got = await client.multicall({
-          contracts: facades.flatMap((f) => [
+          contracts: facades.flatMap(({ f }) => [
             { address: f, abi: FACADE_KEY_ABI, functionName: 'fee' } as const,
             { address: f, abi: FACADE_KEY_ABI, functionName: 'poolId' } as const,
+            { address: f, abi: FACADE_HOOK_ABI, functionName: 'hooks' } as const,
+            { address: f, abi: FACADE_HOOK_ABI, functionName: 'dynamicFee' } as const,
           ]),
           allowFailure: true,
         })
-        facades.forEach((f, i) => {
-          const fee = got[2 * i], pid = got[2 * i + 1]
-          if (fee.status === 'success' && pid.status === 'success') facadeKeys.set(f.toLowerCase(), { fee: Number(fee.result), v4Id: pid.result as `0x${string}` })
+        facades.forEach(({ f, second }, i) => {
+          const [fee, pid, hk, dyn] = got.slice(4 * i, 4 * i + 4)
+          if (fee.status !== 'success' || pid.status !== 'success') return
+          // a facade of the second adapter that did not say its hook or its fee kind is left out, not guessed
+          // (the first adapter's facades have neither: no hook, a fixed fee)
+          if (second && (hk.status !== 'success' || dyn.status !== 'success')) return
+          const hook = second && String(hk.result).toLowerCase() !== ZERO_ADDR ? hk.result as `0x${string}` : undefined
+          facadeKeys.set(f.toLowerCase(), { fee: Number(fee.result), v4Id: pid.result as `0x${string}`, dynamic: second && dyn.result === true, ...(hook ? { hook } : {}) })
         })
       }
       const out: VaultPool[] = []
@@ -1186,7 +1217,7 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
         const [pool, t0, t1, fee, spacing, active, adapter, reward] = c.result as readonly [`0x${string}`, string, string, number, number, boolean, string, string]
         const venue: Venue | null = adapter.toLowerCase() === VENUE_ADAPTER.up.toLowerCase() ? 'up'
           : adapter.toLowerCase() === VENUE_ADAPTER.uni.toLowerCase() ? 'uni'
-          : V4_ADAPTER && adapter.toLowerCase() === V4_ADAPTER.toLowerCase() ? 'v4' : null
+          : isV4Adapter(adapter) ? 'v4' : null
         const a = tok(t0), b = tok(t1)
         if (!venue || !a || !b || pool.toLowerCase() === ZERO_ADDR || !(Number(spacing) > 0)) return
         // a V4 pool: the vault's fee slot holds the adapter's index, so the fee and the pool's id at the
@@ -1194,9 +1225,10 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
         const key = venue === 'v4' ? facadeKeys.get(pool.toLowerCase()) : undefined
         if (venue === 'v4' && !key) return
         out.push({
-          poolId: id, venue, pool, ...(key ? { v4Id: key.v4Id } : {}),
-          // Uniswap names a pool by its fee tier; the up. venue by its tick spacing
-          label: `${a.symbol} / ${b.symbol} · ${key ? `${key.fee / 10000}%` : venue === 'uni' ? `${Number(fee) / 10000}%` : `spacing ${Number(spacing)}`}`,
+          poolId: id, venue, pool, ...(key ? { v4Id: key.v4Id } : {}), ...(key?.hook ? { hook: key.hook } : {}),
+          // Uniswap names a pool by its fee tier (a fee the hook sets has none: "hook fee", as on the pool IBEX
+          // lists); the up. venue by its tick spacing. Native ETH is WETH here: the vault's record holds WETH
+          label: `${a.symbol} / ${b.symbol} · ${key ? (key.dynamic ? 'hook fee' : `${key.fee / 10000}%`) : venue === 'uni' ? `${Number(fee) / 10000}%` : `spacing ${Number(spacing)}`}`,
           token0: { symbol: a.symbol, decimals: a.decimals, addr: a.addr },
           token1: { symbol: b.symbol, decimals: b.decimals, addr: b.addr },
           tickSpacing: Number(spacing), gauged: reward.toLowerCase() !== ZERO_ADDR,
@@ -1205,7 +1237,7 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
       })
       const same = out.length === communityList.length && out.every((p, i) => {
         const q = communityList[i]
-        return q.poolId === p.poolId && q.active === p.active && q.gauged === p.gauged && q.label === p.label && q.unread === p.unread
+        return q.poolId === p.poolId && q.active === p.active && q.gauged === p.gauged && q.label === p.label && q.unread === p.unread && q.hook === p.hook
       })
       communityAt = Date.now()
       if (!same) {

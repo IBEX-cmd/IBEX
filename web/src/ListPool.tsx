@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { encodeAbiParameters, isAddress, keccak256, type Abi } from 'viem'
 import './ibex.css'
 import { Brand } from './ui'
-import { client } from './chain'
+import { client, WETH } from './chain'
 import { connect, errText, hasWallet, hasWalletConnect, isUserRejection, restore, sendTx, useAccount } from './wallet'
 import {
-  communitySymbol, FACADE_KEY_ABI, fetchV4ListingOpen, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, PRICE_REFERENCE_ABI, loadCommunityPools, V4_ADAPTER, V4_POSM, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type V3Venue, type Venue,
+  communitySymbol, FACADE_KEY_ABI, fetchV4HookListingOpen, fetchV4ListingOpen, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, PRICE_REFERENCE_ABI, loadCommunityPools, V4_ADAPTER, V4_HOOK_ADAPTER, V4_POSM, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type V3Venue, type Venue,
 } from './vaultdata'
 
 /** what the listing transaction used in the fork rehearsal of 2026-11-29 (8,704,807): growing the
@@ -38,12 +38,21 @@ const V4_REGISTER_ABI = [
   { name: 'indexOf', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes32' }], outputs: [{ type: 'uint24' }] },
   { name: 'facades', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint24' }], outputs: [{ type: 'address' }] },
   { name: 'priceReference', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
-  ...['HookNotSupported', 'NativeCurrencyNotSupported', 'KeyNotSorted', 'FeeNotSupported', 'TokenNotPriced', 'PoolAlreadyRegistered', 'PoolNotInitialized']
+  ...['HookNotSupported', 'NativeCurrencyNotSupported', 'KeyNotSorted', 'FeeNotSupported', 'TokenNotPriced', 'PoolAlreadyRegistered', 'PoolNotInitialized',
+    'NativeBelowWeth', 'BelongsToFirstAdapter']
     .map((name) => ({ type: 'error', name, inputs: [] } as const)),
 ] as unknown as Abi
 /** the adapter's own limits (UniswapV4PositionAdapter): a fee of this value means "set by the hook", and no fee over 1% */
 const V4_DYNAMIC_FEE = 0x800000
 const V4_MAX_FEE = 10_000
+/** the second adapter's own rule (UniswapV4HookAdapter.REFUSED_HOOK_BITS): a hook whose address carries any of these
+ *  permissions (beforeRemoveLiquidity, afterRemoveLiquidity, and the two that change what an add or a removal pays)
+ *  could act on a withdrawal, and is refused. The form says so before the wallet is asked. */
+const REFUSED_HOOK_BITS = 0x303n
+/** decided text (owner, 2026-12-02) */
+const HOOK_REFUSED = 'This pool\u2019s hook can block or tax withdrawals. It cannot be listed.'
+/** DRAFT, for the owner's approval: a native-ETH pool whose other token's address sorts below WETH's */
+const NATIVE_BELOW_WETH = 'This pool trades ETH against a token that IBEX cannot pair with WETH in the same order. It cannot be listed.'
 const SYMBOL_ABI = [{ name: 'symbol', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }] as const
 /** listPool with the errors it can revert with, so a refusal reads as its name */
 const LIST_ABI = [
@@ -53,12 +62,16 @@ const LIST_ABI = [
 ] as unknown as Abi
 
 const VENUE_NAME: Record<Venue, string> = { up: 'up.', uni: 'Uniswap V3', v4: 'Uniswap V4' }
-/** the adapter a listing on this venue names (V4's is null on a network without it; no V4 pool is found there) */
-const adapterOf = (v: Venue): `0x${string}` => (v === 'v4' ? V4_ADAPTER! : VENUE_ADAPTER[v])
+/** the adapter a listing names: a V4 pool carries its own (one of IBEX's two V4 adapters); the other venues have one each */
+const adapterOf = (f: { venue: Venue; v4?: { adapter: `0x${string}` } }): `0x${string}` => (f.v4 ? f.v4.adapter : VENUE_ADAPTER[f.venue as V3Venue])
 
 /** A refusal in plain words. The names are ListingFacet's errors. */
-function refusal(e: unknown): string {
+function refusal(e: unknown, secondAdapter = false): string {
   const t = errText(e)
+  if (/NativeBelowWeth/.test(t)) return NATIVE_BELOW_WETH
+  if (/BelongsToFirstAdapter/.test(t)) return 'This pool belongs with the other Uniswap V4 listing. Paste its pool id again.'
+  // the second adapter refuses only a hook with a refused permission; the first refuses every hook
+  if (/HookNotSupported/.test(t) && secondAdapter) return HOOK_REFUSED
   if (/ListingNotOffered/.test(t)) return 'Public listing is not open right now. Nothing was listed and no fee was taken.'
   if (/PoolAlreadyListed/.test(t)) return 'This pool is already listed, or was listed before and removed. A pool can be listed once.'
   if (/PoolNotFound/.test(t)) return 'The exchange has no pool for these tokens. Nothing was listed.'
@@ -78,9 +91,9 @@ function refusal(e: unknown): string {
 
 interface Found {
   pool: `0x${string}`; venue: Venue; key: number
-  /** Uniswap V4 only: the pool's key, its id, and whether it still has to be registered with IBEX's adapter
-   *  (then `key` is 0 and `pool`, its facade, does not exist yet) */
-  v4?: { key: readonly [`0x${string}`, `0x${string}`, number, number, `0x${string}`]; id: `0x${string}`; registered: boolean }
+  /** Uniswap V4 only: the pool's key, its id, which of IBEX's two V4 adapters takes it, and whether it still has to be
+   *  registered there (then `key` is 0 and `pool`, its facade, does not exist yet) */
+  v4?: { key: readonly [`0x${string}`, `0x${string}`, number, number, `0x${string}`]; id: `0x${string}`; registered: boolean; adapter: `0x${string}` }
   token0: { addr: `0x${string}`; symbol: string }; token1: { addr: `0x${string}`; symbol: string }
 }
 type Look = { state: 'idle' } | { state: 'looking' } | { state: 'no'; why: string } | { state: 'found'; found: Found }
@@ -133,14 +146,19 @@ async function lookUp(pool: `0x${string}`): Promise<Look> {
   }
 }
 
-/** Look a Uniswap V4 pool id up: its key at the PositionManager, the adapter's refusals said in
- *  advance, and whether it is registered or listed already. */
+/** Look a Uniswap V4 pool id up: its key at the PositionManager, which of IBEX's two V4 adapters takes it, the
+ *  adapter's refusals said in advance, and whether it is registered or listed already. A pool with no hook, no
+ *  native ETH and a fixed fee is the first adapter's; any other the second's, once the vault says that venue is
+ *  open (until then the form refuses it as it always has). */
 async function lookUpV4(id: `0x${string}`): Promise<Look> {
   const notV4 = 'Only pools of the up. exchange and of Uniswap V3 can be listed.'
   try {
     if (!V4_ADAPTER || !V4_POSM) return { state: 'no', why: `This looks like a Uniswap V4 pool id. ${notV4}` }
-    const open = await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingVenue', args: [V4_ADAPTER] })
-    if (!open[0]) return { state: 'no', why: `This looks like a Uniswap V4 pool id. ${notV4}` }
+    const [open1, open2] = await Promise.all([
+      client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingVenue', args: [V4_ADAPTER] }).then((v) => v[0] === true),
+      fetchV4HookListingOpen(),
+    ])
+    if (!open1 && !open2) return { state: 'no', why: `This looks like a Uniswap V4 pool id. ${notV4}` }
     if (VAULT_POOLS.some((p) => p.v4Id?.toLowerCase() === id.toLowerCase())) return { state: 'no', why: 'IBEX already lists this pool: it is in the table on the pools page.' }
     const key = await client.readContract({ address: V4_POSM, abi: V4_POSM_KEYS_ABI, functionName: 'poolKeys', args: [id.slice(0, 52) as `0x${string}`] })
     const [c0, c1, fee, spacing, hooks] = key
@@ -148,16 +166,36 @@ async function lookUpV4(id: `0x${string}`): Promise<Look> {
     if (Number(spacing) === 0 || keccak256(encodeAbiParameters([{ type: 'tuple', components: POOL_KEY_TUPLE }], [{ currency0: c0, currency1: c1, fee, tickSpacing: spacing, hooks }])).toLowerCase() !== id.toLowerCase()) {
       return { state: 'no', why: 'Uniswap V4\u2019s position manager does not know this pool id. It learns a pool when liquidity is first added through it.' }
     }
-    if (hooks.toLowerCase() !== ZERO) return { state: 'no', why: 'This pool has a hook. Only Uniswap V4 pools without a hook can be listed for now.' }
-    if (c0.toLowerCase() === ZERO) return { state: 'no', why: 'This pool trades ETH itself. Only pools of two tokens can be listed for now.' }
-    if (fee === V4_DYNAMIC_FEE || fee > V4_MAX_FEE) return { state: 'no', why: 'This pool\u2019s fee is set by a hook or is over 1%. Such a pool cannot be listed.' }
-    const ref = await client.readContract({ address: V4_ADAPTER, abi: V4_REGISTER_ABI, functionName: 'priceReference' }) as `0x${string}`
+    const native = c0.toLowerCase() === ZERO
+    const hooked = hooks.toLowerCase() !== ZERO
+    const dynamic = fee === V4_DYNAMIC_FEE
+    const second = hooked || native || dynamic
+    let adapter: `0x${string}`
+    if (!second) {
+      if (!open1) return { state: 'no', why: `This looks like a Uniswap V4 pool id. ${notV4}` }
+      if (fee > V4_MAX_FEE) return { state: 'no', why: 'This pool\u2019s fee is set by a hook or is over 1%. Such a pool cannot be listed.' }
+      adapter = V4_ADAPTER
+    } else if (!open2 || !V4_HOOK_ADAPTER) {
+      // the second venue closed: what the form has always said
+      if (hooked) return { state: 'no', why: 'This pool has a hook. Only Uniswap V4 pools without a hook can be listed for now.' }
+      if (native) return { state: 'no', why: 'This pool trades ETH itself. Only pools of two tokens can be listed for now.' }
+      return { state: 'no', why: 'This pool\u2019s fee is set by a hook or is over 1%. Such a pool cannot be listed.' }
+    } else {
+      // the second adapter's rules, read here before any transaction (UniswapV4HookAdapter.register)
+      if (BigInt(hooks) & REFUSED_HOOK_BITS) return { state: 'no', why: HOOK_REFUSED }
+      if (native && BigInt(WETH) >= BigInt(c1)) return { state: 'no', why: NATIVE_BELOW_WETH }
+      if (!dynamic && fee > V4_MAX_FEE) return { state: 'no', why: 'This pool\u2019s fee is over 1%. Such a pool cannot be listed.' }
+      adapter = V4_HOOK_ADAPTER
+    }
+    // the vault holds WETH for native ETH: the pool's first token is WETH to IBEX
+    const tok0 = native ? WETH : c0
+    const ref = await client.readContract({ address: adapter, abi: V4_REGISTER_ABI, functionName: 'priceReference' }) as `0x${string}`
     const [p0, p1, index, syms0, syms1] = await client.multicall({
       contracts: [
-        { address: ref, abi: PRICE_REFERENCE_ABI, functionName: 'priced', args: [c0] },
+        { address: ref, abi: PRICE_REFERENCE_ABI, functionName: 'priced', args: [tok0] },
         { address: ref, abi: PRICE_REFERENCE_ABI, functionName: 'priced', args: [c1] },
-        { address: V4_ADAPTER, abi: V4_REGISTER_ABI, functionName: 'indexOf', args: [id] },
-        { address: c0, abi: SYMBOL_ABI, functionName: 'symbol' },
+        { address: adapter, abi: V4_REGISTER_ABI, functionName: 'indexOf', args: [id] },
+        { address: tok0, abi: SYMBOL_ABI, functionName: 'symbol' },
         { address: c1, abi: SYMBOL_ABI, functionName: 'symbol' },
       ],
       allowFailure: true,
@@ -167,21 +205,21 @@ async function lookUpV4(id: `0x${string}`): Promise<Look> {
       const curated = VAULT_POOLS.flatMap((v) => [v.token0, v.token1]).find((k) => k.addr.toLowerCase() === t.toLowerCase())
       return curated?.symbol ?? communitySymbol(t, sym.status === 'success' ? sym.result : '').symbol
     }
-    const t0 = { addr: c0, symbol: name(c0, syms0) }, t1 = { addr: c1, symbol: name(c1, syms1) }
+    const t0 = { addr: tok0, symbol: name(tok0, syms0) }, t1 = { addr: c1, symbol: name(c1, syms1) }
     const unpriced = [[t0, p0.result] as const, [t1, p1.result] as const].filter(([, ok]) => ok !== true).map(([t]) => t.symbol)
     if (unpriced.length) return { state: 'no', why: `IBEX has no price for ${unpriced.join(' or ')} in the pools it lists, so a Uniswap V4 pool of it cannot be listed yet.` }
     const idx = Number(index.result)
     let facade: `0x${string}` = ZERO
     if (idx !== 0) {
-      facade = await client.readContract({ address: V4_ADAPTER, abi: V4_REGISTER_ABI, functionName: 'facades', args: [idx] }) as `0x${string}`
+      facade = await client.readContract({ address: adapter, abi: V4_REGISTER_ABI, functionName: 'facades', args: [idx] }) as `0x${string}`
       // what the facade says of itself must be this pool: the listing names it by the adapter's index alone
       const said = await client.readContract({ address: facade, abi: FACADE_KEY_ABI, functionName: 'poolId' })
       if (said.toLowerCase() !== id.toLowerCase()) return { state: 'no', why: 'The chain did not answer. Try again in a moment.' }
-      const vid = await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'poolIdOf', args: [V4_ADAPTER, facade] })
+      const vid = await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'poolIdOf', args: [adapter, facade] })
       const cfg = await client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [vid] })
       if (String(cfg[0]).toLowerCase() !== ZERO) return { state: 'no', why: 'This pool is already listed, or was listed before and removed. A pool can be listed once.' }
     }
-    return { state: 'found', found: { pool: facade, venue: 'v4', key: idx, token0: t0, token1: t1, v4: { key: [c0, c1, fee, spacing, hooks], id, registered: idx !== 0 } } }
+    return { state: 'found', found: { pool: facade, venue: 'v4', key: idx, token0: t0, token1: t1, v4: { key: [c0, c1, fee, spacing, hooks], id, registered: idx !== 0, adapter } } }
   } catch {
     return { state: 'no', why: 'The chain did not answer. Try again in a moment.' }
   }
@@ -260,32 +298,32 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
         twoSteps = true
         setBusy('Step 1 of 2: confirm the registration in your wallet')
         await sendTx({
-          address: V4_ADAPTER!, abi: V4_REGISTER_ABI, functionName: 'register',
+          address: found.v4.adapter, abi: V4_REGISTER_ABI, functionName: 'register',
           args: [{ currency0: c0, currency1: c1, fee, tickSpacing, hooks }],
         }, { onSent: sent('Step 1 of 2: waiting for the chain') })
         landed()
         // the endpoint that answers this read may be a block behind the one that confirmed the registration: ask a few times
         for (let i = 0; i < 5; i++) {
-          key = Number(await client.readContract({ address: V4_ADAPTER!, abi: V4_REGISTER_ABI, functionName: 'indexOf', args: [found.v4.id] }))
+          key = Number(await client.readContract({ address: found.v4.adapter, abi: V4_REGISTER_ABI, functionName: 'indexOf', args: [found.v4.id] }))
           if (key !== 0) break
           await new Promise((r) => setTimeout(r, 2000))
         }
         if (key === 0) throw new Error('The registration did not show on the chain yet. Paste the pool id again in a moment to go on.')
-        pool = await client.readContract({ address: V4_ADAPTER!, abi: V4_REGISTER_ABI, functionName: 'facades', args: [key] }) as `0x${string}`
+        pool = await client.readContract({ address: found.v4.adapter, abi: V4_REGISTER_ABI, functionName: 'facades', args: [key] }) as `0x${string}`
         // from here the pool is registered: a second try must go straight to the listing
         setLook({ state: 'found', found: { ...found, key, pool, v4: { ...found.v4, registered: true } } })
       }
       setBusy(twoSteps ? 'Step 2 of 2: confirm the listing in your wallet' : 'Confirm in your wallet')
       await sendTx({
         address: VAULT2, abi: LIST_ABI, functionName: 'listPool',
-        args: [adapterOf(found.venue), found.token0.addr, found.token1.addr, key], value: terms.fee,
+        args: [adapterOf(found), found.token0.addr, found.token1.addr, key], value: terms.fee,
       }, { onSent: sent('Listing: waiting for the chain') })
       landed()
-      const id = await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'poolIdOf', args: [adapterOf(found.venue), pool] })
+      const id = await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'poolIdOf', args: [adapterOf(found), pool] })
       await loadCommunityPools(true)
       setDone(id)
     } catch (e) {
-      if (!isUserRejection(e)) setErr(refusal(e))
+      if (!isUserRejection(e)) setErr(refusal(e, !!found.v4 && found.v4.adapter === V4_HOOK_ADAPTER))
     } finally { landed(); setBusy('') }
   }
   const doConnect = async (kind: 'injected' | 'walletconnect') => {
@@ -352,7 +390,19 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
             {found && (
               <div className="listfound">
                 <p><b>{found.token0.symbol} / {found.token1.symbol}</b> on {VENUE_NAME[found.venue]}
-                  {found.v4 ? ` · fee ${found.v4.key[2] / 10000}%` : found.venue === 'uni' ? ` · fee ${found.key / 10000}%` : ` · tick spacing ${found.key}`}</p>
+                  {found.v4 ? (found.v4.key[2] === V4_DYNAMIC_FEE ? ' · fee set by the hook' : ` · fee ${found.v4.key[2] / 10000}%`) : found.venue === 'uni' ? ` · fee ${found.key / 10000}%` : ` · tick spacing ${found.key}`}</p>
+                {/* DRAFT, for the owner's approval (design 14.5): what the form says before a listing on the second adapter */}
+                {found.v4 && found.v4.key[0].toLowerCase() === ZERO && (
+                  <p className="dim">This pool trades ETH itself. IBEX holds that side as WETH: deposits into the pool and withdrawals from it are in WETH.</p>
+                )}
+                {found.v4 && found.v4.key[4].toLowerCase() !== ZERO && (
+                  <p className="warn">
+                    This pool has a hook (<a href={`${EXPLORER}/address/${found.v4.key[4]}`} target="_blank" rel="noreferrer">{found.v4.key[4]}</a>):
+                    a contract somebody else wrote that runs on every trade and every deposit in the pool. Nobody at IBEX has
+                    read it. It cannot act on withdrawals, but it can refuse deposits and rebalances and it can take the
+                    swap fees. Depositors see the same notice on the pool&apos;s page.
+                  </p>
+                )}
                 {found.v4 && !found.v4.registered && (
                   <p className="dim">Two transactions: the first registers the pool with IBEX (gas only), the second lists it and pays the fee.</p>
                 )}
