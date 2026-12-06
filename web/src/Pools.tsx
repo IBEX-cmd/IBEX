@@ -19,7 +19,7 @@ const VENUES: { id: Venue; label: string; mark: string }[] = [
   { id: 'uni', label: 'Uniswap V3', mark: uniMark },
   { id: 'v4', label: 'Uniswap V4', mark: uniMark },
 ]
-/** The board's filter tabs: every venue (Uniswap V4 has no listed pool yet). */
+/** The board's filter tabs: every venue. */
 type Filter = Venue | 'all'
 const TABS: { id: Filter; label: string; mark?: string }[] = [
   { id: 'all', label: 'All' },

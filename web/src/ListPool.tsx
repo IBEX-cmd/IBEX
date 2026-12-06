@@ -5,7 +5,7 @@ import { Brand } from './ui'
 import { client, WETH } from './chain'
 import { connect, errText, hasWallet, hasWalletConnect, isUserRejection, restore, sendTx, useAccount } from './wallet'
 import {
-  communitySymbol, FACADE_KEY_ABI, fetchV4HookListingOpen, fetchV4ListingOpen, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, PRICE_REFERENCE_ABI, loadCommunityPools, V4_ADAPTER, V4_HOOK_ADAPTER, V4_POSM, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type V3Venue, type Venue,
+  communitySymbol, FACADE_KEY_ABI, fetchV4HookListingState, fetchV4ListingOpen, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, PRICE_REFERENCE_ABI, loadCommunityPools, V4_ADAPTER, V4_HOOK_ADAPTER, V4_POSM, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type V3Venue, type Venue,
 } from './vaultdata'
 
 /** what the listing transaction used in the fork rehearsal of 2026-11-29 (8,704,807): growing the
@@ -154,10 +154,11 @@ async function lookUpV4(id: `0x${string}`): Promise<Look> {
   const notV4 = 'Only pools of the up. exchange and of Uniswap V3 can be listed.'
   try {
     if (!V4_ADAPTER || !V4_POSM) return { state: 'no', why: `This looks like a Uniswap V4 pool id. ${notV4}` }
-    const [open1, open2] = await Promise.all([
+    const [open1, state2] = await Promise.all([
       client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingVenue', args: [V4_ADAPTER] }).then((v) => v[0] === true),
-      fetchV4HookListingOpen(),
+      fetchV4HookListingState(),
     ])
+    const open2 = state2 === true
     if (!open1 && !open2) return { state: 'no', why: `This looks like a Uniswap V4 pool id. ${notV4}` }
     if (VAULT_POOLS.some((p) => p.v4Id?.toLowerCase() === id.toLowerCase())) return { state: 'no', why: 'IBEX already lists this pool: it is in the table on the pools page.' }
     const key = await client.readContract({ address: V4_POSM, abi: V4_POSM_KEYS_ABI, functionName: 'poolKeys', args: [id.slice(0, 52) as `0x${string}`] })
@@ -176,6 +177,10 @@ async function lookUpV4(id: `0x${string}`): Promise<Look> {
       // a fixed fee here (a fee the hook sets goes to the second adapter): it can only be over 1%
       if (fee > V4_MAX_FEE) return { state: 'no', why: 'This pool\u2019s fee is over 1%. Such a pool cannot be listed.' }
       adapter = V4_ADAPTER
+    } else if (state2 === null && V4_HOOK_ADAPTER) {
+      // neither read of the second venue answered: say so, not that it is closed (V4 stack audit, 2026-12-06)
+      // DRAFT for the owner
+      return { state: 'no', why: 'Could not check just now whether IBEX lists this kind of pool. Try again in a minute.' }
     } else if (!open2 || !V4_HOOK_ADAPTER) {
       // the second venue closed: what the form has always said
       if (hooked) return { state: 'no', why: 'This pool has a hook. Only Uniswap V4 pools without a hook can be listed for now.' }
@@ -372,7 +377,8 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                 {v4Open && <> A Uniswap V4 pool costs less: about 2 million over its two transactions, most of it for the contract through which IBEX reads the pool&apos;s price.</>}
               </li>
               <li>A pool can be listed once. IBEX can remove a listed pool; a position in a removed pool can still be withdrawn.</li>
-              <li>A pool created less than five minutes ago takes no deposit until it is five minutes old.</li>
+              {/* DRAFT for the owner: on V4 the facade's price is the pool's spot held to the curated pools, so a V4 pool takes deposits once listed (V4 stack audit, 2026-12-06) */}
+              <li>An up. or Uniswap V3 pool created less than five minutes ago takes no deposit until it is five minutes old.</li>
               <li>Tokens with a tax on buys work. A token that taxes every transfer, or transfers between wallets, does not: deposits into its pool fail.</li>
               <li>A token that refuses to be transferred can lock depositors&apos; funds in its pool. IBEX can remove such a pool but cannot recover what is locked.</li>
               <li>The site takes no deposit into a pool whose price is {PRICE_GAP_BLOCK_PCT}% or more away from the market price of its tokens, where it has one to compare with.</li>

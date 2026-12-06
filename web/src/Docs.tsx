@@ -11,6 +11,8 @@ const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
 const ZAP = '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f'
 const V4_ADAPTER = '0x7f546657Fde42e78D2cCD03BfbA0144852680A0A'
 const V4_PRICE_REF = '0x9BcE08EEb1f9dFf339F11D88153644A3D56A516d'
+const V4_HOOK_ADAPTER = '0x2b45EeeF68B1c0D78321733d5321384fBe1776F2'
+const V4_HOOK_FACTORY = '0xeA6270a0e8bb99F665486f27c6De8C26a32b034B'
 const ADMIN = '0x0D82A65fB3436Cb9692D777452e102788ffA8c68'   // IbexAdminSatellite v6 (2026-09-07)
 // V1's three (VAULT, GAS_BANK, ADMIN) are listed as closed since 2026-11-25. IBEX V2
 // (2026-09-09): the diamond holds every position, meters through its own gas bank and
@@ -1897,6 +1899,13 @@ export default function Docs({ onHome, scrollTo = null }: {
           <li><a href={scan2(V4_ADAPTER)} target="_blank" rel="noreferrer">Uniswap V4 adapter</a>
             <code>{V4_ADAPTER}</code>
             <span className="dsmall">places and removes the vault&apos;s liquidity in Uniswap V4 pools</span></li>
+          {/* DRAFT for the owner (V4 stack audit, 2026-12-06: the second adapter and its factory were never listed) */}
+          <li><a href={scan2(V4_HOOK_ADAPTER)} target="_blank" rel="noreferrer">Uniswap V4 adapter for hooks and ETH</a>
+            <code>{V4_HOOK_ADAPTER}</code>
+            <span className="dsmall">places and removes the vault&apos;s liquidity in Uniswap V4 pools with a hook, with ETH, or with a fee the hook sets</span></li>
+          <li><a href={scan2(V4_HOOK_FACTORY)} target="_blank" rel="noreferrer">Uniswap V4 facade factory</a>
+            <code>{V4_HOOK_FACTORY}</code>
+            <span className="dsmall">makes the contract through which IBEX reads such a pool&apos;s price</span></li>
           <li><a href={scan2(V4_PRICE_REF)} target="_blank" rel="noreferrer">Uniswap V4 price reference</a>
             <code>{V4_PRICE_REF}</code>
             <span className="dsmall">the listed pools a V4 pool&apos;s price is compared with; a change is queued for an hour</span></li>

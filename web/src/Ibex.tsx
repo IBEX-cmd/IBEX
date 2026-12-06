@@ -661,7 +661,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const effWidth = shape === STRATEGY_SPOT || shape === STRATEGY_CURVE
     ? centredWidth(widthBps, vp.tickSpacing, WIDTH_MAX_BPS) : plainWidth
   const widthTooWide = widthBps > WIDTH_MAX_BPS
-  // the gap that holds a deposit: 5%, and on a public Uniswap V4 pool half the band's width if
+  // the gap that holds a deposit: 5%, and on every Uniswap V4 pool half the band's width if
   // that is less, the keeper's own rule for moving the band (design_v4.md 11.3). A band placed
   // against a price further off than that lies wholly off the market, and the keeper then leaves
   // it there (Auditor, 2026-12-03). The pool's own cap is applied on top by gapLimitPct.
@@ -1869,10 +1869,11 @@ function rebalanceHeld(c: PriceCheck | null, blocked: boolean, limitPct: number)
 const fmtGapLimit = (x: number) => (Number.isInteger(x) ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toFixed(2))
 const rebalanceGapLimitPct = (widthBps: number) => Math.min(PRICE_GAP_BLOCK_PCT, Math.max(0.01, widthBps / 200))
 /** The gap at which money is no longer taken into a band of this width: the deposit limit, and on
- *  a PUBLIC Uniswap V4 pool half the band's width if that is less. A width that is not a number
- *  gets the strictest limit. */
+ *  EVERY Uniswap V4 pool half the band's width if that is less, as the keeper and the Rebalance
+ *  button hold them (design_v4.md 5; V4 stack audit 2026-12-06: IBEX's own V4 pools were held
+ *  only at 5%). A width that is not a number gets the strictest limit. */
 const v4PublicGapPct = (vp: VaultPool, widthBps: number) =>
-  vp.venue === 'v4' && vp.community ? rebalanceGapLimitPct(Number.isFinite(widthBps) && widthBps > 0 ? widthBps : 1) : PRICE_GAP_BLOCK_PCT
+  vp.venue === 'v4' ? rebalanceGapLimitPct(Number.isFinite(widthBps) && widthBps > 0 ? widthBps : 1) : PRICE_GAP_BLOCK_PCT
 
 function RebalanceNow({ p, vp, busy, run }: { p: VaultPosition; vp: VaultPool; busy: string; run: Runner }) {
   const limitPct = rebalanceGapLimitPct(p.widthBps)

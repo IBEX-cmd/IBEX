@@ -1054,8 +1054,8 @@ export async function fetchV4ListingOpen(): Promise<boolean> {
   return false
 }
 /** Can the public list pools of the SECOND V4 adapter (a hook, native ETH, a fee the hook sets) right now? The
- *  vault's own answer, asked twice as above; anything but a clear yes is a no, and the pages keep today's text. */
-export async function fetchV4HookListingOpen(): Promise<boolean> {
+ *  vault's own answer, asked twice as above: true, false, or null when neither read answered. */
+export async function fetchV4HookListingState(): Promise<boolean | null> {
   if (!V4_HOOK_ADAPTER) return false
   for (let i = 0; i < 2; i++) {
     try {
@@ -1063,8 +1063,10 @@ export async function fetchV4HookListingOpen(): Promise<boolean> {
       return v[0] === true
     } catch { if (i === 0) await new Promise((r) => setTimeout(r, 1500)) }
   }
-  return false
+  return null
 }
+/** ...as a yes or no: anything but a clear yes is a no, and the pages keep today's text. */
+export const fetchV4HookListingOpen = async (): Promise<boolean> => (await fetchV4HookListingState()) === true
 /** ...as a yes or no: anything but a clear yes offers no listing form. */
 export const fetchListingOpen = async (): Promise<boolean> => (await fetchListingState()) === true
 
@@ -1784,7 +1786,7 @@ export async function fetchEthPrice(): Promise<number | null> {
  *  `gapPct` is how far the pool's own price is from the ratio of the two (+ = token0 dearer here
  *  than elsewhere). 'none': a token has no reference, nothing to compare with. 'failed': a read
  *  failed, or the reference is moving. */
-/** `capPct`, on a PUBLIC Uniswap V4 pool only: the gap at which nothing is sent whatever the band's
+/** `capPct`, on a community Uniswap V4 pool or one with a hook: the gap at which nothing is sent whatever the band's
  *  width, the bound a registration today would give (v4BoundTicksNow), as a percentage; `capHit`: the gap is at or past it. */
 export type PriceCheck = { state: 'ok'; gapPct: number; capPct?: number; capHit?: boolean } | { state: 'none' } | { state: 'failed' }
   // a V4 pool's facade gives no average: `bound` = the pool is past its bound of the curated price
@@ -1883,7 +1885,9 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
     const gapTicks = Number((here as readonly unknown[])[1]) - (l0 - l1)
     if (!Number.isFinite(gapTicks)) return { state: 'failed' }
     const gapPct = (Math.pow(1.0001, gapTicks) - 1) * 100
-    if (vp.venue !== 'v4' || !vp.community) return { state: 'ok', gapPct }
+    // the facade's own bound as a cap where the keeper applies it: a community V4 pool, and any V4
+    // pool with a hook, which the keeper holds as public (V4 stack audit, 2026-12-06)
+    if (vp.venue !== 'v4' || !(vp.community || vp.hook)) return { state: 'ok', gapPct }
     // a read that fails here is caught below: 'failed', which holds
     // judged in ticks, as the keeper does: a percentage reads a gap below the market smaller than the same gap above it
     const capTicks = await v4BoundTicksNow(vp)
