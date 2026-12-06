@@ -2581,10 +2581,12 @@ interface PoolState { tick: number; sqrtP: number }
  *  mounts, and on a mount the connected wallet takes the address box. Set by the links between them, used once. */
 let carriedAddr: string | null = null
 
-export default function Ibex({ onHome, focusPoolId, onBoard }: {
+export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
   onHome: () => void
   /** From #/app/<poolId> (the pool board): dashboard opens focused on one pool. */
   focusPoolId: string | null
+  /** From #/app/<poolId>/simulate (the board's Simulator link): that pool opens with the simulator open */
+  simulate: boolean
   onBoard: () => void
 }) {
   const listed = usePools()
@@ -2895,6 +2897,11 @@ export default function Ibex({ onHome, focusPoolId, onBoard }: {
   // the simulator: one pool at a time; its bands are drawn on that pool's chart, which it opens
   const [simOpen, setSimOpen] = useState<string | null>(null)
   const [simBands, setSimBands] = useState<SimBand[] | null>(null)
+  // a /simulate link opens the simulator once, when the focused pool resolves (a community pool resolves late)
+  const simFromLink = useRef(simulate)
+  useEffect(() => {
+    if (simFromLink.current && focusPool) { simFromLink.current = false; setSimOpen(focusPool.poolId) }
+  }, [focusPool])
 
   const recAge = recs ? ago(recs.generated) : ''
 

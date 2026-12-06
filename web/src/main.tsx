@@ -29,10 +29,14 @@ function Router() {
     const focus = hash.match(/^#\/app\/([^/?#]+)/)?.[1] ?? null
     // keyed on the focus so a jump from one pool link to another remounts
     // (per-pool UI state — open chart, forms — starts clean for the new pool)
-    return <Ibex key={focus ?? 'all'} onHome={() => go('#/')} focusPoolId={focus} onBoard={() => go('#/pools')} />
+    // '#/app/<poolId>/simulate' opens that pool with the simulator open (from the board's Simulator link)
+    const simulate = /^#\/app\/[^/?#]+\/simulate$/.test(hash)
+    return <Ibex key={focus ?? 'all'} onHome={() => go('#/')} focusPoolId={focus} simulate={simulate} onBoard={() => go('#/pools')} />
   }
   if (hash.startsWith('#/pools')) {
-    return <Pools onHome={() => go('#/')} onOpen={(id) => go(`#/app/${id}`)} />
+    // '#/pools/simulate': the board in "pick a pool to simulate" state (owner, 2026-12-06)
+    const pick = hash.startsWith('#/pools/simulate')
+    return <Pools pickSim={pick} onHome={() => go('#/')} onOpen={(id) => go(`#/app/${id}${pick ? '/simulate' : ''}`)} />
   }
   if (hash.startsWith('#/list')) {
     return <ListPool onHome={() => go('#/')} onBoard={() => go('#/pools')} onOpen={(id) => go(`#/app/${id}`)} />

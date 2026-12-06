@@ -55,9 +55,18 @@ const fmtUsd = (v: number | undefined) =>
     : v >= 1000 ? `$${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k`
       : `$${Math.round(v)}`
 
-export default function Pools({ onOpen, onHome }: {
+export default function Pools({ onOpen, onHome, pickSim }: {
   onOpen: (poolId: string) => void; onHome: () => void
+  /** '#/pools/simulate': a row click opens that pool with the simulator open */
+  pickSim: boolean
 }) {
+  // Esc leaves the pick state
+  useEffect(() => {
+    if (!pickSim) return
+    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') location.hash = '#/pools' }
+    addEventListener('keydown', on)
+    return () => removeEventListener('keydown', on)
+  }, [pickSim])
   const [venue, setVenue] = useState<Filter>('all')
   const [recs, setRecs] = useState<BandRecs | null>(null)
   const [sort, setSort] = useState<Sort>('order')
@@ -138,6 +147,7 @@ export default function Pools({ onOpen, onHome }: {
         <Brand onHome={onHome} />
         <div className="boardlinks">
           <a href="#/app">My dashboard</a>
+          <a href={pickSim ? '#/pools' : '#/pools/simulate'} className={pickSim ? 'on' : ''}>Simulator</a>
           <a href="#/docs">Docs</a>
           {X_URL && <a href={X_URL} target="_blank" rel="noreferrer">X</a>}
           {TG_URL && <a href={TG_URL} target="_blank" rel="noreferrer">Telegram</a>}
@@ -150,6 +160,15 @@ export default function Pools({ onOpen, onHome }: {
         </div>
       </nav>
 
+
+      {/* decided text (owner, 2026-12-06) */}
+      {pickSim && (
+        <div className="simpick">
+          <b>Simulator:</b> pick a pool to replay a band over its recorded history.
+          <span className="dim"> Community pools have no recorded history yet.</span>
+          {' '}<a href="#/pools">Cancel</a>
+        </div>
+      )}
 
       <div className="pooltable">
         <div className="pbar">
