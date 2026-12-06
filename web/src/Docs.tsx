@@ -1461,7 +1461,11 @@ export default function Docs({ onHome, scrollTo = null }: {
           accrued emissions on a gauged pool, whatever the compounding setting.{' '}
           <strong>Close position</strong> withdraws everything, unstakes,
           collects what is owed and returns both tokens to your wallet, less the exit fee
-          (see <Jump to="fees">Fees</Jump>).
+          (see <Jump to="fees">Fees</Jump>).{' '}
+          {/* decided text (owner, 2026-12-06): the zap out, docs/design_zap_out.md */}
+          When you close a position in an up. or Uniswap V3 pool, you can take it all in one token: the
+          app withdraws, then sells the other token in the same pool, in a swap you sign. IBEX takes no
+          fee on that swap.
         </p>
         <p>
           <strong>Set panic sell</strong> adds a panic sell to a band you already have; once

@@ -179,7 +179,7 @@ export function PendingSales({ vp, account, run, busy }: {
         const amt = Number(BigInt(s.amount)) / 10 ** s.sell.decimals
         return (
           <div key={s.positionId} className="zapoutpending">
-            {/* DRAFT text, awaiting the owner's word */}
+            {/* decided text (owner, 2026-12-06) */}
             You received {amt.toLocaleString(undefined, { maximumSignificantDigits: 6 })} {s.sell.symbol} from #{s.positionId}. Swap it to {s.buy.symbol}?
             {' '}<button className="act" disabled={!!busy} onClick={() => run(`Swapping to ${s.buy.symbol} #${s.positionId}`, (step) => sellPending({ s, vp, step }))}>Swap</button>
             {' '}<button className="act ghosted" disabled={!!busy} onClick={() => dropPending(s)}>Dismiss</button>

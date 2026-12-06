@@ -3477,7 +3477,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                             const other = end && (end.addr.toLowerCase() === vp.token0.addr.toLowerCase() ? vp.token1 : vp.token0)
                             return (
                               <>
-                                {/* DRAFT text, awaiting the owner's word */}
+                                {/* decided text (owner, 2026-12-06) */}
                                 {choices.length > 0 && (
                                   <span className="zapoutpick">
                                     <span className="dim">Receive</span>
