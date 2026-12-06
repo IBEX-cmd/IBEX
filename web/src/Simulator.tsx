@@ -26,6 +26,9 @@ export interface SimBand { from: number; to: number; lower: number; upper: numbe
 /** The published history of one pool, or null when there is none or it is not the shape this
  *  build reads. Every row is checked: the engine must never be handed a malformed number. */
 async function fetchHist(vp: VaultPool, signal: AbortSignal): Promise<SimHist | null> {
+  // the box publishes histories only for the pools in its pools.json, never a community pool
+  // (scripts/sim_history.py): asking would only log a 404 in the console (Verify, 2026-12-06)
+  if (vp.community) return null
   const pool = vp.pool
   const r = await fetch(`${SIM_BASE}${pool.toLowerCase()}.json`, { signal })
   if (r.status === 404) return null
