@@ -179,8 +179,8 @@ async function lookUpV4(id: `0x${string}`): Promise<Look> {
       adapter = V4_ADAPTER
     } else if (state2 === null && V4_HOOK_ADAPTER) {
       // neither read of the second venue answered: say so, not that it is closed (V4 stack audit, 2026-12-06)
-      // DRAFT for the owner
-      return { state: 'no', why: 'Could not check just now whether IBEX lists this kind of pool. Try again in a minute.' }
+      // decided text (owner, 2026-12-06)
+      return { state: 'no', why: 'Could not check this pool just now. Try again in a minute.' }
     } else if (!open2 || !V4_HOOK_ADAPTER) {
       // the second venue closed: what the form has always said
       if (hooked) return { state: 'no', why: 'This pool has a hook. Only Uniswap V4 pools without a hook can be listed for now.' }
@@ -377,8 +377,8 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                 {v4Open && <> A Uniswap V4 pool costs less: about 2 million over its two transactions, most of it for the contract through which IBEX reads the pool&apos;s price.</>}
               </li>
               <li>A pool can be listed once. IBEX can remove a listed pool; a position in a removed pool can still be withdrawn.</li>
-              {/* DRAFT for the owner: on V4 the facade's price is the pool's spot held to the curated pools, so a V4 pool takes deposits once listed (V4 stack audit, 2026-12-06) */}
-              <li>An up. or Uniswap V3 pool created less than five minutes ago takes no deposit until it is five minutes old.</li>
+              {/* decided text (owner, 2026-12-06): on V4 the facade's price is the pool's spot held to the curated pools, so a V4 pool takes deposits once listed (V4 stack audit, 2026-12-06) */}
+              <li>A new up. or Uniswap V3 pool takes deposits once it is five minutes old.</li>
               <li>Tokens with a tax on buys work. A token that taxes every transfer, or transfers between wallets, does not: deposits into its pool fail.</li>
               <li>A token that refuses to be transferred can lock depositors&apos; funds in its pool. IBEX can remove such a pool but cannot recover what is locked.</li>
               <li>The site takes no deposit into a pool whose price is {PRICE_GAP_BLOCK_PCT}% or more away from the market price of its tokens, where it has one to compare with.</li>

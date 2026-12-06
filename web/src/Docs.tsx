@@ -1899,13 +1899,13 @@ export default function Docs({ onHome, scrollTo = null }: {
           <li><a href={scan2(V4_ADAPTER)} target="_blank" rel="noreferrer">Uniswap V4 adapter</a>
             <code>{V4_ADAPTER}</code>
             <span className="dsmall">places and removes the vault&apos;s liquidity in Uniswap V4 pools</span></li>
-          {/* DRAFT for the owner (V4 stack audit, 2026-12-06: the second adapter and its factory were never listed) */}
+          {/* decided text (owner, 2026-12-06; V4 stack audit, 2026-12-06: the second adapter and its factory were never listed) */}
           <li><a href={scan2(V4_HOOK_ADAPTER)} target="_blank" rel="noreferrer">Uniswap V4 adapter for hooks and ETH</a>
             <code>{V4_HOOK_ADAPTER}</code>
-            <span className="dsmall">places and removes the vault&apos;s liquidity in Uniswap V4 pools with a hook, with ETH, or with a fee the hook sets</span></li>
+            <span className="dsmall">the vault&apos;s liquidity in V4 pools with a hook, ETH or a hook-set fee</span></li>
           <li><a href={scan2(V4_HOOK_FACTORY)} target="_blank" rel="noreferrer">Uniswap V4 facade factory</a>
             <code>{V4_HOOK_FACTORY}</code>
-            <span className="dsmall">makes the contract through which IBEX reads such a pool&apos;s price</span></li>
+            <span className="dsmall">makes the contracts IBEX reads V4 prices through</span></li>
           <li><a href={scan2(V4_PRICE_REF)} target="_blank" rel="noreferrer">Uniswap V4 price reference</a>
             <code>{V4_PRICE_REF}</code>
             <span className="dsmall">the listed pools a V4 pool&apos;s price is compared with; a change is queued for an hour</span></li>
