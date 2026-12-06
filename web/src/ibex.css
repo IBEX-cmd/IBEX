@@ -503,3 +503,7 @@ a.ptag:hover { text-decoration: underline; }
   .ovpool { white-space: normal; }
   .ovpool .dim { display: block; }
 }
+/* the zap out (2026-12-06): the token a closing position ends in, and a sale still to make */
+.zapoutpick { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; margin-right: 8px; font-size: 13px; }
+.zapoutpick select { font: inherit; background: var(--ib-panel, #111714); color: var(--ib-text, #dfe7e2); border: 1px solid var(--ib-line, #1e2b25); border-radius: 6px; padding: 2px 6px; }
+.zapoutpending { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--ib-green, #3ddc84); border-radius: 10px; font-size: 14px; }

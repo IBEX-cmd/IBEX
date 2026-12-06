@@ -16,6 +16,8 @@ import {
 import { usePools, usePoolsSettled } from './poollist'
 import { centeredRange, centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
 import { chooseSwapPool, planTwoPool, SwapDeclined } from './zap2'
+import { endTokenChoices } from './zapout'
+import { closeIntoOne, PendingSales } from './ZapOutFlow'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, TRACK_GAS, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { AccountChanged, connect, disconnect, errText, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
@@ -2625,6 +2627,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
   const [editing, setEditing] = useState<string | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
   const [confirmW, setConfirmW] = useState<string | null>(null)
+  // the zap out (docs/design_zap_out.md): the token a closing position ends in, by position; '' = both tokens
+  const [endTok, setEndTok] = useState<Record<string, string>>({})
   // a limit order's stop, edited on its card (cut 2026-10-03): price in the shown orientation, allowance in %
   const [stopEdit, setStopEdit] = useState<{ key: string; price: string; slip: string } | null>(null)
   const [pnlOpen, setPnlOpen] = useState<string | null>(null)
@@ -3064,6 +3068,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                   <span className="warn"> · Proceed at your own risk.</span>
                 </div>
               )}
+              {account && <PendingSales vp={vp} account={account} run={run} busy={busy} />}
               <header className="poolhead">
                 <div className="pooltitle">
                   <b>{vp.label}</b>
@@ -3458,15 +3463,40 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                           )
                         })()}
                         {confirmW === pk(p)
-                          ? <button className="act danger" disabled={!!busy}
-                              onClick={() => run(`Withdrawing #${p.id}`, () => sendTx({
+                          ? (() => {
+                            const withdrawTx = (onReceipt?: (r: TransactionReceipt) => void) => sendTx({
                                 ...VAULT2_TARGET, functionName: 'withdraw', args: [p.id, false],
-                              }).catch((e) => {
+                              }, { from: p.owner, onReceipt }).catch((e) => {
                                 // the one-minute hold after a deposit (a same-block guard) is the
                                 // only refusal a withdraw can hit in normal use
                                 if (revertName(e) === 'MinimumHoldTimeNotMet') throw new Error('Deposited less than a minute ago — withdrawals open one minute after a deposit. Try again shortly.')
                                 throw e
-                              })).then(() => setConfirmW(null))}>{(isLimit ? 'Confirm cancel — settles what it holds to your wallet' : 'Confirm withdraw — closes position') + closeNote(vp.poolId)}</button>
+                              })
+                            const choices = endTokenChoices(vp, isCuratedToken)
+                            const end = choices.find((t) => t.addr.toLowerCase() === (endTok[pk(p)] ?? '').toLowerCase()) ?? null
+                            const other = end && (end.addr.toLowerCase() === vp.token0.addr.toLowerCase() ? vp.token1 : vp.token0)
+                            return (
+                              <>
+                                {/* DRAFT text, awaiting the owner's word */}
+                                {choices.length > 0 && (
+                                  <span className="zapoutpick">
+                                    <span className="dim">Receive</span>
+                                    <select value={end?.addr ?? ''} disabled={!!busy} onChange={(e) => setEndTok({ ...endTok, [pk(p)]: e.target.value })}>
+                                      <option value="">Both tokens</option>
+                                      {choices.map((t) => <option key={t.addr} value={t.addr}>All {t.symbol}</option>)}
+                                    </select>
+                                    {end && other && <span className="dim">Closes the position, then sells the {other.symbol} it pays out for {end.symbol} in this pool. You sign the withdraw and then the swap. If the swap does not go through, you keep both tokens.</span>}
+                                    {!end && vp.community && <span className="dim">Single-token exits here go into {choices.map((t) => t.symbol).join(' or ')} only.</span>}
+                                  </span>
+                                )}
+                                {vp.venue === 'v4' && <span className="dim">Single-token exits are not available on Uniswap V4 pools yet. This position closes into both tokens.</span>}
+                                <button className="act danger" disabled={!!busy}
+                                  onClick={() => (end
+                                    ? run(`Withdrawing #${p.id}`, (step) => closeIntoOne({ vp, positionId: p.id, owner: p.owner, buy: end, withdraw: withdrawTx, step }))
+                                    : run(`Withdrawing #${p.id}`, () => withdrawTx())).then(() => setConfirmW(null))}>{(isLimit ? 'Confirm cancel — settles what it holds to your wallet' : 'Confirm withdraw — closes position') + (end ? ` into ${end.symbol}` : '') + closeNote(vp.poolId)}</button>
+                              </>
+                            )
+                          })()
                           : <button className="act ghosted" disabled={!!busy}
                               onClick={() => { setConfirmW(pk(p)); askExitWaived(vp.poolId) }}>{isLimit ? 'Cancel order' : 'Close position'}</button>}
                       </div>
