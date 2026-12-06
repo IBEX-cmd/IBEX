@@ -3068,7 +3068,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                   <span className="warn"> · Proceed at your own risk.</span>
                 </div>
               )}
-              {account && <PendingSales vp={vp} account={account} run={run} busy={busy} />}
+              {account && <PendingSales vp={vp} account={account} run={run} busy={busy} status={status} statusAt={statusAt} />}
               <header className="poolhead">
                 <div className="pooltitle">
                   <b>{vp.label}</b>
@@ -3492,7 +3492,11 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                                 {vp.venue === 'v4' && <span className="dim">Single-token exits are not available on Uniswap V4 pools yet. This position closes into both tokens.</span>}
                                 <button className="act danger" disabled={!!busy}
                                   onClick={() => (end
-                                    ? run(`Withdrawing #${p.id}`, (step) => closeIntoOne({ vp, positionId: p.id, owner: p.owner, buy: end, withdraw: withdrawTx, step }))
+                                    ? run(`Withdrawing #${p.id}`, async (step) => {
+                                        // the withdraw may have landed before a refusal: refresh either way, so the closed card goes (Checker nit on 90d8c08)
+                                        try { await closeIntoOne({ vp, positionId: p.id, owner: p.owner, buy: end, withdraw: withdrawTx, step }) }
+                                        finally { await refresh().catch(() => {}) }
+                                      })
                                     : run(`Withdrawing #${p.id}`, () => withdrawTx())).then(() => setConfirmW(null))}>{(isLimit ? 'Confirm cancel — settles what it holds to your wallet' : 'Confirm withdraw — closes position') + (end ? ` into ${end.symbol}` : '') + closeNote(vp.poolId)}</button>
                               </>
                             )

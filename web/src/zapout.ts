@@ -57,6 +57,18 @@ export function planSellAll(a: {
   return { minOut, expectedOut }
 }
 
+/** Rule 6 (owner decision C): a community pool's price against the curated market, from
+ *  fetchPriceCheck. `gapPct` is SIGNED (+ = token0 dearer in this pool than elsewhere): the limit
+ *  holds in either direction, since a pool held below the market sells token0 cheap and one held
+ *  above it sells token1 cheap (Checker on 90d8c08). The refusal, or null when the sale may go. */
+export function marketGapRefusal(c: { state: string; gapPct?: number }): string | null {
+  if (c.state === 'none') return 'No swap here: IBEX has no market price to check this pool against. Keep both tokens.'
+  if (c.state !== 'ok' || typeof c.gapPct !== 'number' || !Number.isFinite(c.gapPct)) return 'No swap just now: the market price could not be read. Try again in a minute, or keep both tokens.'
+  const gap = Math.abs(c.gapPct)
+  return gap < ZAP_OUT_GAP_LIMIT_PCT ? null
+    : `No swap just now: this pool's price is ${gap.toFixed(1)}% from the market (limit ${ZAP_OUT_GAP_LIMIT_PCT}%). Keep both tokens.`
+}
+
 /** The tokens a position in this pool may close into (section 1): none on Uniswap V4; on a community
  *  pool only a token IBEX lists (owner decision B); otherwise either. */
 export function endTokenChoices<T extends { addr: string }>(vp: { venue: string; community?: boolean; token0: T; token1: T },

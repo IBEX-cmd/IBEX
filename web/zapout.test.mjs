@@ -2,7 +2,7 @@
 // and 3. Run: `node zapout.test.mjs` (Node 23.6+ reads the .ts directly). Part of `npm run build`.
 import assert from 'node:assert/strict'
 if (!process.features?.typescript) { console.log('zapout: SKIPPED, this Node does not read .ts files'); process.exit(0) }
-const { planSellAll, endTokenChoices, withdrawnFrom, SellDeclined } = await import('./src/zapout.ts')
+const { planSellAll, endTokenChoices, withdrawnFrom, marketGapRefusal, SellDeclined } = await import('./src/zapout.ts')
 
 let checks = 0
 const ok = (cond, what) => { checks++; assert.ok(cond, what) }
@@ -72,6 +72,18 @@ declined(() => planSellAll({ ...base, amountIn: 0n, sellToken0: true }), /Nothin
   ok(withdrawnFrom([real, real], a) === null, 'two diamond logs: nothing')
   ok(withdrawnFrom([{ ...real, topics: [topic, t(45n), ownerT] }], a) === null, 'another position: nothing')
   ok(withdrawnFrom([{ ...real, topics: [topic, t(id), '0x' + '22'.repeat(32)] }], a) === null, 'another owner: nothing')
+}
+
+// 9. rule 6, the community pool's gap to the market: signed, the limit holds both ways
+{
+  ok(marketGapRefusal({ state: 'ok', gapPct: 0.4 }) === null && marketGapRefusal({ state: 'ok', gapPct: -0.9 }) === null, 'inside 1% either way: the sale may go')
+  const below = marketGapRefusal({ state: 'ok', gapPct: -30 })
+  ok(below !== null && /30\.0% from the market \(limit 1%\)/.test(below), 'a pool held 30% BELOW the market is refused, and the text has no minus sign')
+  ok(marketGapRefusal({ state: 'ok', gapPct: 1.5 }) !== null, 'a pool 1.5% above is refused')
+  ok(marketGapRefusal({ state: 'ok', gapPct: -1 }) !== null && marketGapRefusal({ state: 'ok', gapPct: 1 }) !== null, 'exactly 1% is refused')
+  ok(/no market price/.test(marketGapRefusal({ state: 'none' })), "'none' refuses")
+  ok(/could not be read/.test(marketGapRefusal({ state: 'failed' })) && /could not be read/.test(marketGapRefusal({ state: 'held', bound: true })), "'failed' and 'held' refuse")
+  ok(/could not be read/.test(marketGapRefusal({ state: 'ok', gapPct: NaN })), 'a NaN gap refuses')
 }
 
 console.log(`zapout: ${checks} checks passed`)

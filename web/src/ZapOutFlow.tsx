@@ -7,7 +7,7 @@ import { toEventSelector, type TransactionReceipt } from 'viem'
 import { client } from './chain'
 import { ERC20_ABI, fetchPriceCheck, fetchZapPoolState, VAULT_ABI, VAULT2, ZAP, ZAP_ABI, ZAP_ROUTER, type VaultPool } from './vaultdata'
 import { sendTx } from './wallet'
-import { planSellAll, SellDeclined, withdrawnFrom, ZAP_OUT_GAP_LIMIT_PCT } from './zapout'
+import { marketGapRefusal, planSellAll, SellDeclined, withdrawnFrom } from './zapout'
 
 const WITHDRAWN_TOPIC = toEventSelector('PositionWithdrawn(uint256,address,uint256,uint256,uint256[])')
 const SLIPPAGE_BPS = 100          // owner decision A: the deposit swap's 1%
@@ -114,11 +114,8 @@ export async function sellPending(a: { s: PendingSale; vp: VaultPool; step: (l: 
   a.step('Checking the price')
   // a community pool: its price against the curated market, within 1% (rule 6, owner decision C)
   if (vp.community) {
-    const c = await fetchPriceCheck(vp)
-    if (c.state === 'none') throw new SellDeclined(`No swap here: IBEX has no market price to check this pool against. Keep both tokens.`)
-    if (c.state !== 'ok') throw new SellDeclined('No swap just now: the market price could not be read. Try again in a minute, or keep both tokens.')
-    if (!(c.gapPct < ZAP_OUT_GAP_LIMIT_PCT)) throw new SellDeclined(
-      `No swap just now: this pool's price is ${c.gapPct.toFixed(1)}% from the market (limit ${ZAP_OUT_GAP_LIMIT_PCT}%). Keep both tokens.`)
+    const why = marketGapRefusal(await fetchPriceCheck(vp))
+    if (why) throw new SellDeclined(why)
   }
   const [st, twap] = await Promise.all([
     fetchZapPoolState(vp),
@@ -156,10 +153,13 @@ export async function sellPending(a: { s: PendingSale; vp: VaultPool; step: (l: 
 
 /** The sales still to make for this wallet on this pool, with Swap and Dismiss (section 4). Shown
  *  only while the owner's own wallet is connected. */
-export function PendingSales({ vp, account, run, busy }: {
+export function PendingSales({ vp, account, run, busy, status, statusAt }: {
   vp: VaultPool; account: `0x${string}` | null
   run: (label: string, fn: (step: (l: string) => void) => Promise<unknown>) => Promise<boolean>
   busy: string
+  /** the page's last action and its outcome: a sale's refusal is shown in its own panel, since the
+   *  position's card is gone after the withdraw (Checker nit on 90d8c08) */
+  status: string; statusAt: string
 }) {
   const [all, setAll] = useState(loadAll)
   useEffect(() => {
@@ -183,6 +183,7 @@ export function PendingSales({ vp, account, run, busy }: {
             You received {amt.toLocaleString(undefined, { maximumSignificantDigits: 6 })} {s.sell.symbol} from #{s.positionId}. Swap it to {s.buy.symbol}?
             {' '}<button className="act" disabled={!!busy} onClick={() => run(`Swapping to ${s.buy.symbol} #${s.positionId}`, (step) => sellPending({ s, vp, step }))}>Swap</button>
             {' '}<button className="act ghosted" disabled={!!busy} onClick={() => dropPending(s)}>Dismiss</button>
+            {(status || busy) && statusAt.endsWith(`#${s.positionId}`) && <div className={status ? 'err' : 'busy'}>{status || `${busy}…`}</div>}
           </div>
         )
       })}
