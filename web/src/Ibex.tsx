@@ -12,7 +12,7 @@ import {
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
   fetchClosedPositions, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
-  fetchObservedRoom, fetchPriceRequest, OBSERVED_ADAPTER_ABI, V4_OBSERVED_ADAPTER, type ObservedRoom,
+  fetchObservedRoom, fetchPoolListed, fetchPriceRequest, OBSERVED_ADAPTER_ABI, V4_OBSERVED_ADAPTER, type ObservedRoom,
 } from './vaultdata'
 import { usePools, usePoolsSettled } from './poollist'
 import { centeredRange, centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
@@ -1895,6 +1895,38 @@ const observedNoPrice = (why: number) =>
   : 'This pool\u2019s price is still being measured'
 const usd0 = (x: number) => `${Math.floor(x).toLocaleString('en-US')} dollars`
 
+/** An observed pool's listing on the vault, read every half minute: false while IBEX has registered it but not yet
+ *  listed it, when nothing reads its price (Checker LOW at 7f90154); null until read or on a failed read. */
+function usePoolListed(vp: VaultPool): boolean | null {
+  const [listed, setListed] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!vp.observed) return
+    let live = true
+    const read = () => { fetchPoolListed(vp.poolId).then((r) => { if (live && r !== null) setListed(r) }) }
+    read()
+    const t = setInterval(read, 30_000)
+    return () => { live = false; clearInterval(t) }
+  }, [vp])
+  return listed
+}
+
+/** DRAFT wording, for the owner: an observed pool registered but not yet listed */
+const OBSERVED_NOT_OPEN = 'Not open yet: IBEX has not listed this pool, so it takes no deposit and nothing reads its price. Both start once it is listed.'
+
+/** The pool row's note on an observed pool. Wording approved by the owner 2026-12-07; the "not open yet" line is a DRAFT */
+function ObservedRowNote({ vp }: { vp: VaultPool }) {
+  const listed = usePoolListed(vp)
+  return (
+    <div className="communitynote">
+      {listed === false && <><b>{OBSERVED_NOT_OPEN}</b><br /></>}
+      <b>Priced by its own trading.</b> IBEX has a price for only one of this pool&apos;s tokens. The vault
+      holds this pool to its own price over the last 15 minutes, read by IBEX a few times a minute: after a
+      fast move it has no price for a while, and deposits, adds and rebalances wait. A position here may be
+      worth at most 500 dollars when money goes in, and it takes plain bands only. Withdrawals are never held.
+    </div>
+  )
+}
+
 /** The deposit form's notice on an observed pool (the third V4 adapter; design_v4_price_observer.md, section 6):
  *  where its price comes from, whether deposits are open, the caps with the room left (the owner's decision of
  *  2026-12-07), and the request that wakes a cold pool. Wording approved by the owner 2026-12-07. */
@@ -1904,6 +1936,7 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
   const [room, setRoom] = useState<ObservedRoom | null>(null)
   const [req, setReq] = useState<{ last: number; interval: number } | null>(null)
   const [tick, setTick] = useState(0)
+  const listed = usePoolListed(vp)
   useEffect(() => {
     let live = true
     const read = () => {
@@ -1918,7 +1951,7 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
   const asked = req !== null && req.last > 0 && now < req.last + req.interval
   // a pool with no price, unless it is moving too fast: it may simply not be read (the keeper reads a pool while its
   // positions hold 250 dollars or more, in its first day, or in the day after someone asks)
-  const cold = priceCheck !== null && priceCheck.state === 'noprice' && priceCheck.why !== 3
+  const cold = listed === true && priceCheck !== null && priceCheck.state === 'noprice' && priceCheck.why !== 3
   const gap = priceCheck !== null && priceCheck.state === 'ok' ? Math.abs(priceCheck.gapPct) : null
   const limit = priceCheck !== null && priceCheck.state === 'ok' ? gapLimitPct(priceCheck, limitPct) : limitPct
   return (
@@ -1928,7 +1961,8 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
         market to check this pool&apos;s price against. The vault takes money here only near this pool&apos;s own price
         over the last 15 minutes, and how much a position may hold is capped.
       </p>
-      {priceCheck === null ? <p className="dim">Reading this pool&apos;s recent price…</p>
+      {listed === false ? <p className="warn">{OBSERVED_NOT_OPEN}</p>
+        : priceCheck === null ? <p className="dim">Reading this pool&apos;s recent price…</p>
         : priceCheck.state === 'noprice' ? <p className="warn">{observedNoPrice(priceCheck.why)}, so deposits are off here.{priceCheck.why === 1 && ' It takes about seven minutes of reads.'} It is checked again every half minute.</p>
         : priceCheck.state !== 'ok' ? <p className="warn">This pool&apos;s recent price could not be read just now, so deposits are off. It is tried again every half minute.</p>
         : priceCheck.capHit || gap! >= limit ? <p className="warn"><b>This pool&apos;s price is {gap!.toFixed(1)}% away from its own price over the last 15 minutes</b>, so deposits are off while the gap is {fmtGapLimit(limit)}% or more.</p>
@@ -3127,14 +3161,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
           return (
             <section className="pool" key={vp.poolId}>
               {/* an observed pool (the third V4 adapter, design_v4_price_observer.md section 6). wording approved by the owner 2026-12-07 */}
-              {vp.observed && (
-                <div className="communitynote">
-                  <b>Priced by its own trading.</b> IBEX has a price for only one of this pool&apos;s tokens. The vault
-                  holds this pool to its own price over the last 15 minutes, read by IBEX a few times a minute: after a
-                  fast move it has no price for a while, and deposits, adds and rebalances wait. A position here may be
-                  worth at most 500 dollars when money goes in, and it takes plain bands only. Withdrawals are never held.
-                </div>
-              )}
+              {vp.observed && <ObservedRowNote vp={vp} />}
               {/* a hook on a pool IBEX lists: IBEX read it. On a community pool nobody at IBEX did (design 14.4, the
                   owner's decision 2 of 14.6): that notice is below, never this one */}
               {vp.hook && !vp.community && (

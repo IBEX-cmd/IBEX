@@ -2023,6 +2023,16 @@ export async function fetchObservedRoom(vp: VaultPool): Promise<ObservedRoom | n
   } catch { return null }
 }
 
+/** Whether the vault lists a pool and it is active (approvedPools). An observed pool is registered on its adapter
+ *  before IBEX lists it, and nothing reads its price until it is listed (observer_reader.py): its page must not say
+ *  it is being measured meanwhile (Checker LOW at 7f90154). null on a failed read. */
+export async function fetchPoolListed(poolId: `0x${string}`): Promise<boolean | null> {
+  try {
+    const r = await client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [poolId] })
+    return (r as readonly unknown[])[5] === true
+  } catch { return null }
+}
+
 /** When an observed pool was last asked to be read (requestPrice), and the wait between two asks, in seconds. null on a failed read. */
 export async function fetchPriceRequest(vp: VaultPool): Promise<{ last: number; interval: number } | null> {
   if (!vp.observed || !vp.v4Id || !V4_OBSERVED_ADAPTER) return null
