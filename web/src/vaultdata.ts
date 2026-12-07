@@ -1789,6 +1789,39 @@ export const VAULT2_WRITE_ABI = [
 /** Where every position write goes: the diamond (V1 is closed out, 2026-11-25). */
 export const VAULT2_TARGET = { address: VAULT2, abi: VAULT2_WRITE_ABI } as const
 
+/** The read tank of observed pools (docs/design_observed_read_tank.md); null until deployed. */
+export const READ_TANK: `0x${string}` | null = NET.readTank
+export const READ_TANK_ABI = [
+  { name: 'poolRate', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'tank', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] },
+  { name: 'paidUntil', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint256' }] },
+  { name: 'depositFor', type: 'function', stateMutability: 'payable', inputs: [{ type: 'address' }], outputs: [] },
+  { name: 'withdraw', type: 'function', stateMutability: 'nonpayable', inputs: [{ type: 'uint256' }], outputs: [] },
+] as const
+
+/** A wallet's read tank and the pool's daily rate (wei); null when there is no tank or the read failed. */
+export async function fetchReadTank(who: `0x${string}`): Promise<{ balance: bigint; poolRate: bigint } | null> {
+  if (!READ_TANK) return null
+  try {
+    const [bal, rate] = await client.multicall({
+      contracts: [
+        { address: READ_TANK, abi: READ_TANK_ABI, functionName: 'tank', args: [who] },
+        { address: READ_TANK, abi: READ_TANK_ABI, functionName: 'poolRate' },
+      ],
+      allowFailure: false,
+    })
+    return { balance: bal as bigint, poolRate: rate as bigint }
+  } catch { return null }
+}
+
+/** Until when (unix seconds) a position's reads are paid; null when the read failed. */
+export async function fetchPaidUntil(id: bigint): Promise<number | null> {
+  if (!READ_TANK) return null
+  try {
+    return Number(await client.readContract({ address: READ_TANK, abi: READ_TANK_ABI, functionName: 'paidUntil', args: [id] }) as bigint)
+  } catch { return null }
+}
+
 export const GAS_BANK_WRITE_ABI = [
   { name: 'depositGas', type: 'function', stateMutability: 'payable',
     inputs: [{ type: 'address' }], outputs: [] },

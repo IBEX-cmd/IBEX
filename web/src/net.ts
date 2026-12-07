@@ -66,6 +66,7 @@ export const NET = IS_TESTNET ? {
   v4HookAdapter: null as `0x${string}` | null,
   v4ObservedAdapter: null as `0x${string}` | null,
   v4ObservedAmc: null as ObservedEntry | null,
+  readTank: null as `0x${string}` | null,
 } : {
   ...V2,
   chainId: 4663,
@@ -103,6 +104,9 @@ export const NET = IS_TESTNET ? {
   // is a curated pool, not a community one): its facade, the observer, and the adapter's registry index for it, all
   // registered 2026-12-07 (block 132331267, registry index 1); it takes deposits only once its listing executes
   v4ObservedAmc: { facade: '0xB16Bb9aC0f6353D5D7b810Ef2E7454EBC22f4802', observer: '0xD3e2963E199f8332F48c4c6CF644bD3DfCCaC774', index: 1 } as ObservedEntry | null,
+  // the read tank of observed pools (docs/design_observed_read_tank.md): each user pays for his own price reads.
+  // null until it is deployed: the site then shows nothing of it and asks for nothing
+  readTank: null as `0x${string}` | null,
 }
 
 /** The testnet's single listed pool, consumed by vaultdata's VAULT_POOLS. */

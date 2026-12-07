@@ -13,6 +13,7 @@ import {
   type VaultPool, type VaultPosition,
   fetchClosedPositions, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
   fetchObservedRoom, fetchPoolListed, fetchPriceRequest, OBSERVED_ADAPTER_ABI, V4_OBSERVED_ADAPTER, type ObservedRoom, type PoolListing,
+  fetchPaidUntil, fetchReadTank, READ_TANK, READ_TANK_ABI,
 } from './vaultdata'
 import { usePools, usePoolsSettled } from './poollist'
 import { centeredRange, centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
@@ -292,6 +293,104 @@ const fmtMove = (wei: bigint, ethUsd: number | null) => {
   return usd >= 1 ? `$${usd.toFixed(2)}` : usd >= 0.005 ? `${Math.round(usd * 100)}¢` : 'under 1¢'
 }
 
+// ---------- the read tank of observed pools (docs/design_observed_read_tank.md; wording: the owner's decision 5, 2026-12-07) ----------
+
+type ReadTank = { balance: bigint; poolRate: bigint }
+const READ_SHORT = 'Your read tank is empty: IBEX does not rebalance this position, and you can\u2019t add money here until you top it up. You can always withdraw.'
+
+/** A wallet's read tank and the daily rate, read every half minute; null with no tank deployed or no answer yet. */
+function useReadTank(who: `0x${string}` | null | undefined, tick = 0): ReadTank | null {
+  const [rt, setRt] = useState<ReadTank | null>(null)
+  useEffect(() => {
+    setRt(null)
+    if (!READ_TANK || !who) return
+    let live = true
+    const read = () => fetchReadTank(who).then((r) => { if (live && r) setRt(r) })
+    read()
+    const t = setInterval(read, 30_000)
+    return () => { live = false; clearInterval(t) }
+  }, [who, tick])
+  return rt
+}
+
+/** whether a read tank holds less than one pool's day: the site then takes no new money and offers no rebalance on an
+ *  observed pool (a tank not read yet does not block: nothing on chain ties the vault to it) */
+const readShort = (rt: ReadTank | null) => rt !== null && rt.poolRate > 0n && rt.balance < rt.poolRate
+
+/** The deposit form's line on an observed pool: the day's price reads, the tank, and how many days to add. */
+function ReadTankLine({ rt, days, setDays }: { rt: ReadTank | null; days: string; setDays: (s: string) => void }) {
+  if (!READ_TANK) return null
+  if (rt === null) return <div className="deprow"><p className="dim">Reading your read tank…</p></div>
+  if (rt.poolRate === 0n) return null
+  const n = Number(rt.balance / rt.poolRate)
+  return (
+    <div className="deprow">
+      <p>
+        Price reads: about {fmtEthCost(Number(rt.poolRate) / 1e18)} ETH a day, shared by the positions in this pool, paid from
+        your read tank (balance {fmtEthCost(Number(rt.balance) / 1e18)} ETH, about {n.toLocaleString()} day{n === 1 ? '' : 's'}).
+        Add: <input value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric"
+                    aria-label="days of price reads to add" style={{ width: '4em' }} /> days.
+      </p>
+      <p className="dim">Only this wallet can take it back. A new pool&apos;s first day is charged too.</p>
+    </div>
+  )
+}
+
+/** "Reads paid until" on a position in an observed pool. */
+function ReadsPaid({ id }: { id: bigint }) {
+  const [until, setUntil] = useState<number | null>(null)
+  useEffect(() => {
+    let live = true
+    const read = () => fetchPaidUntil(id).then((u) => { if (live && u !== null) setUntil(u) })
+    read()
+    const t = setInterval(read, 60_000)
+    return () => { live = false; clearInterval(t) }
+  }, [id])
+  if (!READ_TANK || until === null || until === 0) return null
+  return <span className="dim depnote">Reads paid until {new Date(until * 1000).toLocaleString()}</span>
+}
+
+/** The read tank: its balance, top up and withdraw (only the wallet it was paid in for). */
+function ReadTankCard({ owner, isOwner, run, busy, show }: {
+  owner: `0x${string}`; isOwner: boolean; run: Runner; busy: string; show: boolean
+}) {
+  const [tick, setTick] = useState(0)
+  const rt = useReadTank(owner, tick)
+  const [days, setDays] = useState('30')
+  if (!READ_TANK || rt === null || (!show && rt.balance === 0n)) return null
+  const n = rt.poolRate > 0n ? Number(rt.balance / rt.poolRate) : null
+  const add = rt.poolRate * BigInt(Math.max(0, Math.floor(Number(days) || 0)))
+  return (
+    <div className={`tank ${readShort(rt) ? 'empty' : ''}`}>
+      <div className="tankhead">
+        <span className="lbl">Read tank</span>
+        {readShort(rt) ? <span className="bad">Empty</span> : n !== null && <span className="ok">About {n.toLocaleString()} day{n === 1 ? '' : 's'}</span>}
+      </div>
+      <div className="tankmeta">
+        <span>{fmtEthCost(Number(rt.balance) / 1e18)} ETH</span>
+        <span className="dim">Price reads on observed pools{rt.poolRate > 0n && <>: about {fmtEthCost(Number(rt.poolRate) / 1e18)} ETH a day, shared by the positions in each pool</>}</span>
+      </div>
+      {readShort(rt) && <span className="warn depnote">{READ_SHORT}</span>}
+      {isOwner && (
+        <div className="tankact">
+          <input value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric" aria-label="days of price reads to add" /> days
+          <button className="act" disabled={!!busy || add === 0n}
+            onClick={() => run('Topping up the read tank', () => sendTx({
+              address: READ_TANK!, abi: READ_TANK_ABI, functionName: 'depositFor', args: [owner], value: add,
+            })).then(() => setTick((x) => x + 1))}>Top up</button>
+          <button className="act ghosted" disabled={!!busy || rt.balance === 0n}
+            onClick={() => run('Withdrawing the read tank', async () => {
+              const live = await fetchReadTank(owner)      // the shown balance can be half a minute old
+              if (!live || live.balance === 0n) throw new Error('Read tank already empty')
+              return sendTx({ address: READ_TANK!, abi: READ_TANK_ABI, functionName: 'withdraw', args: [live.balance] })
+            }).then(() => setTick((x) => x + 1))}>Withdraw</button>
+          <span className="dim">Only this wallet can take it back.</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** The keeper gas tank on the V2 gas bank. */
 function TankCard({ tank, owner, isOwner, run, busy, bank = GAS_BANK2, label = 'Keeper gas', baseFee = null, ethUsd = null }: {
   tank: { balance: bigint; floor: bigint; active: boolean } | null
@@ -554,6 +653,21 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // of sending (the first outside user deposited into an empty tank and the keeper held
   // for seventeen hours, 2026-09-17); the second click deposits anyway
   const [tankNudged, setTankNudged] = useState(false)
+  // the read tank, on an observed pool: days of reads to add with the deposit (at least what one day needs)
+  const [readDays, setReadDays] = useState('30')
+  const readTank = useReadTank(vp.observed ? account : null)
+  const payReads = async (step: (s: string) => void) => {
+    if (!vp.observed || !READ_TANK) return
+    const live = await fetchReadTank(account)
+    if (!live) throw new Error('Your read tank could not be read just now. Try again in a moment. Nothing was sent.')
+    if (live.poolRate === 0n) return
+    let add = live.poolRate * BigInt(Math.max(0, Math.floor(Number(readDays) || 0)))
+    if (live.balance + add < live.poolRate) add = live.poolRate - live.balance    // the first day at the least
+    if (add === 0n) return
+    step('Read tank · confirm in your wallet')
+    await sendTx({ address: READ_TANK, abi: READ_TANK_ABI, functionName: 'depositFor', args: [account], value: add },
+                 { from: account, onSent: () => step('Read tank top-up sent · waiting for it to confirm') })
+  }
   const [tankAmt, setTankAmt] = useState('0.01')
   const needTank = !!tank2 && !tank2.active
   const nudge = () => { if (needTank && !tankNudged) { setTankNudged(true); return true } return false }
@@ -985,6 +1099,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     console.info(`deposit mode=${mode} panicOn=${panicOn} panicAuto=${panicAuto} panicPrice=${panicPrice || '(empty)'} panicTick=${panicTick} pct=${panicPct} expert=${expert} shape=${shape}`)
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
     await refuseEarly(DEPOSIT_VAULT)
+    await payReads(step)
     await wrapIfNeeded()   // the WETH must exist before the zap can sell a slice of it
     let [d0, d1] = [a0, a1]
     if (mode === 'zap' && zapped.current?.key === planKey) {
@@ -1130,6 +1245,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const submitShape = () => { if (nudge()) return; return run('Depositing', async (step) => {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
     await refuseEarly(VAULT2!)
+    await payReads(step)
     await wrapIfNeeded()
     for (const [amt, tok] of [[a0, vp.token0], [a1, vp.token1]] as const) {
       if (amt <= 0n) continue
@@ -1592,6 +1708,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </div>
       )}
       {vp.observed && <ObservedNotice vp={vp} priceCheck={priceCheck} limitPct={depositGapPct} account={account} run={run} busy={busy} />}
+      {vp.observed && <ReadTankLine rt={readTank} days={readDays} setDays={setReadDays} />}
       {vp.venue === 'v4' && !vp.observed && priceBlocked && priceCheck === null && (
         <div className="deprow"><p className="dim">Checking this pool&apos;s price against the pools IBEX lists…</p></div>
       )}
@@ -2000,14 +2117,16 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
 function RebalanceNow({ p, vp, busy, run }: { p: VaultPosition; vp: VaultPool; busy: string; run: Runner }) {
   const limitPct = rebalanceGapLimitPct(p.widthBps)
   const [priceCheck, priceBlocked] = usePriceCheck(vp, limitPct)
-  const held = rebalanceHeld(priceCheck, priceBlocked, limitPct)
+  const rt = useReadTank(vp.observed ? p.owner : null)
+  const held = vp.observed && readShort(rt) ? READ_SHORT : rebalanceHeld(priceCheck, priceBlocked, limitPct)
   return (
     <>
-      <button className="act" disabled={!!busy || priceBlocked} title={held || undefined}
+      {vp.observed && <ReadsPaid id={p.id} />}
+      <button className="act" disabled={!!busy || priceBlocked || (vp.observed && readShort(rt))} title={held || undefined}
         onClick={() => run(`Rebalancing #${p.id}`, () => sendTx({
           ...VAULT2_TARGET, functionName: 'manualSnuggle', args: [p.id],
         }).catch((e) => { throw new Error(rebalanceRefusal(e)) }))}>Rebalance now</button>
-      {held && priceCheck !== null && <span className="warn depnote">{held}</span>}
+      {held && (priceCheck !== null || (vp.observed && readShort(rt))) && <span className="warn depnote">{held}</span>}
     </>
   )
 }
@@ -2086,6 +2205,8 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
   const [v1, setV1] = useState('')
   const [clamped, setClamped] = useState('')
   const [fees, rereadFees] = useFlowFees(account)
+  // an observed pool takes no added funds while the read tank holds less than a day (docs/design_observed_read_tank.md 6)
+  const readsShort = vp.observed && readShort(useReadTank(vp.observed ? account : null))
   const a0 = useMemo(() => { try { return parseUnits(v0 || '0', vp.token0.decimals) } catch { return -1n } }, [v0, vp])
   const a1 = useMemo(() => { try { return parseUnits(v1 || '0', vp.token1.decimals) } catch { return -1n } }, [v1, vp])
 
@@ -2273,9 +2394,10 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
     <div className="deprow opts editor">
       {row(vp.token0, v0, enter(0), balances?.t0)}
       {row(vp.token1, v1, enter(1), balances?.t1)}
-      <button className="act" disabled={bad || !!over || !!busy} onClick={submit}>Add</button>
+      <button className="act" disabled={bad || !!over || !!busy || readsShort} onClick={submit}>Add</button>
       <span className="dim depnote">
-        {!need ? 'Reading the pool price…'
+        {readsShort ? READ_SHORT
+          : !need ? 'Reading the pool price…'
           : priceBlocked ? (priceCheck === null ? 'Checking this pool\u2019s price against the market…'
             // wording for observed pools, approved by the owner 2026-12-07
             : priceCheck.state === 'noprice' ? `${observedNoPrice(priceCheck.why)}, so adds are off here. Withdrawing is not affected.`
@@ -3077,6 +3199,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
 
       {valid && <TankCard tank={tank2} owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy}
                           bank={GAS_BANK2} label="Keeper gas" baseFee={baseFee} ethUsd={ethUsd} />}
+      {valid && <ReadTankCard owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy}
+                              show={listed.some((vp) => vp.observed && (byPool[vp.pool] ?? []).length > 0)} />}
       {valid && !referralsOff(ownerFees) && <ReferralCard owner={addr as `0x${string}`} isOwner={isOwner} />}
       {!valid && (
         <div className="hint">
