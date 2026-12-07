@@ -1090,7 +1090,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           IBEX lists has a hook, WETH / USDG with the fee set by the hook: its owner, not IBEX,
           can change the hook&apos;s code and fee at any time. The others have none.
         </p>
-        {/* the third V4 adapter (design_v4_price_observer.md): shown only once it is deployed. DRAFT (owner): wording */}
+        {/* the third V4 adapter (design_v4_price_observer.md): shown only once it is deployed. wording approved by the owner 2026-12-07 */}
         {V4_OBSERVED_ADAPTER && (
           <p>
             <strong>Uniswap V4 pools priced by their own trading.</strong> Some V4 pools hold a token IBEX has no

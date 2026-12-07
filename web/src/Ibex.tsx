@@ -1412,7 +1412,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {expert && (
         <>
           {vp.observed ? (
-            // DRAFT (owner): wording for observed pools
+            // wording for observed pools, approved by the owner 2026-12-07
             <p className="dim">This pool takes plain bands only: no curve, bid-ask or limit order. Its price comes from its
               own trading, and after a fast move it has none for a while, so an order could not be closed at its price.</p>
           ) : (
@@ -1868,7 +1868,7 @@ function rebalanceHeld(c: PriceCheck | null, blocked: boolean, limitPct: number)
   if (c.state === 'held') return (c.bound ? 'This pool\u2019s price is too far from the price of these tokens in the pools IBEX lists, so the vault places no band here just now and a rebalance is off.'
     : 'The vault cannot price this pool\u2019s tokens against the pools IBEX lists just now, so it places no band here and a rebalance is off.') + ' It is checked again every half minute. Withdrawing is not affected.'
   if (c.state === 'none') return 'IBEX has no pool deep enough to compare this pool\u2019s price with just now, so a rebalance is off here. It is checked again every half minute. Withdrawing is not affected.'
-  // DRAFT (owner): wording for observed pools
+  // wording for observed pools, approved by the owner 2026-12-07
   if (c.state === 'noprice') return `${observedNoPrice(c.why)}, so a rebalance is off here. Withdrawing is not affected.`
   if (c.state === 'ok' && c.observed) return `This pool\u2019s price is ${pc(Math.abs(c.gapPct))}% away from its own price over the last 15 minutes, so a rebalance is off here while the gap is ${pc(gapLimitPct(c, limitPct))}% or more. Withdrawing is not affected.`
   if (c.state === 'ok') return `This pool\u2019s price is ${pc(Math.abs(c.gapPct))}% away from the market price of these tokens in the pools IBEX lists. A rebalance would place your band around this pool\u2019s price, so ${c.capPct !== undefined && c.capPct <= limitPct ? '' : 'for a band this wide '}it is off here while the gap is ${pc(gapLimitPct(c, limitPct))}% or more. Withdrawing is not affected.`
@@ -1888,7 +1888,7 @@ const rebalanceGapLimitPct = (widthBps: number) => Math.min(PRICE_GAP_BLOCK_PCT,
 const v4PublicGapPct = (vp: VaultPool, widthBps: number) =>
   vp.venue === 'v4' ? rebalanceGapLimitPct(Number.isFinite(widthBps) && widthBps > 0 ? widthBps : 1) : PRICE_GAP_BLOCK_PCT
 
-/** Why an observed pool's observer gives no price, in plain words (NoPrice's `why`). DRAFT (owner): wording */
+/** Why an observed pool's observer gives no price, in plain words (NoPrice's `why`). wording approved by the owner 2026-12-07 */
 const observedNoPrice = (why: number) =>
   why === 3 ? 'This pool\u2019s price is moving too fast to be measured just now'
   : why === 2 ? 'IBEX has not read this pool\u2019s price lately'
@@ -1897,7 +1897,7 @@ const usd0 = (x: number) => `${Math.floor(x).toLocaleString('en-US')} dollars`
 
 /** The deposit form's notice on an observed pool (the third V4 adapter; design_v4_price_observer.md, section 6):
  *  where its price comes from, whether deposits are open, the caps with the room left (the owner's decision of
- *  2026-12-07), and the request that wakes a cold pool. All wording DRAFT until the owner approves it. */
+ *  2026-12-07), and the request that wakes a cold pool. Wording approved by the owner 2026-12-07. */
 function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
   vp: VaultPool; priceCheck: PriceCheck | null; limitPct: number; account: `0x${string}` | null; run: Runner; busy: string
 }) {
@@ -2241,7 +2241,7 @@ function AddFunds({ p, vp, sqrtP, account, balances, run, busy, onDone }: {
       <span className="dim depnote">
         {!need ? 'Reading the pool price…'
           : priceBlocked ? (priceCheck === null ? 'Checking this pool\u2019s price against the market…'
-            // DRAFT (owner): wording for observed pools
+            // wording for observed pools, approved by the owner 2026-12-07
             : priceCheck.state === 'noprice' ? `${observedNoPrice(priceCheck.why)}, so adds are off here. Withdrawing is not affected.`
             : priceCheck.state === 'ok' && priceCheck.observed ? `This pool\u2019s price is ${Math.abs(priceCheck.gapPct).toFixed(1)}% away from its own price over the last 15 minutes, so adds are off while the gap is ${fmtGapLimit(gapLimitPct(priceCheck, addGapPct))}% or more. Withdrawing is not affected.`
             : priceCheck.state === 'ok' ? `This pool\u2019s price is ${Math.abs(priceCheck.gapPct) >= 1000 ? 'more than 1,000' : Math.abs(priceCheck.gapPct).toFixed(Math.abs(priceCheck.gapPct) < 10 ? 1 : 0)}% away from the market price of these tokens in the pools IBEX lists, so adds are off while the gap is ${fmtGapLimit(gapLimitPct(priceCheck, addGapPct))}% or more. Withdrawing is not affected.`
@@ -2322,7 +2322,7 @@ function depositRefusal(e: unknown, reprice: string): string | null {
   if (name === 'PoolNotCurated' || name === 'NotPriced' || name === 'ChainTooLong') return (
     'The vault cannot price this pool\'s tokens against the pools IBEX lists just now, so it takes '
     + 'no money here. Nothing was deposited.')
-  // an observed pool (the third V4 adapter). DRAFT (owner): wording
+  // an observed pool (the third V4 adapter). wording approved by the owner 2026-12-07
   if (name === 'NoPrice') return 'This pool has no price just now (still being measured, or moving too fast), so the vault takes no money here. Nothing was deposited.'
   if (name === 'BelowMinimum') return 'On this pool every deposit or add must be worth at least 25 dollars. Nothing was deposited.'
   if (name === 'PositionCapExceeded') return 'On this pool a position may be worth at most 500 dollars. Lower the amount; nothing was deposited.'
@@ -3126,7 +3126,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
           const price = st ? tickToPrice(st.tick, vp.token0.decimals, vp.token1.decimals) : 0
           return (
             <section className="pool" key={vp.poolId}>
-              {/* an observed pool (the third V4 adapter, design_v4_price_observer.md section 6). DRAFT (owner): wording */}
+              {/* an observed pool (the third V4 adapter, design_v4_price_observer.md section 6). wording approved by the owner 2026-12-07 */}
               {vp.observed && (
                 <div className="communitynote">
                   <b>Priced by its own trading.</b> IBEX has a price for only one of this pool&apos;s tokens. The vault
