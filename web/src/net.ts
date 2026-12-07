@@ -41,6 +41,9 @@ const V2 = IS_TESTNET
   ? { vault2: envV2.vault2!, gasBank2: envV2.gasBank2!, vault2DeployBlock: envV2.vault2DeployBlock }
   : devOverride ? { vault2: envV2.vault2!, gasBank2: envV2.gasBank2!, vault2DeployBlock: envV2.vault2DeployBlock } : MAINNET_V2
 
+/** A curated observed pool's addresses (the third V4 adapter): its facade, the observer, its registry index. */
+export type ObservedEntry = { facade: `0x${string}`; observer: `0x${string}`; index: number }
+
 export const NET = IS_TESTNET ? {
   ...V2,
   chainId: TESTNET.chainId,
@@ -62,6 +65,7 @@ export const NET = IS_TESTNET ? {
   v4Adapter: null as `0x${string}` | null,
   v4HookAdapter: null as `0x${string}` | null,
   v4ObservedAdapter: null as `0x${string}` | null,
+  v4ObservedAmc: null as ObservedEntry | null,
 } : {
   ...V2,
   chainId: 4663,
@@ -95,6 +99,10 @@ export const NET = IS_TESTNET ? {
   // IBEX's third Uniswap V4 adapter (docs/design_v4_price_observer.md): pools with ONE token IBEX can price, held to
   // their own recent price (the observer's median) and capped. null until it is deployed: no pool is shown as observed
   v4ObservedAdapter: null as `0x${string}` | null,
+  // IBEX's own first observed pool, AMC / USDG 0.1% (the owner's choice of 2026-12-07; listed by addPoolDirect, so it
+  // is a curated pool, not a community one): its facade, the observer, and the adapter's registry index for it, all
+  // known only once scripts/launch_observer.sh has registered it. null until then: the pool is not shown
+  v4ObservedAmc: null as ObservedEntry | null,
 }
 
 /** The testnet's single listed pool, consumed by vaultdata's VAULT_POOLS. */

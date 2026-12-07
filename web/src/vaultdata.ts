@@ -331,6 +331,7 @@ const JUGGERNAUT = '0xD7321801CAae694090694Ff55A9323139F043B88' as const
 const FRONG = '0x6245e67affA44a23077f0Ea7f981a8DC743a0c47' as const
 const POOLS_T = '0x385b36Ff682Ab4C76E7c37A66b96aABC466471d5' as const
 const RVH = '0x96765066f6a040a21EB027167D2315B707c82633' as const   // Ravenhood (user-added 2026-09-02)
+const AMC = '0x05a3d1Cd21d0C88145E82600E62e7E496e0F222B' as const   // AMC Entertainment • Robinhood Token (observed pool, 2026-12-07)
 const AUSD = '0x4f11d7603D1B0D0f021Db552D8A6d88d7fa38ecf' as const  // Arrow USD, 18 decimals (user-added 2026-09-02)
 const STRIKE = '0x5aeD379A72BD2533371d153135c47d5EB61BaBc8' as const  // Strike (OAKToken, fixed supply; scout candidate, user-added 2026-09-03)
 const DJT = '0x1D11f0496982706C5e14A514D4E79F2e6BdE4516' as const
@@ -962,6 +963,18 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     tickSpacing: 1, gauged: false, hook: '0x987E330F00B79864a07FE81dFaC344D0078ABCC0',
     v4Id: v4PoolId('0x0000000000000000000000000000000000000000', USDG, 0x800000, 1, '0x987E330F00B79864a07FE81dFaC344D0078ABCC0'),
   },
+  // Uniswap V4, the third adapter's first pool (owner's choice of 2026-12-07): AMC / USDG 0.1%, no hook, listed by
+  // IBEX with addPoolDirect, so it is a curated pool and NOT read by loadCommunityPools. AMC is the AMC Entertainment
+  // Robinhood token (0x05a3…222b), which IBEX's price reference does not price: the pool is held to its own recent
+  // price (`observed`: the observer's median, the caps). Shown only once net.ts names its facade, observer and index.
+  ...(NET.v4ObservedAmc && V4_OBSERVED_ADAPTER ? [{
+    poolId: pid('v4o:AMC/USDG:f1000'),
+    label: 'AMC / USDG · 0.1%', venue: 'v4' as Venue,
+    pool: NET.v4ObservedAmc.facade,
+    token0: { symbol: 'AMC', decimals: 18, addr: AMC }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 10, gauged: false, v4Id: v4PoolId(AMC, USDG, 1000, 10),
+    observed: { observer: NET.v4ObservedAmc.observer, index: NET.v4ObservedAmc.index },
+  }] : []),
 ]
 
 // ── Community pools: listed by anyone through ListingFacet.listPool, read from the vault ──────
