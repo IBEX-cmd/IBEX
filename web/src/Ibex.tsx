@@ -12,7 +12,7 @@ import {
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
   fetchClosedPositions, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
-  fetchObservedRoom, fetchPoolListed, fetchPriceRequest, OBSERVED_ADAPTER_ABI, V4_OBSERVED_ADAPTER, type ObservedRoom,
+  fetchObservedRoom, fetchPoolListed, fetchPriceRequest, OBSERVED_ADAPTER_ABI, V4_OBSERVED_ADAPTER, type ObservedRoom, type PoolListing,
 } from './vaultdata'
 import { usePools, usePoolsSettled } from './poollist'
 import { centeredRange, centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
@@ -1895,10 +1895,11 @@ const observedNoPrice = (why: number) =>
   : 'This pool\u2019s price is still being measured'
 const usd0 = (x: number) => `${Math.floor(x).toLocaleString('en-US')} dollars`
 
-/** An observed pool's listing on the vault, read every half minute: false while IBEX has registered it but not yet
- *  listed it, when nothing reads its price (Checker LOW at 7f90154); null until read or on a failed read. */
-function usePoolListed(vp: VaultPool): boolean | null {
-  const [listed, setListed] = useState<boolean | null>(null)
+/** An observed pool's listing on the vault, read every half minute: 'never' while IBEX has registered it but not yet
+ *  listed it, when nothing reads its price (Checker LOW at 7f90154); 'removed' after removePool; null until read or
+ *  on a failed read. */
+function usePoolListed(vp: VaultPool): PoolListing | null {
+  const [listed, setListed] = useState<PoolListing | null>(null)
   useEffect(() => {
     if (!vp.observed) return
     let live = true
@@ -1918,7 +1919,7 @@ function ObservedRowNote({ vp }: { vp: VaultPool }) {
   const listed = usePoolListed(vp)
   return (
     <div className="communitynote">
-      {listed === false && <><b>{OBSERVED_NOT_OPEN}</b><br /></>}
+      {listed === 'never' && <><b>{OBSERVED_NOT_OPEN}</b><br /></>}
       <b>Priced by its own trading.</b> IBEX has a price for only one of this pool&apos;s tokens. The vault
       holds this pool to its own price over the last 15 minutes, read by IBEX a few times a minute: after a
       fast move it has no price for a while, and deposits, adds and rebalances wait. A position here may be
@@ -1951,7 +1952,7 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
   const asked = req !== null && req.last > 0 && now < req.last + req.interval
   // a pool with no price, unless it is moving too fast: it may simply not be read (the keeper reads a pool while its
   // positions hold 250 dollars or more, in its first day, or in the day after someone asks)
-  const cold = listed === true && priceCheck !== null && priceCheck.state === 'noprice' && priceCheck.why !== 3
+  const cold = listed === 'listed' && priceCheck !== null && priceCheck.state === 'noprice' && priceCheck.why !== 3
   const gap = priceCheck !== null && priceCheck.state === 'ok' ? Math.abs(priceCheck.gapPct) : null
   const limit = priceCheck !== null && priceCheck.state === 'ok' ? gapLimitPct(priceCheck, limitPct) : limitPct
   return (
@@ -1961,7 +1962,8 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
         market to check this pool&apos;s price against. The vault takes money here only near this pool&apos;s own price
         over the last 15 minutes, and how much a position may hold is capped.
       </p>
-      {listed === false ? <p className="warn">{OBSERVED_NOT_OPEN}</p>
+      {listed === 'never' ? <p className="warn">{OBSERVED_NOT_OPEN}</p>
+        : listed === 'removed' ? <p className="warn">IBEX removed this pool: it takes no new deposits and the keeper no longer acts on it. You can still withdraw.</p>
         : priceCheck === null ? <p className="dim">Reading this pool&apos;s recent price…</p>
         : priceCheck.state === 'noprice' ? <p className="warn">{observedNoPrice(priceCheck.why)}, so deposits are off here.{priceCheck.why === 1 && ' It takes about seven minutes of reads.'} It is checked again every half minute.</p>
         : priceCheck.state !== 'ok' ? <p className="warn">This pool&apos;s recent price could not be read just now, so deposits are off. It is tried again every half minute.</p>

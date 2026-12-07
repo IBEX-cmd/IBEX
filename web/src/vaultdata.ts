@@ -2023,13 +2023,17 @@ export async function fetchObservedRoom(vp: VaultPool): Promise<ObservedRoom | n
   } catch { return null }
 }
 
-/** Whether the vault lists a pool and it is active (approvedPools). An observed pool is registered on its adapter
- *  before IBEX lists it, and nothing reads its price until it is listed (observer_reader.py): its page must not say
- *  it is being measured meanwhile (Checker LOW at 7f90154). null on a failed read. */
-export async function fetchPoolListed(poolId: `0x${string}`): Promise<boolean | null> {
+/** A pool's listing on the vault (approvedPools): 'listed' while active, 'never' while the vault holds no entry for it
+ *  (pool address zero), 'removed' after removePool (which clears only `active`, AdminFacet.removePool). An observed
+ *  pool is registered on its adapter before IBEX lists it, and nothing reads its price until it is listed
+ *  (observer_reader.py): its page must not say it is being measured meanwhile (Checker LOW at 7f90154), nor call a
+ *  removed pool not yet open (Checker LOW at 37c3f51). null on a failed read. */
+export type PoolListing = 'listed' | 'never' | 'removed'
+export async function fetchPoolListed(poolId: `0x${string}`): Promise<PoolListing | null> {
   try {
-    const r = await client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [poolId] })
-    return (r as readonly unknown[])[5] === true
+    const r = await client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [poolId] }) as readonly unknown[]
+    if (r[5] === true) return 'listed'
+    return BigInt(r[0] as string) === 0n ? 'never' : 'removed'
   } catch { return null }
 }
 
