@@ -1910,10 +1910,10 @@ function usePoolListed(vp: VaultPool): boolean | null {
   return listed
 }
 
-/** DRAFT wording, for the owner: an observed pool registered but not yet listed */
+/** an observed pool registered but not yet listed. Wording approved by the owner 2026-12-07 */
 const OBSERVED_NOT_OPEN = 'Not open yet: IBEX has not listed this pool, so it takes no deposit and nothing reads its price. Both start once it is listed.'
 
-/** The pool row's note on an observed pool. Wording approved by the owner 2026-12-07; the "not open yet" line is a DRAFT */
+/** The pool row's note on an observed pool. Wording approved by the owner 2026-12-07, the "not open yet" line included */
 function ObservedRowNote({ vp }: { vp: VaultPool }) {
   const listed = usePoolListed(vp)
   return (
