@@ -1100,6 +1100,17 @@ export async function fetchV4HookListingState(): Promise<boolean | null> {
   }
   return null
 }
+/** The same for the third V4 adapter (observed pools): false while it is not deployed (no address). */
+export async function fetchV4ObservedListingState(): Promise<boolean | null> {
+  if (!V4_OBSERVED_ADAPTER) return false
+  for (let i = 0; i < 2; i++) {
+    try {
+      const v = await client.readContract({ address: VAULT2, abi: LISTING_ABI, functionName: 'listingVenue', args: [V4_OBSERVED_ADAPTER] }) as readonly unknown[]
+      return v[0] === true
+    } catch { if (i === 0) await new Promise((r) => setTimeout(r, 1500)) }
+  }
+  return null
+}
 /** ...as a yes or no: anything but a clear yes is a no, and the pages keep today's text. */
 export const fetchV4HookListingOpen = async (): Promise<boolean> => (await fetchV4HookListingState()) === true
 /** ...as a yes or no: anything but a clear yes offers no listing form. */
