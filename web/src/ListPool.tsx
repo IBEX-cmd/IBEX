@@ -70,7 +70,7 @@ function refusal(e: unknown, secondAdapter = false): string {
   const t = errText(e)
   if (/NativeBelowWeth/.test(t)) return NATIVE_BELOW_WETH
   if (/BelongsToFirstAdapter/.test(t)) return 'This pool belongs with the other Uniswap V4 listing. Paste its pool id again.'
-  // the third adapter (observed pools): it takes a pool with exactly one token IBEX can price. DRAFT (owner): wording
+  // the third adapter (observed pools): it takes a pool with exactly one token IBEX can price. wording approved by the owner 2026-12-07
   if (/BothTokensPriced/.test(t)) return 'IBEX has a price for both of these tokens, so this pool belongs with the other Uniswap V4 listing. Paste its pool id again.'
   if (/NoTokenPriced/.test(t)) return 'IBEX has no price for either of these tokens, so a Uniswap V4 pool of them cannot be listed.'
   // the second adapter refuses only a hook with a refused permission; the first refuses every hook
@@ -437,7 +437,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                     tank. Depositors see the same notice on the pool&apos;s page.
                   </p>
                 )}
-                {/* the third adapter (design_v4_price_observer.md). DRAFT (owner): wording */}
+                {/* the third adapter (design_v4_price_observer.md). wording approved by the owner 2026-12-07 */}
                 {found.v4?.observed && (
                   <p className="warn">
                     IBEX has no price for {found.v4.observed.unpriced} from the pools it chose, so this pool would be priced by its
