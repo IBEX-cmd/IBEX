@@ -97,12 +97,12 @@ export const NET = IS_TESTNET ? {
   // listing names it only once the vault says its venue is open; a community pool on it is told by this address
   v4HookAdapter: '0x2b45EeeF68B1c0D78321733d5321384fBe1776F2' as `0x${string}` | null,
   // IBEX's third Uniswap V4 adapter (docs/design_v4_price_observer.md): pools with ONE token IBEX can price, held to
-  // their own recent price (the observer's median) and capped. null until it is deployed: no pool is shown as observed
-  v4ObservedAdapter: null as `0x${string}` | null,
+  // their own recent price (the observer's median) and capped. Deployed 2026-12-07 (block 132287846)
+  v4ObservedAdapter: '0xaFbAb73f7faDdD5221629Ed89283C6E99b9F06Cb' as `0x${string}` | null,
   // IBEX's own first observed pool, AMC / USDG 0.1% (the owner's choice of 2026-12-07; listed by addPoolDirect, so it
   // is a curated pool, not a community one): its facade, the observer, and the adapter's registry index for it, all
-  // known only once scripts/launch_observer.sh has registered it. null until then: the pool is not shown
-  v4ObservedAmc: null as ObservedEntry | null,
+  // registered 2026-12-07 (block 132331267, registry index 1); it takes deposits only once its listing executes
+  v4ObservedAmc: { facade: '0xB16Bb9aC0f6353D5D7b810Ef2E7454EBC22f4802', observer: '0xD3e2963E199f8332F48c4c6CF644bD3DfCCaC774', index: 1 } as ObservedEntry | null,
 }
 
 /** The testnet's single listed pool, consumed by vaultdata's VAULT_POOLS. */
