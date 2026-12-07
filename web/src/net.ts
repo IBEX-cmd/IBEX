@@ -61,6 +61,7 @@ export const NET = IS_TESTNET ? {
   v4Posm: null as `0x${string}` | null,
   v4Adapter: null as `0x${string}` | null,
   v4HookAdapter: null as `0x${string}` | null,
+  v4ObservedAdapter: null as `0x${string}` | null,
 } : {
   ...V2,
   chainId: 4663,
@@ -91,6 +92,9 @@ export const NET = IS_TESTNET ? {
   // IBEX's second Uniswap V4 adapter (2026-12-04): pools with a hook, native ETH or a fee the hook sets. A public
   // listing names it only once the vault says its venue is open; a community pool on it is told by this address
   v4HookAdapter: '0x2b45EeeF68B1c0D78321733d5321384fBe1776F2' as `0x${string}` | null,
+  // IBEX's third Uniswap V4 adapter (docs/design_v4_price_observer.md): pools with ONE token IBEX can price, held to
+  // their own recent price (the observer's median) and capped. null until it is deployed: no pool is shown as observed
+  v4ObservedAdapter: null as `0x${string}` | null,
 }
 
 /** The testnet's single listed pool, consumed by vaultdata's VAULT_POOLS. */

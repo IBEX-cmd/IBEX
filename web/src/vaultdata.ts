@@ -182,8 +182,12 @@ export const V4_ADAPTER: `0x${string}` | null = NET.v4Adapter
 /** IBEX's second position adapter for Uniswap V4 (pools with a hook, native ETH or a fee the hook sets): a
  *  community pool on it is a V4 pool too, and a public listing names it once the vault says its venue is open */
 export const V4_HOOK_ADAPTER: `0x${string}` | null = NET.v4HookAdapter
+/** IBEX's third position adapter for Uniswap V4 (docs/design_v4_price_observer.md): a pool where only ONE token has a
+ *  price IBEX trusts, held to its own recent price (its observer's median) and capped in size. null until deployed */
+export const V4_OBSERVED_ADAPTER: `0x${string}` | null = NET.v4ObservedAdapter
+const isObservedAdapter = (a: string) => !!V4_OBSERVED_ADAPTER && V4_OBSERVED_ADAPTER.toLowerCase() === a.toLowerCase()
 /** is this one of IBEX's V4 position adapters? */
-const isV4Adapter = (a: string) => [V4_ADAPTER, V4_HOOK_ADAPTER].some((x) => !!x && x.toLowerCase() === a.toLowerCase())
+const isV4Adapter = (a: string) => [V4_ADAPTER, V4_HOOK_ADAPTER, V4_OBSERVED_ADAPTER].some((x) => !!x && x.toLowerCase() === a.toLowerCase())
 const isV4Manager = (m: string | undefined) => !!V4_POSM && !!m && m.toLowerCase() === V4_POSM.toLowerCase()
 /** a pool's slot0 in the shape its venue answers: the up. exchange has six fields, Uniswap V3 and a V4 facade seven */
 export const slotAbi = (p: { venue: Venue }) => (p.venue === 'up' ? POOL_ABI : UNI_POOL_ABI)
@@ -203,6 +207,34 @@ const FACADE_DYNAMIC_ABI = [
 const FACADE_HOOK_ABI = [
   ...FACADE_DYNAMIC_ABI,
   { name: 'hooks', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+] as const
+/** what only the third adapter's facades answer: the observer whose median the pool is held to, and how far from it */
+const FACADE_OBSERVED_ABI = [
+  { name: 'observer', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+  { name: 'maxOffsetTicks', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'int24' }] },
+] as const
+/** V4PoolObserver: the pool's recent price, or NoPrice(why): 1 still being measured, 2 not read lately, 3 moving too fast */
+const OBSERVER_ABI = [
+  { name: 'median', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes32' }], outputs: [{ type: 'int24' }] },
+  { name: 'NoPrice', type: 'error', inputs: [{ name: 'why', type: 'uint8' }] },
+] as const
+/** the third adapter: its caps contract, and a cold pool's request to be read again */
+export const OBSERVED_ADAPTER_ABI = [
+  { name: 'caps', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+  { name: 'lastPriceRequest', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes32' }], outputs: [{ type: 'uint256' }] },
+  { name: 'REQUEST_INTERVAL', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'requestPrice', type: 'function', stateMutability: 'nonpayable', inputs: [{ name: 'poolId', type: 'bytes32' }], outputs: [] },
+  { name: 'TooSoon', type: 'error', inputs: [] },
+  { name: 'PoolNotRegistered', type: 'error', inputs: [] },
+] as const
+/** V4ObservedCaps: dollars in the quote token (USDG, 6 decimals). poolValue reverts while the pool has no price */
+const OBSERVED_CAPS_ABI = [
+  { name: 'POSITION_CAP', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'POOL_CAP', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'GLOBAL_CAP', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'MIN_ADD', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'totalEntry', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'poolValue', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint24' }], outputs: [{ type: 'uint256' }] },
 ] as const
 export const PRICE_REFERENCE_ABI = [
   { name: 'pairFeeTicks', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }, { type: 'address' }], outputs: [{ type: 'uint256' }] },
@@ -268,6 +300,9 @@ export interface VaultPool {
   unread?: boolean
   /** Uniswap V4 only: the pool's hook, a contract somebody else owns that runs on every trade and add */
   hook?: `0x${string}`
+  /** the third V4 adapter's pools: priced by their own recent trading (the observer's median), not by the pools IBEX
+   *  lists. `index` is the adapter's registry index (the vault's fee slot), what the caps key the pool by */
+  observed?: { observer: `0x${string}`; index: number }
 }
 
 // Curated-pool tokens (2026-08-31 listing; all 18 decimals except USDG's 6)
@@ -1188,10 +1223,12 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
       const facades = cfgs.flatMap((c) => {
         if (c.status !== 'success') return []
         const r = c.result as readonly unknown[]
-        const second = !!V4_HOOK_ADAPTER && String(r[6]).toLowerCase() === V4_HOOK_ADAPTER.toLowerCase()
-        return isV4Adapter(String(r[6])) ? [{ f: r[0] as `0x${string}`, second }] : []
+        // the third adapter's facades answer what the second's do (hook, fee kind), and name their observer
+        const observed = isObservedAdapter(String(r[6]))
+        const second = observed || (!!V4_HOOK_ADAPTER && String(r[6]).toLowerCase() === V4_HOOK_ADAPTER.toLowerCase())
+        return isV4Adapter(String(r[6])) ? [{ f: r[0] as `0x${string}`, second, observed }] : []
       })
-      const facadeKeys = new Map<string, { fee: number; v4Id: `0x${string}`; dynamic: boolean; hook?: `0x${string}` }>()
+      const facadeKeys = new Map<string, { fee: number; v4Id: `0x${string}`; dynamic: boolean; hook?: `0x${string}`; observer?: `0x${string}` }>()
       if (facades.length) {
         const got = await client.multicall({
           contracts: facades.flatMap(({ f }) => [
@@ -1199,17 +1236,21 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
             { address: f, abi: FACADE_KEY_ABI, functionName: 'poolId' } as const,
             { address: f, abi: FACADE_HOOK_ABI, functionName: 'hooks' } as const,
             { address: f, abi: FACADE_HOOK_ABI, functionName: 'dynamicFee' } as const,
+            { address: f, abi: FACADE_OBSERVED_ABI, functionName: 'observer' } as const,
           ]),
           allowFailure: true,
         })
-        facades.forEach(({ f, second }, i) => {
-          const [fee, pid, hk, dyn] = got.slice(4 * i, 4 * i + 4)
+        facades.forEach(({ f, second, observed }, i) => {
+          const [fee, pid, hk, dyn, obs] = got.slice(5 * i, 5 * i + 5)
           if (fee.status !== 'success' || pid.status !== 'success') return
           // a facade of the second adapter that did not say its hook or its fee kind is left out, not guessed
           // (the first adapter's facades have neither: no hook, a fixed fee)
           if (second && (hk.status !== 'success' || dyn.status !== 'success')) return
+          // an observed pool whose facade did not name its observer is left out: it could only be priced wrong
+          if (observed && (obs.status !== 'success' || String(obs.result).toLowerCase() === ZERO_ADDR)) return
           const hook = second && String(hk.result).toLowerCase() !== ZERO_ADDR ? hk.result as `0x${string}` : undefined
-          facadeKeys.set(f.toLowerCase(), { fee: Number(fee.result), v4Id: pid.result as `0x${string}`, dynamic: second && dyn.result === true, ...(hook ? { hook } : {}) })
+          facadeKeys.set(f.toLowerCase(), { fee: Number(fee.result), v4Id: pid.result as `0x${string}`, dynamic: second && dyn.result === true, ...(hook ? { hook } : {}),
+            ...(observed ? { observer: obs.result as `0x${string}` } : {}) })
         })
       }
       const out: VaultPool[] = []
@@ -1228,6 +1269,8 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
         if (venue === 'v4' && !key) return
         out.push({
           poolId: id, venue, pool, ...(key ? { v4Id: key.v4Id } : {}), ...(key?.hook ? { hook: key.hook } : {}),
+          // the vault's fee slot on the third adapter is its registry index, what the caps key the pool by
+          ...(key?.observer ? { observed: { observer: key.observer, index: Number(fee) } } : {}),
           // Uniswap names a pool by its fee tier (a fee the hook sets has none: "hook fee", as on the pool IBEX
           // lists); the up. venue by its tick spacing. Native ETH is WETH here: the vault's record holds WETH
           label: `${a.symbol} / ${b.symbol} · ${key ? (key.dynamic ? 'hook fee' : `${key.fee / 10000}%`) : venue === 'uni' ? `${Number(fee) / 10000}%` : `spacing ${Number(spacing)}`}`,
@@ -1240,6 +1283,7 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
       const same = out.length === communityList.length && out.every((p, i) => {
         const q = communityList[i]
         return q.poolId === p.poolId && q.active === p.active && q.gauged === p.gauged && q.label === p.label && q.unread === p.unread && q.hook === p.hook
+          && q.observed?.observer === p.observed?.observer
       })
       communityAt = Date.now()
       if (!same) {
@@ -1704,8 +1748,12 @@ export const VAULT2_WRITE_ABI = [
        // the limit-order stop (cut 2026-10-03)
        'StopShapeUnsupported', 'StopInsideOrder', 'StopSlippageOutOfRange', 'StopNotConfigured', 'StopAlreadyPast',
        // a V4 pool's facade: no average price while the pool is away from the curated one
-       ...NO_PRICE_ERRORS] as const)
+       ...NO_PRICE_ERRORS,
+       // the third V4 adapter's caps on an observed pool (design_v4_price_observer.md, section 5)
+       'BelowMinimum', 'PositionCapExceeded', 'PoolCapExceeded', 'GlobalCapExceeded'] as const)
     .map((name) => ({ name, type: 'error', inputs: [] } as const)),
+  // an observed pool's observer: no price (1 still being measured, 2 not read lately, 3 moving too fast)
+  { name: 'NoPrice', type: 'error', inputs: [{ name: 'why', type: 'uint8' }] },
   // the emissions-or-fees choice (2026-09-16): the deposit with a trailing `stake`, and the switch on a live position
   { name: 'deposit', type: 'function', stateMutability: 'nonpayable',
     inputs: [{ type: 'bytes32' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint24' },
@@ -1788,11 +1836,15 @@ export async function fetchEthPrice(): Promise<number | null> {
  *  failed, or the reference is moving. */
 /** `capPct`, on a community Uniswap V4 pool or one with a hook: the gap at which nothing is sent whatever the band's
  *  width, the bound a registration today would give (v4BoundTicksNow), as a percentage; `capHit`: the gap is at or past it. */
-export type PriceCheck = { state: 'ok'; gapPct: number; capPct?: number; capHit?: boolean } | { state: 'none' } | { state: 'failed' }
+/** `observed`: the gap is from the pool's own recent price (its observer's median), not from the pools IBEX lists.
+ *  'noprice': an observed pool's observer gives no price; `why` 1 still being measured, 2 not read lately, 3 moving too fast */
+export type PriceCheck = { state: 'ok'; gapPct: number; capPct?: number; capHit?: boolean; observed?: boolean } | { state: 'none' } | { state: 'failed' }
+  | { state: 'noprice'; why: number }
   // a V4 pool's facade gives no average: `bound` = the pool is past its bound of the curated price
   // (PriceOutOfBounds); otherwise the curated price itself cannot be had (a reference removed or unset)
   | { state: 'held'; bound: boolean }
 export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
+  if (vp.observed) return fetchObservedCheck(vp, vp.observed.observer)
   try {
     // A V4 pool first: its facade gives no average price while the pool is past its bound of the
     // curated price (or has none), and then the vault takes no deposit and the keeper waits
@@ -1894,6 +1946,72 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
     return { state: 'ok', gapPct, capPct: (Math.pow(1.0001, capTicks) - 1) * 100, capHit: Math.abs(gapTicks) >= capTicks }
   } catch { return { state: 'failed' } }
 }
+/** An observed pool (the third V4 adapter): its spot against its observer's median, held to the facade's own bound,
+ *  as the vault and the keeper hold it (design_v4_price_observer.md, section 6). No curated pool prices both tokens,
+ *  so there is no market to compare with: the median IS the check. */
+async function fetchObservedCheck(vp: VaultPool, observer: `0x${string}`): Promise<PriceCheck> {
+  if (!vp.v4Id) return { state: 'failed' }
+  let median: number
+  try {
+    median = Number(await client.readContract({ address: observer, abi: OBSERVER_ABI, functionName: 'median', args: [vp.v4Id] }))
+  } catch (e) {
+    const cause = e instanceof ContractFunctionExecutionError ? e.cause : e
+    if (cause instanceof ContractFunctionRevertedError && cause.data?.errorName === 'NoPrice') {
+      return { state: 'noprice', why: Number((cause.data.args ?? [])[0]) }
+    }
+    return { state: 'failed' }
+  }
+  try {
+    const [slot, bound] = await client.multicall({
+      contracts: [{ address: vp.pool, abi: UNI_POOL_ABI, functionName: 'slot0' }, { address: vp.pool, abi: FACADE_OBSERVED_ABI, functionName: 'maxOffsetTicks' }],
+      allowFailure: false,
+    })
+    const gapTicks = Number((slot as readonly unknown[])[1]) - median
+    const capTicks = Number(bound)
+    if (!Number.isFinite(gapTicks) || !(capTicks >= 0 && capTicks <= 250)) return { state: 'failed' }
+    return { state: 'ok', gapPct: (Math.pow(1.0001, gapTicks) - 1) * 100, capPct: (Math.pow(1.0001, capTicks) - 1) * 100,
+             capHit: Math.abs(gapTicks) >= capTicks, observed: true }
+  } catch { return { state: 'failed' } }
+}
+
+/** An observed pool's caps, in dollars (design_v4_price_observer.md, section 5; the owner's decision of 2026-12-07:
+ *  shown on the deposit form): the most one position may be worth, the room left in this pool and over every
+ *  observed pool together, and the smallest add of new money. `poolRoom` is null while the pool has no price.
+ *  null when a read failed. */
+export interface ObservedRoom { positionCap: number; poolRoom: number | null; globalRoom: number; minAdd: number }
+export async function fetchObservedRoom(vp: VaultPool): Promise<ObservedRoom | null> {
+  if (!vp.observed || !V4_OBSERVED_ADAPTER) return null
+  try {
+    const caps = await client.readContract({ address: V4_OBSERVED_ADAPTER, abi: OBSERVED_ADAPTER_ABI, functionName: 'caps' }) as `0x${string}`
+    const c = { address: caps, abi: OBSERVED_CAPS_ABI } as const
+    const [pos, poolCap, global, minAdd, total, value] = await client.multicall({
+      contracts: [{ ...c, functionName: 'POSITION_CAP' }, { ...c, functionName: 'POOL_CAP' }, { ...c, functionName: 'GLOBAL_CAP' },
+                  { ...c, functionName: 'MIN_ADD' }, { ...c, functionName: 'totalEntry' }, { ...c, functionName: 'poolValue', args: [vp.observed.index] }],
+      allowFailure: true,
+    })
+    if ([pos, poolCap, global, minAdd, total].some((r) => r.status !== 'success')) return null
+    const usd = (x: unknown) => Number(x as bigint) / 1e6
+    return {
+      positionCap: usd(pos.result), minAdd: usd(minAdd.result),
+      poolRoom: value.status === 'success' ? Math.max(0, usd(poolCap.result) - usd(value.result)) : null,
+      globalRoom: Math.max(0, usd(global.result) - usd(total.result)),
+    }
+  } catch { return null }
+}
+
+/** When an observed pool was last asked to be read (requestPrice), and the wait between two asks, in seconds. null on a failed read. */
+export async function fetchPriceRequest(vp: VaultPool): Promise<{ last: number; interval: number } | null> {
+  if (!vp.observed || !vp.v4Id || !V4_OBSERVED_ADAPTER) return null
+  try {
+    const [last, interval] = await client.multicall({
+      contracts: [{ address: V4_OBSERVED_ADAPTER, abi: OBSERVED_ADAPTER_ABI, functionName: 'lastPriceRequest', args: [vp.v4Id] },
+                  { address: V4_OBSERVED_ADAPTER, abi: OBSERVED_ADAPTER_ABI, functionName: 'REQUEST_INTERVAL' }],
+      allowFailure: false,
+    })
+    return { last: Number(last), interval: Number(interval) }
+  } catch { return null }
+}
+
 type DepthRead = { spot: number; liq: number; spacing: number; net: Map<number, number> }
 /** Fills `net` of every pool in `read` (initialised tick within 5% of the spot -> its liquidityNet).
  *  Depth is counted through the liquidity that is really there, tick by tick, over the 5% either

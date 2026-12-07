@@ -1,7 +1,7 @@
 import './docs.css'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
-import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, type FlowFees } from './vaultdata'
+import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, V4_OBSERVED_ADAPTER, type FlowFees } from './vaultdata'
 import head from './assets/ibex-head-dark.png'
 import wordmark from './assets/ibex-wordmark-dark.png'
 import feather from './assets/feather-dark.png'
@@ -1090,6 +1090,24 @@ export default function Docs({ onHome, scrollTo = null }: {
           IBEX lists has a hook, WETH / USDG with the fee set by the hook: its owner, not IBEX,
           can change the hook&apos;s code and fee at any time. The others have none.
         </p>
+        {/* the third V4 adapter (design_v4_price_observer.md): shown only once it is deployed. DRAFT (owner): wording */}
+        {V4_OBSERVED_ADAPTER && (
+          <p>
+            <strong>Uniswap V4 pools priced by their own trading.</strong> Some V4 pools hold a token IBEX has no
+            price for from the pools it chose, beside one it has. There is no other market to check such a
+            pool&apos;s price against, so the vault holds it to its own recent price: IBEX reads the pool a few times
+            a minute at moments nobody knows beforehand, and the middle of the last 15 minutes of reads is the price
+            the pool is held to. A deposit, added funds or a rebalance goes through only near that price. After a
+            fast move there is no price for a while (about 10 to 15 minutes), and they wait. A pool that has had
+            nothing to read for a while asks for a price on its page, which anyone can do once a day for gas.
+            Positions there are capped: one may be worth at most 500 dollars when money goes in (each deposit or
+            add at least 25), a pool holds at most 5,000, and all such pools together at most 25,000; the deposit
+            form shows the room left. These pools take plain bands only: no curve, bid-ask or limit order, because
+            after the move that fills an order there is no price to close it at. Your withdrawal is never held.
+            This protects less than a pool IBEX can price: in a small pool, someone with enough money can hold the
+            price where they want it for 15 minutes, and the vault follows. The caps limit what that can cost.
+          </p>
+        )}
         <p>
           <strong>Depth is the thing to look at, and it is not the same as
           yield.</strong> A pool's book can be so thin that a modest deposit
