@@ -656,17 +656,22 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // the read tank, on an observed pool: days of reads to add with the deposit (at least what one day needs)
   const [readDays, setReadDays] = useState('30')
   const readTank = useReadTank(vp.observed ? account : null)
+  // the days asked were paid in by an earlier click of this form whose deposit then failed: a retry tops up only what
+  // one day needs, never the days again (Checker LOW at 39d3114). Cleared by a deposit that lands or a new number of days
+  const readsPaid = useRef(false)
+  useEffect(() => { readsPaid.current = false }, [readDays, vp])
   const payReads = async (step: (s: string) => void) => {
     if (!vp.observed || !READ_TANK) return
     const live = await fetchReadTank(account)
     if (!live) throw new Error('Your read tank could not be read just now. Try again in a moment. Nothing was sent.')
     if (live.poolRate === 0n) return
-    let add = live.poolRate * BigInt(Math.max(0, Math.floor(Number(readDays) || 0)))
+    let add = readsPaid.current ? 0n : live.poolRate * BigInt(Math.max(0, Math.floor(Number(readDays) || 0)))
     if (live.balance + add < live.poolRate) add = live.poolRate - live.balance    // the first day at the least
     if (add === 0n) return
     step('Read tank · confirm in your wallet')
     await sendTx({ address: READ_TANK, abi: READ_TANK_ABI, functionName: 'depositFor', args: [account], value: add },
-                 { from: account, onSent: () => step('Read tank top-up sent · waiting for it to confirm') })
+                 { from: account, onSent: () => { readsPaid.current = true; step('Read tank top-up sent · waiting for it to confirm') } })
+    readsPaid.current = true
   }
   const [tankAmt, setTankAmt] = useState('0.01')
   const needTank = !!tank2 && !tank2.active
@@ -1236,6 +1241,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       }
       setPanicPrice('')   // the box stays as the user left it (persisted); the next form re-prices it
     }
+    readsPaid.current = false
     onDone()
   }) }
 
@@ -1275,6 +1281,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       args: (stopOn ? [params, !(vp.gauged && !stake), stopTick, stopSlipBps]
         : vp.gauged && !stake ? [params, false] : [params]) as never,
     }, { from: account, onSent: () => step('Deposit sent · waiting for it to confirm') }).catch((e) => { const said = shapeRefusal(e) ?? depositRefusal(e, 'Try again in a moment.'); throw said ? new Error(said) : e })
+    readsPaid.current = false
     setV0(''); setV1(''); setStopPrice(''); onDone()
   }) }
 
