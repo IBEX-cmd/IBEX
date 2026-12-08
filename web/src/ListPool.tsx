@@ -308,7 +308,9 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
   const [again, setAgain] = useState(0)
   useEffect(() => {
     setAck(false); setErr('')
-    if (!isAddress(addr) && !isPoolId(addr)) { setLook({ state: 'idle' }); return }
+    // the same object while idle: a new one at every keystroke re-rendered the form from inside the effect, and a
+    // fast typist's 66 characters ran into React's update limit and lost one (Verify at 982148c)
+    if (!isAddress(addr) && !isPoolId(addr)) { setLook((l) => (l.state === 'idle' ? l : { state: 'idle' })); return }
     let live = true
     setLook({ state: 'looking' })
     ;(isPoolId(addr) ? lookUpV4(addr as `0x${string}`) : lookUp(addr as `0x${string}`)).then((l) => { if (live) setLook(l) })

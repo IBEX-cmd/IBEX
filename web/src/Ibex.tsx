@@ -330,7 +330,7 @@ function ReadTankLine({ rt, days, setDays, add }: { rt: ReadTank | null; days: s
   return (
     <div className="deprow">
       <p>
-        Price reads: IBEX reads this pool&apos;s price a few times a minute, and without them it cannot rebalance your
+        Price reads: while this pool is read, IBEX reads its price a few times a minute, and without the reads it cannot rebalance your
         position. They cost about {fmtEthCost(Number(rt.poolRate) / 1e18)} ETH a day for the whole pool, split equally between
         the positions in it whose owners have a day of reads in their read tank: alone in the pool you pay all of it. You pay from your read tank, ETH you keep with IBEX for
         this (balance {fmtEthCost(Number(rt.balance) / 1e18)} ETH, about {n.toLocaleString()} day{n === 1 ? '' : 's'} if you pay the whole pool&apos;s cost alone).
@@ -340,7 +340,7 @@ function ReadTankLine({ rt, days, setDays, add }: { rt: ReadTank | null; days: s
       </p>
       <p className="dim">Only this wallet can take it back, any time, on the Dashboard. Price reads are charged from a pool&apos;s first day after listing too.
         While the paid positions in this pool hold less than 250 dollars, IBEX reads it only on days someone asks for its price
-        on the pool&apos;s page (gas only).</p>
+        on the pool&apos;s page (asking costs only the gas of one transaction).</p>
     </div>
   )
 }
