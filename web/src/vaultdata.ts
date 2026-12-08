@@ -2636,6 +2636,31 @@ export interface ClosedPosition {
   /** all four present, or none: a position with a piece missing has no figure */
   usd: { deposited: number; received: number; gas: number; result: number } | null
 }
+// Positions the keeper has parked: too small to keep (docs/design_min_deposit.md, Layer A). The box
+// publishes the keeper's own list (scripts/log_index.py) at least every ten minutes; a file older than
+// PARKED_FRESH_S is not believed, so a dead publisher shows no card, never a stale one.
+const PARKED_URL = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/parked.json'
+const PARKED_FRESH_S = 3600
+let parkedAt = 0
+let parkedP: Promise<Map<string, number>> | null = null
+/** position id -> the floor, in dollars, it was parked under; empty when the file is missing, stale or malformed */
+export function fetchParked(): Promise<Map<string, number>> {
+  if (parkedP && Date.now() - parkedAt < 60_000) return parkedP
+  parkedAt = Date.now()
+  parkedP = fetch(PARKED_URL, { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      const out = new Map<string, number>()
+      if (!d || typeof d.generated !== 'number' || Date.now() / 1000 - d.generated > PARKED_FRESH_S) return out
+      if (!d.parked || typeof d.parked !== 'object') return out
+      for (const [id, floor] of Object.entries(d.parked as Record<string, unknown>)) {
+        if (/^[0-9]{1,20}$/.test(id) && typeof floor === 'number' && Number.isFinite(floor) && floor > 0 && floor < 1000) out.set(id, floor)
+      }
+      return out
+    })
+    .catch(() => new Map<string, number>())
+  return parkedP
+}
 let closedAt = 0
 type ClosedFile = { generated: number | null; rows: { owner: string; p: ClosedPosition }[] }
 let closedP: Promise<ClosedFile | null> | null = null

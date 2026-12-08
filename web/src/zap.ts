@@ -79,6 +79,16 @@ export function rangeRatio(tick: number, ta: number, tb: number): number {
   return a1 === 0 ? Infinity : a0 / a1
 }
 
+/** What a mint into [ta, tb] at this tick takes of (bal0, bal1), raw units: the side the band
+ *  has too much of is refunded by the vault. */
+export function mintUses(bal0: number, bal1: number, tick: number, ta: number, tb: number): { used0: number; used1: number } {
+  const r = rangeRatio(tick, ta, tb)
+  if (r === Infinity) return { used0: bal0, used1: 0 }
+  if (r === 0) return { used0: 0, used1: bal1 }
+  const used1 = Math.min(bal1, bal0 / r)
+  return { used0: used1 * r, used1 }
+}
+
 export interface ZapPlan {
   sellToken0: boolean
   amountIn: number   // raw units of the token being sold; 0 = nothing to do

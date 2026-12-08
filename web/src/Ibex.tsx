@@ -13,10 +13,10 @@ import {
   type VaultPool, type VaultPosition,
   fetchClosedPositions, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
   fetchObservedRoom, fetchPoolListed, fetchPriceRequest, OBSERVED_ADAPTER_ABI, V4_OBSERVED_ADAPTER, type ObservedRoom, type PoolListing,
-  fetchPaidUntil, fetchReadTank, READ_TANK, READ_TANK_ABI,
+  fetchPaidUntil, fetchParked, fetchReadTank, READ_TANK, READ_TANK_ABI,
 } from './vaultdata'
 import { usePools, usePoolsSettled } from './poollist'
-import { centeredRange, centredWidth, planZap, snapWidth, ZapDeclined } from './zap'
+import { centeredRange, centredWidth, mintUses, planZap, snapWidth, ZapDeclined } from './zap'
 import { chooseSwapPool, planTwoPool, SwapDeclined } from './zap2'
 import { endTokenChoices } from './zapout'
 import { closeIntoOne, PendingSales } from './ZapOutFlow'
@@ -348,6 +348,26 @@ function ReadsPaid({ id }: { id: bigint }) {
   }, [id])
   if (!READ_TANK || until === null || until === 0) return null
   return <span className="dim depnote">Reads paid until {new Date(until * 1000).toLocaleString()}</span>
+}
+
+/** A position the keeper has parked says so on its card (owner's wording, 2026-12-08). */
+function ParkedNote({ id }: { id: bigint }) {
+  const [floor, setFloor] = useState<number | null>(null)
+  useEffect(() => {
+    let live = true
+    const read = () => fetchParked().then((m) => { if (live) setFloor(m.get(id.toString()) ?? null) })
+    read()
+    const t = setInterval(read, 120_000)
+    return () => { live = false; clearInterval(t) }
+  }, [id])
+  if (floor === null) return null
+  const f = Number.isInteger(floor) ? floor.toString() : floor.toFixed(2)
+  return (
+    <div className="wrapnote">
+      Too small for the keeper. This position is worth less than {f} dollars, so the keeper does not rebalance it and
+      does not run its stop or limit order. Add funds to bring it back, or withdraw any time.
+    </div>
+  )
 }
 
 /** The read tank: its balance, top up and withdraw (only the wallet it was paid in for). */
@@ -1009,6 +1029,26 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   }, [pool, via, a0, a1, effWidth, vp, bad, shape])
 
   const zapping = zapOn && plan !== null
+  // The minimum for a NEW position (owner, 2026-12-08; docs/design_min_deposit.md, Layer A): 25 dollars of
+  // what the mint will USE, not of what is typed, because the vault refunds the side a band cannot take.
+  // null = no dollar price for these tokens (the form says so and does not refuse); undefined = not known yet.
+  const newUsd = useMemo((): number | null | undefined => {
+    if (!priceInfo) return undefined
+    if (priceInfo.usd1 == null) return null
+    if (a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n)) return undefined
+    const [n0, n1] = [Number(a0), Number(a1)]
+    const [h0, h1] = [n0 / 10 ** vp.token0.decimals * priceInfo.price, n1 / 10 ** vp.token1.decimals]   // both in token1
+    let worth = h0 + h1                         // a zap, a one-sided range order and a limit order use all of it
+    if (shape === STRATEGY_CURVE || shape === STRATEGY_BIDASK) worth = 2 * Math.min(h0, h1)   // the two sides are cut to match
+    else if (shape === STRATEGY_SPOT && a0 > 0n && a1 > 0n && !zapping) {
+      const r = pool ? centeredRange(pool.tick, vp.tickSpacing, effWidth) : null
+      if (!pool || !r) return undefined
+      const u = mintUses(n0, n1, pool.tick, r.tickLower, r.tickUpper)
+      worth = u.used0 / 10 ** vp.token0.decimals * priceInfo.price + u.used1 / 10 ** vp.token1.decimals
+    }
+    return worth * priceInfo.usd1
+  }, [priceInfo, a0, a1, vp, shape, zapping, pool, effWidth])
+  const tooSmall = typeof newUsd === 'number' && newUsd < MIN_NEW_POSITION_USD
   const zapTok = plan?.sellToken0 ? vp.token0 : vp.token1
   const zapGet = plan?.sellToken0 ? vp.token1 : vp.token0
   // a Uniswap V4 pool: the swap runs somewhere else, and the form says where
@@ -1747,6 +1787,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </p>
           {vp.lookalike && <p className="warn">One of these tokens uses the name of a token IBEX lists, from another address. It is shown with part of its address.</p>}
           <p className="warn">Proceed at your own risk.</p>
+          <p className="dim">{COMMUNITY_KEEPER_NOTE}</p>
           {vp.observed ? null
             : priceCheck === null ? <p className="dim">Checking this pool&apos;s price against the market…</p>
             : priceCheck.state === 'failed' || priceCheck.state === 'held' || priceCheck.state === 'noprice' ? <p className="warn">This pool&apos;s price could not be checked against the market just now, so deposits are off. It is tried again every half minute.</p>
@@ -1765,9 +1806,15 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </label>
         </div>
       )}
+      {tooSmall && (
+        <div className="wrapnote">A new position must be worth at least {MIN_NEW_POSITION_USD} dollars. This one comes to about {Math.floor(newUsd as number)} dollars.</div>
+      )}
+      {newUsd === null && (a0 > 0n || a1 > 0n) && (
+        <div className="zapnote"><span className="dim">IBEX has no dollar price for these tokens, so it cannot check the {MIN_NEW_POSITION_USD}-dollar minimum here.</span></div>
+      )}
       {shape !== STRATEGY_SPOT ? (
         <div className="deprow">
-          <button className="act primaryact" disabled={bad || !!busy} onClick={submitShape}>
+          <button className="act primaryact" disabled={bad || tooSmall || !!busy} onClick={submitShape}>
             {shape === STRATEGY_LIMIT ? `Place ${sell ? 'sell' : 'buy'} order` : `Deposit ${shapeName(shape).toLowerCase()}`}
           </button>
           <span className="dim depnote">
@@ -1782,7 +1829,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <div className="deprow onesided">
           <div className="depchoice">
             {plan && (
-              <button className="act primaryact" disabled={bad || !!busy} onClick={() => submit('zap')}>
+              <button className="act primaryact" disabled={bad || tooSmall || !!busy} onClick={() => submit('zap')}>
                 Balance &amp; deposit{panicOn ? ' + panic sell' : ''}
               </button>
             )}
@@ -1797,7 +1844,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             </span>
           </div>
           <div className="depchoice">
-            <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || !!busy} onClick={() => submit('single')}>
+            <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || tooSmall || !!busy} onClick={() => submit('single')}>
               Deposit one-sided{panicOn ? ' + panic sell' : ''}
             </button>
             <span className="dim depnote">
@@ -1815,7 +1862,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </div>
       ) : (
         <div className="deprow">
-          <button className="act primaryact" disabled={bad || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
+          <button className="act primaryact" disabled={bad || tooSmall || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
             {zapping ? 'Balance & deposit' : 'Deposit both tokens'}{panicOn ? ' + panic sell' : ''}
           </button>
           <span className="dim depnote">
@@ -2017,6 +2064,10 @@ const observedNoPrice = (why: number) =>
   why === 3 ? 'This pool\u2019s price is moving too fast to be measured just now'
   : why === 2 ? 'IBEX has not read this pool\u2019s price lately'
   : 'This pool\u2019s price is still being measured'
+/** the least a NEW position may be worth through the site (the keeper parks one under 20 dollars) */
+const MIN_NEW_POSITION_USD = 25
+/** owner's wording, 2026-12-08: the keeper's per-cycle budget on community pools */
+const COMMUNITY_KEEPER_NOTE = 'On community pools the keeper serves a limited number of positions each minute. When many are waiting, a rebalance, a stop or a limit order can come late.'
 const usd0 = (x: number) => `${Math.floor(x).toLocaleString('en-US')} dollars`
 
 /** An observed pool's listing on the vault, read every half minute: 'never' while IBEX has registered it but not yet
@@ -3331,6 +3382,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                   {vp.venue === 'up' && !vp.gauged && vp.active !== false && <GaugeRefresh vp={vp} canSend={isOwner} connected={!!account} run={run} busy={busy} />}
                   {vp.active === false && <span className="warn"> · IBEX removed this pool: it takes no new deposits and the keeper no longer acts on it. You can still withdraw.</span>}
                   <span className="warn"> · Proceed at your own risk.</span>
+                  <span> · {COMMUNITY_KEEPER_NOTE}</span>
                 </div>
               )}
               {account && <PendingSales vp={vp} account={account} run={run} busy={busy} status={status} statusAt={statusAt} />}
@@ -3564,6 +3616,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                           <RealPnlChip p={p} vp={vp} now={v0 + v1} usd1={usd1} ethUsd={ethUsd}
                             rewardsUsdg={upPrice ? Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * netOf : 0} />
                         )}
+                        <ParkedNote id={p.id} />
                         {' '}
                         <button className="linkbtn" onClick={() => setPnlOpen(pnlOpen === pk(p) ? null : pk(p))}>
                           {pnlOpen === pk(p) ? 'Hide PnL' : 'PnL'}
