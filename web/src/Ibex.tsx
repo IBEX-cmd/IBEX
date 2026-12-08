@@ -2117,16 +2117,17 @@ function usePoolListed(vp: VaultPool): PoolListing | null {
 /** an observed pool registered but not yet listed. Wording approved by the owner 2026-12-07 */
 const OBSERVED_NOT_OPEN = 'Not open yet: IBEX has not listed this pool, so it takes no deposit and nothing reads its price. Both start once it is listed.'
 
-/** The pool row's note on an observed pool. Wording approved by the owner 2026-12-07, the "not open yet" line included */
+/** The pool row's note on an observed pool. Wording approved by the owner 2026-12-07, the "not open yet" line included; "while the pool is in use" 2026-12-08 */
 function ObservedRowNote({ vp }: { vp: VaultPool }) {
   const listed = usePoolListed(vp)
   return (
     <div className="communitynote">
       {listed === 'never' && <><b>{OBSERVED_NOT_OPEN}</b><br /></>}
       <b>Priced by its own trading.</b> IBEX has a price for only one of this pool&apos;s tokens. The vault
-      holds this pool to its own price over the last 15 minutes, read by IBEX a few times a minute: after a
-      fast move it has no price for a while, and deposits, adds and rebalances wait. A position here may be
-      worth at most 500 dollars when money goes in, and it takes plain bands only. Withdrawals are never held.
+      holds this pool to its own price over the last 15 minutes, read by IBEX a few times a minute while the
+      pool is in use: after a fast move it has no price for a while, and deposits, adds and rebalances wait. A
+      position here may be worth at most 500 dollars when money goes in, and it takes plain bands only.
+      Withdrawals are never held.
     </div>
   )
 }
@@ -2201,8 +2202,9 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
       {room === null ? <p className="dim">Reading the limits on this pool…</p>
         : <p>
             A position here may be worth at most {usd0(room.positionCap)}, and each deposit or add at least {usd0(room.minAdd)}.
-            Room left: {room.poolRoom === null ? 'in this pool, shown once it has a price' : <>{usd0(room.poolRoom)} in this pool</>},
-            {' '}{usd0(room.globalRoom)} over every pool of this kind.
+            Room left: {room.poolRoom === null
+              ? <>{usd0(room.globalRoom)} over every pool of this kind. The room left in this pool shows once it has a price.</>
+              : <>{usd0(room.poolRoom)} in this pool, {usd0(room.globalRoom)} over every pool of this kind.</>}
           </p>}
     </div>
   )

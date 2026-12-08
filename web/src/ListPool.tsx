@@ -450,7 +450,8 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                 {found.v4?.observed && (
                   <p className="warn">
                     IBEX has no price for {found.v4.observed.unpriced} from the pools it chose, so this pool would be priced by its
-                    own trading: the vault holds it to its own price over the last 15 minutes, read by IBEX a few times a minute.
+                    own trading: the vault holds it to its own price over the last 15 minutes, read by IBEX a few times a minute
+                    while the pool is in use.
                     A position there may be worth at most 500 dollars when money goes in, and the pool takes plain bands only.
                     IBEX reads the pool&apos;s price in its first day after listing. After that it is read while a position there
                     pays for its reads; a pool with none is read for half an hour after anyone asks on its page, enough for a
