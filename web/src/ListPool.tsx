@@ -306,14 +306,19 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
   // `again`: pasting the SAME value looks it up afresh (the form asks for that when a registration
   // has not shown yet; without it the field did not change and nothing happened - Auditor, 2026-12-03)
   const [again, setAgain] = useState(0)
-  useEffect(() => {
+  // Every state change a keystroke causes is made in the input's own handlers, in one render with the new
+  // address, and the effect below only starts the lookup. It used to reset the form from the effect, a second
+  // update nested in each keystroke's commit: 50 keystrokes with no pause between them (an automated typist; a
+  // person is slower) reached React's limit of nested updates, and the 51st character of a V4 pool id was lost
+  // (Verify at 982148c and 8d0087f; reproduced in Chrome on a dev build)
+  const valid = (a: string) => isAddress(a) || isPoolId(a)
+  const reset = (a: string) => {
     setAck(false); setErr('')
-    // the same object while idle, so a keystroke of an incomplete address is one render, not two. A tidy-up: it is
-    // NOT known to be the cause of the lost character Verify saw at 982148c (Checker at bf0a633: one extra render a
-    // keystroke cannot reach React's update limit)
-    if (!isAddress(addr) && !isPoolId(addr)) { setLook((l) => (l.state === 'idle' ? l : { state: 'idle' })); return }
+    setLook((l) => (valid(a) ? { state: 'looking' } : l.state === 'idle' ? l : { state: 'idle' }))
+  }
+  useEffect(() => {
+    if (!valid(addr)) return
     let live = true
-    setLook({ state: 'looking' })
     ;(isPoolId(addr) ? lookUpV4(addr as `0x${string}`) : lookUp(addr as `0x${string}`)).then((l) => { if (live) setLook(l) })
     return () => { live = false }
   }, [addr, again])
@@ -416,7 +421,8 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
             </ul>
             <label>
               <span>{v4Open ? 'Pool contract address, or the pool id for Uniswap V4' : 'Pool contract address'}</span>
-              <input className="addr" value={addr} onChange={(e) => setAddr(e.target.value.trim())} onPaste={() => setAgain((n) => n + 1)}
+              <input className="addr" value={addr} onChange={(e) => { const a = e.target.value.trim(); if (a === addr) return; setAddr(a); reset(a) }}
+                onPaste={() => { reset(addr); setAgain((n) => n + 1) }}
                 placeholder="0x…" spellCheck={false} autoComplete="off" />
               {addr && !isAddress(addr) && !isPoolId(addr) && <small className="warn">{v4Open ? 'This is not a valid address or pool id.' : 'This is not a valid address.'}</small>}
               {look.state === 'looking' && <small className="dim">looking the pool up…</small>}
