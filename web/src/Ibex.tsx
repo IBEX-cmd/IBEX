@@ -330,8 +330,8 @@ function ReadTankLine({ rt, days, setDays, add }: { rt: ReadTank | null; days: s
       <p>
         Price reads: IBEX reads this pool&apos;s price a few times a minute, and without them it cannot rebalance your
         position. They cost about {fmtEthCost(Number(rt.poolRate) / 1e18)} ETH a day for the whole pool, split equally between
-        the positions in it whose reads are paid: alone in the pool you pay all of it. You pay from your read tank, ETH you keep with IBEX for
-        this (balance {fmtEthCost(Number(rt.balance) / 1e18)} ETH, about {n.toLocaleString()} day{n === 1 ? '' : 's'} at the full rate).
+        the positions in it whose owners have a day of reads in their read tank: alone in the pool you pay all of it. You pay from your read tank, ETH you keep with IBEX for
+        this (balance {fmtEthCost(Number(rt.balance) / 1e18)} ETH, about {n.toLocaleString()} day{n === 1 ? '' : 's'} if you pay the whole pool&apos;s cost alone).
         Add: <input value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric"
                     aria-label="days of price reads to add" maxLength={4} style={{ width: '4em' }} /> days
         {add > 0n ? <>: about {fmtEthCost(Number(add) / 1e18)} ETH, sent to your read tank in a transaction of its own before the deposit{Number(days) > 0 ? '' : ' (one day is the least)'}.</> : '.'}
@@ -1830,7 +1830,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <div className="wrapnote">A new position must be worth at least {MIN_NEW_POSITION_USD} dollars. This one comes to about {Math.floor(newUsd as number) === 1 ? '1 dollar' : `${Math.floor(newUsd as number)} dollars`}.</div>
       )}
       {readsUnfunded && (
-        <div className="wrapnote">The price reads need about {fmtEthCost(Number(readAdd) / 1e18)} ETH in your read tank first, and your wallet holds {fmtEthCost(Number(balances!.eth) / 1e18)} ETH. Add ETH to your wallet or lower the days.</div>
+        <div className="wrapnote">The price reads need about {fmtEthCost(Number(readAdd) / 1e18)} ETH in your read tank first, and your wallet holds {fmtEthCost(Number(balances!.eth) / 1e18)} ETH. Add ETH to your wallet{readDaysOf(readDays) > 1n ? ' or lower the days' : ''}.</div>
       )}
       {newUsd === null && (a0 > 0n || a1 > 0n) && (
         <div className="zapnote"><span className="dim">IBEX has no dollar price for these tokens, so it cannot check the {MIN_NEW_POSITION_USD}-dollar minimum here.</span></div>
