@@ -235,7 +235,10 @@ const OBSERVED_CAPS_ABI = [
   { name: 'MIN_ADD', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
   { name: 'totalEntry', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
   { name: 'poolValue', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint24' }], outputs: [{ type: 'uint256' }] },
+  { name: 'liveCount', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint24' }], outputs: [{ type: 'uint256' }] },
 ] as const
+/** V4ObservedCaps.MAX_LIVE (the second build): a pool with this many live ranges takes no new one */
+const OBSERVED_MAX_LIVE = 200n
 export const PRICE_REFERENCE_ABI = [
   { name: 'pairFeeTicks', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }, { type: 'address' }], outputs: [{ type: 'uint256' }] },
   { name: 'priced', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'bool' }] },
@@ -1774,7 +1777,7 @@ export const VAULT2_WRITE_ABI = [
        // a V4 pool's facade: no average price while the pool is away from the curated one
        ...NO_PRICE_ERRORS,
        // the third V4 adapter's caps on an observed pool (design_v4_price_observer.md, section 5)
-       'BelowMinimum', 'PositionCapExceeded', 'PoolCapExceeded', 'GlobalCapExceeded'] as const)
+       'BelowMinimum', 'PositionCapExceeded', 'PoolCapExceeded', 'GlobalCapExceeded', 'TooManyRanges'] as const)
     .map((name) => ({ name, type: 'error', inputs: [] } as const)),
   // an observed pool's observer: no price (1 still being measured, 2 not read lately, 3 moving too fast)
   { name: 'NoPrice', type: 'error', inputs: [{ name: 'why', type: 'uint8' }] },
@@ -2041,16 +2044,19 @@ export async function fetchObservedRoom(vp: VaultPool): Promise<ObservedRoom | n
   try {
     const caps = await client.readContract({ address: V4_OBSERVED_ADAPTER, abi: OBSERVED_ADAPTER_ABI, functionName: 'caps' }) as `0x${string}`
     const c = { address: caps, abi: OBSERVED_CAPS_ABI } as const
-    const [pos, poolCap, global, minAdd, total, value] = await client.multicall({
+    const [pos, poolCap, global, minAdd, total, value, live] = await client.multicall({
       contracts: [{ ...c, functionName: 'POSITION_CAP' }, { ...c, functionName: 'POOL_CAP' }, { ...c, functionName: 'GLOBAL_CAP' },
-                  { ...c, functionName: 'MIN_ADD' }, { ...c, functionName: 'totalEntry' }, { ...c, functionName: 'poolValue', args: [vp.observed.index] }],
+                  { ...c, functionName: 'MIN_ADD' }, { ...c, functionName: 'totalEntry' }, { ...c, functionName: 'poolValue', args: [vp.observed.index] },
+                  { ...c, functionName: 'liveCount', args: [vp.observed.index] }],
       allowFailure: true,
     })
     if ([pos, poolCap, global, minAdd, total].some((r) => r.status !== 'success')) return null
     const usd = (x: unknown) => Number(x as bigint) / 1e6
     return {
       positionCap: usd(pos.result), minAdd: usd(minAdd.result),
-      poolRoom: value.status === 'success' ? Math.max(0, usd(poolCap.result) - usd(value.result)) : null,
+      // a pool at its 200 ranges has no room, whatever its value
+      poolRoom: live.status === 'success' && (live.result as bigint) >= OBSERVED_MAX_LIVE ? 0
+        : value.status === 'success' ? Math.max(0, usd(poolCap.result) - usd(value.result)) : null,
       globalRoom: Math.max(0, usd(global.result) - usd(total.result)),
     }
   } catch { return null }

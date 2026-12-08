@@ -2579,6 +2579,7 @@ function depositRefusal(e: unknown, reprice: string): string | null {
   if (name === 'BelowMinimum') return 'On this pool every deposit or add must be worth at least 25 dollars. Nothing was deposited.'
   if (name === 'PositionCapExceeded') return 'On this pool a position may be worth at most 500 dollars. Lower the amount; nothing was deposited.'
   if (name === 'PoolCapExceeded') return 'This would take the pool past the 5,000 dollars the vault may hold in it. Lower the amount; nothing was deposited.'
+  if (name === 'TooManyRanges') return 'This pool holds the 200 positions the vault may keep in it. Nothing was deposited.'
   if (name === 'GlobalCapExceeded') return 'This would take the vault past the 25,000 dollars it may hold in pools of this kind. Lower the amount; nothing was deposited.'
   // the NEW-position path reverts this, not PoolInactive, on a delisted pool
   if (name === 'PoolNotApproved') return (
