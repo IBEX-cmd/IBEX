@@ -336,7 +336,7 @@ function ReadTankLine({ rt, days, setDays, add }: { rt: ReadTank | null; days: s
                     aria-label="days of price reads to add" maxLength={4} style={{ width: '4em' }} /> days
         {add > 0n ? <>: about {fmtEthCost(Number(add) / 1e18)} ETH, sent to your read tank in a transaction of its own before the deposit{Number(days) > 0 ? '' : ' (one day is the least)'}.</> : '.'}
       </p>
-      <p className="dim">Only this wallet can take it back, any time, on the Dashboard. A pool charges from its first day.</p>
+      <p className="dim">Only this wallet can take it back, any time, on the Dashboard. Price reads are charged from a pool&apos;s first day after listing too.</p>
     </div>
   )
 }
