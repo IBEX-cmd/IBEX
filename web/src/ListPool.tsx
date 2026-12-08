@@ -308,8 +308,9 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
   const [again, setAgain] = useState(0)
   useEffect(() => {
     setAck(false); setErr('')
-    // the same object while idle: a new one at every keystroke re-rendered the form from inside the effect, and a
-    // fast typist's 66 characters ran into React's update limit and lost one (Verify at 982148c)
+    // the same object while idle, so a keystroke of an incomplete address is one render, not two. A tidy-up: it is
+    // NOT known to be the cause of the lost character Verify saw at 982148c (Checker at bf0a633: one extra render a
+    // keystroke cannot reach React's update limit)
     if (!isAddress(addr) && !isPoolId(addr)) { setLook((l) => (l.state === 'idle' ? l : { state: 'idle' })); return }
     let live = true
     setLook({ state: 'looking' })
