@@ -296,6 +296,8 @@ const fmtMove = (wei: bigint, ethUsd: number | null) => {
 // ---------- the read tank of observed pools (docs/design_observed_read_tank.md; wording: the owner's decision 5, 2026-12-07) ----------
 
 type ReadTank = { balance: bigint; poolRate: bigint }
+/** the reader's WARM_S: the reads a request buys a pool with no paid position (up_keeper/observer_reader.py) */
+const OBSERVED_WARM_S = 1800
 const READ_SHORT = 'Your read tank is empty: IBEX does not rebalance this position, and you can\u2019t add money here until you top it up. You can always withdraw.'
 
 /** A wallet's read tank and the daily rate, read every half minute; null with no tank deployed or no answer yet. */
@@ -336,7 +338,9 @@ function ReadTankLine({ rt, days, setDays, add }: { rt: ReadTank | null; days: s
                     aria-label="days of price reads to add" maxLength={4} style={{ width: '4em' }} /> days
         {add > 0n ? <>: about {fmtEthCost(Number(add) / 1e18)} ETH, sent to your read tank in a transaction of its own before the deposit{Number(days) > 0 ? '' : ' (one day is the least)'}.</> : '.'}
       </p>
-      <p className="dim">Only this wallet can take it back, any time, on the Dashboard. Price reads are charged from a pool&apos;s first day after listing too.</p>
+      <p className="dim">Only this wallet can take it back, any time, on the Dashboard. Price reads are charged from a pool&apos;s first day after listing too.
+        While the paid positions in this pool hold less than 250 dollars, IBEX reads it only on days someone asks for its price
+        on the pool&apos;s page (gas only).</p>
     </div>
   )
 }
@@ -2150,8 +2154,10 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
   }, [vp, tick])
   const now = Date.now() / 1000
   const asked = req !== null && req.last > 0 && now < req.last + req.interval
-  // a pool with no price, unless it is moving too fast: it may simply not be read (the keeper reads a pool while its
-  // positions hold 250 dollars or more, in its first day, or in the day after someone asks)
+  // a request on a pool nobody pays reads for buys half an hour of them (the reader's WARM_S; read tank design 11)
+  const warm = asked && now < req!.last + OBSERVED_WARM_S
+  // a pool with no price, unless it is moving too fast: it may simply not be read (the reader reads a pool in its
+  // first day, while its paid positions hold 250 dollars or more, or after a request: half an hour, a day with a paid position)
   const cold = listed === 'listed' && priceCheck !== null && priceCheck.state === 'noprice' && priceCheck.why !== 3
   const gap = priceCheck !== null && priceCheck.state === 'ok' ? Math.abs(priceCheck.gapPct) : null
   const limit = priceCheck !== null && priceCheck.state === 'ok' ? gapLimitPct(priceCheck, limitPct) : limitPct
@@ -2172,10 +2178,16 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
         : <p className="dim">This pool&apos;s price is within {Math.max(0.1, gap!).toFixed(1)}% of its own price over the last 15 minutes.</p>}
       {cold && (
         <p>
-          {asked
-            ? <>Someone asked for this pool&apos;s price; IBEX reads it until {new Date((req!.last + req!.interval) * 1000).toLocaleString()} if the pool is deep enough.</>
-            : <>IBEX reads a pool&apos;s price while its positions hold 250 dollars or more, in its first day after listing, or
-                for a day after anyone asks. Asking costs only gas, once a day per pool; the pool must be deep enough to be read.{' '}
+          {warm
+            ? <>Someone asked for this pool&apos;s price. IBEX reads it until {new Date((req!.last + OBSERVED_WARM_S) * 1000).toLocaleTimeString()} (half
+                an hour), and for the rest of that day once a position here pays for its reads. A price takes about eight minutes of
+                reads, and the pool must be deep enough to be read.</>
+            : asked
+            ? <>The half hour of reads after the last request is over. This pool can be asked for again
+                from {new Date((req!.last + req!.interval) * 1000).toLocaleString()}.</>
+            : <>IBEX reads a pool&apos;s price in its first day after listing, while positions whose reads are paid hold 250 dollars
+                or more, or after someone asks: for half an hour, and for the rest of that day once a position here pays for its
+                reads. Asking costs only gas, once a day per pool; the pool must be deep enough to be read.{' '}
                 {account && V4_OBSERVED_ADAPTER && vp.v4Id
                   ? <button className="linkbtn" disabled={!!busy || req === null}
                       onClick={() => run('Asking for this pool\u2019s price', () => sendTx({

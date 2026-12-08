@@ -443,9 +443,11 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                     IBEX has no price for {found.v4.observed.unpriced} from the pools it chose, so this pool would be priced by its
                     own trading: the vault holds it to its own price over the last 15 minutes, read by IBEX a few times a minute.
                     A position there may be worth at most 500 dollars when money goes in, and the pool takes plain bands only.
-                    IBEX reads the pool&apos;s price in its first day after listing, and later while its positions hold 250 dollars or
-                    more, or for a day after anyone asks; until then it takes no deposit. A pool too thin to be read never gets a
-                    price.
+                    IBEX reads the pool&apos;s price in its first day after listing. After that it is read while positions whose
+                    reads are paid hold 250 dollars or more, or after anyone asks on its page: for half an hour, and for the rest
+                    of that day once a position there pays for its reads. The depositors pay for the reads from the first day
+                    (the deposit form shows the cost). Without reads the pool takes no deposit. A pool too thin to be read never
+                    gets a price.
                   </p>
                 )}
                 {found.v4 && !found.v4.registered && (

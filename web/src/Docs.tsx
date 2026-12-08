@@ -1098,8 +1098,10 @@ export default function Docs({ onHome, scrollTo = null }: {
             pool&apos;s price against, so the vault holds it to its own recent price: IBEX reads the pool a few times
             a minute at moments nobody knows beforehand, and the middle of the last 15 minutes of reads is the price
             the pool is held to. A deposit, added funds or a rebalance goes through only near that price. After a
-            fast move there is no price for a while (about 10 to 15 minutes), and they wait. A pool that has had
-            nothing to read for a while asks for a price on its page, which anyone can do once a day for gas.
+            fast move there is no price for a while (about 10 to 15 minutes), and they wait. A pool nobody
+            pays reads for is not read. Anyone can ask for its price on its page once a day, for gas: IBEX then reads
+            it for half an hour, enough to make a deposit, and for the rest of that day once a position there pays for
+            its reads. While the paid positions in a pool hold less than 250 dollars it is read only on days someone asks.
             The depositors pay for these reads: about 0.0013 ETH a day for a pool, split equally between its
             positions whose owners have a day of reads in their read tank, and taken from that tank. It is ETH you pay in when
             you deposit, in a transaction of its own before the deposit (the form shows the amount), and can take back on the Dashboard at any time. While your read tank is empty IBEX
