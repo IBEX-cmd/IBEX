@@ -1807,7 +1807,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </div>
       )}
       {tooSmall && (
-        <div className="wrapnote">A new position must be worth at least {MIN_NEW_POSITION_USD} dollars. This one comes to about {Math.floor(newUsd as number)} dollars.</div>
+        <div className="wrapnote">A new position must be worth at least {MIN_NEW_POSITION_USD} dollars. This one comes to about {Math.floor(newUsd as number) === 1 ? '1 dollar' : `${Math.floor(newUsd as number)} dollars`}.</div>
       )}
       {newUsd === null && (a0 > 0n || a1 > 0n) && (
         <div className="zapnote"><span className="dim">IBEX has no dollar price for these tokens, so it cannot check the {MIN_NEW_POSITION_USD}-dollar minimum here.</span></div>
