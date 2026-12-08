@@ -1069,6 +1069,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const tooSmall = typeof newUsd === 'number' && newUsd < MIN_NEW_POSITION_USD
   // an observed pool: the wallet's ETH does not cover what the deposit pays into the read tank first
   const readsUnfunded = readAdd > 0n && !!balances && balances.eth < readAdd + GAS_DUST
+  // lowering the days helps only while the pay-in is more than the gap to one day (Checker nit at 462e60f)
+  const readsCanLower = !!readTank && readAdd > (readTank.balance < readTank.poolRate ? readTank.poolRate - readTank.balance : 0n)
   const zapTok = plan?.sellToken0 ? vp.token0 : vp.token1
   const zapGet = plan?.sellToken0 ? vp.token1 : vp.token0
   // a Uniswap V4 pool: the swap runs somewhere else, and the form says where
@@ -1830,7 +1832,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <div className="wrapnote">A new position must be worth at least {MIN_NEW_POSITION_USD} dollars. This one comes to about {Math.floor(newUsd as number) === 1 ? '1 dollar' : `${Math.floor(newUsd as number)} dollars`}.</div>
       )}
       {readsUnfunded && (
-        <div className="wrapnote">The price reads need about {fmtEthCost(Number(readAdd) / 1e18)} ETH in your read tank first, and your wallet holds {fmtEthCost(Number(balances!.eth) / 1e18)} ETH. Add ETH to your wallet{readDaysOf(readDays) > 1n ? ' or lower the days' : ''}.</div>
+        <div className="wrapnote">The price reads need about {fmtEthCost(Number(readAdd) / 1e18)} ETH in your read tank first, and your wallet holds {fmtEthCost(Number(balances!.eth) / 1e18)} ETH. Add ETH to your wallet{readsCanLower ? ' or lower the days' : ''}.</div>
       )}
       {newUsd === null && (a0 > 0n || a1 > 0n) && (
         <div className="zapnote"><span className="dim">IBEX has no dollar price for these tokens, so it cannot check the {MIN_NEW_POSITION_USD}-dollar minimum here.</span></div>
