@@ -2645,6 +2645,7 @@ let parkedAt = 0
 let parkedP: Promise<Map<string, number>> | null = null
 /** position id -> the floor, in dollars, it was parked under; empty when the file is missing, stale or malformed */
 export function fetchParked(): Promise<Map<string, number>> {
+  if (IS_TESTNET) return Promise.resolve(new Map())   // the file is mainnet's keeper: a testnet id must not match it
   if (parkedP && Date.now() - parkedAt < 60_000) return parkedP
   parkedAt = Date.now()
   parkedP = fetch(PARKED_URL, { cache: 'no-store' })
