@@ -423,7 +423,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
               <span>{v4Open ? 'Pool contract address, or the pool id for Uniswap V4' : 'Pool contract address'}</span>
               <input className="addr" value={addr} onChange={(e) => { const a = e.target.value.trim(); if (a === addr) return; setAddr(a); reset(a) }}
                 onPaste={() => { reset(addr); setAgain((n) => n + 1) }}
-                placeholder="0x…" spellCheck={false} autoComplete="off" />
+                placeholder="0x…" spellCheck={false} autoComplete="off" disabled={!!busy} />
               {addr && !isAddress(addr) && !isPoolId(addr) && <small className="warn">{v4Open ? 'This is not a valid address or pool id.' : 'This is not a valid address.'}</small>}
               {look.state === 'looking' && <small className="dim">looking the pool up…</small>}
               {/* once the public can list Uniswap V4 pools, an address that is no pool gets the hint that a V4 pool is named by its id */}
