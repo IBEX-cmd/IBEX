@@ -98,15 +98,18 @@ export const NET = IS_TESTNET ? {
   // listing names it only once the vault says its venue is open; a community pool on it is told by this address
   v4HookAdapter: '0x2b45EeeF68B1c0D78321733d5321384fBe1776F2' as `0x${string}` | null,
   // IBEX's third Uniswap V4 adapter (docs/design_v4_price_observer.md): pools with ONE token IBEX can price, held to
-  // their own recent price (the observer's median) and capped. Deployed 2026-12-07 (block 132287846)
-  v4ObservedAdapter: '0xaFbAb73f7faDdD5221629Ed89283C6E99b9F06Cb' as `0x${string}` | null,
+  // their own recent price (the observer's median) and capped. The SECOND build (docs/design_observed_adapter_v2.md),
+  // deployed 2026-12-08; the first, 0xaFbA…06Cb of 2026-12-07, is retired and holds nothing
+  v4ObservedAdapter: '0xef4617CC34eDbb74023906fDD285cF9fef34c001' as `0x${string}` | null,
   // IBEX's own first observed pool, AMC / USDG 0.1% (the owner's choice of 2026-12-07; listed by addPoolDirect, so it
   // is a curated pool, not a community one): its facade, the observer, and the adapter's registry index for it, all
-  // registered 2026-12-07 (block 132331267, registry index 1); it takes deposits only once its listing executes
-  v4ObservedAmc: { facade: '0xB16Bb9aC0f6353D5D7b810Ef2E7454EBC22f4802', observer: '0xD3e2963E199f8332F48c4c6CF644bD3DfCCaC774', index: 1 } as ObservedEntry | null,
+  // registered on the second build 2026-12-08 (block 133391168, registry index 1); it takes deposits only once its
+  // listing executes
+  v4ObservedAmc: { facade: '0xED77258e7D1dcAe705DbEf837dB764dEbE95CC44', observer: '0xD3e2963E199f8332F48c4c6CF644bD3DfCCaC774', index: 1 } as ObservedEntry | null,
   // the read tank of observed pools (docs/design_observed_read_tank.md): each user pays for his own price reads.
-  // null = the site shows nothing of it and asks for nothing. Deployed 2026-12-08 (ObservedReadTank)
-  readTank: '0xc37AEb1E3334bbA463373EfB64E11C8d4cFBb165' as `0x${string}` | null,
+  // null = the site shows nothing of it and asks for nothing. The second build's tank, deployed 2026-12-08
+  // (ObservedReadTank; it names the second adapter). The first, 0xc37A…b165, held nothing when it was left
+  readTank: '0x0EFA7567f6614184BA115631a5E7E577E658349D' as `0x${string}` | null,
 }
 
 /** The testnet's single listed pool, consumed by vaultdata's VAULT_POOLS. */

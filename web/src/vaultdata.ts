@@ -971,7 +971,7 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
   // Robinhood token (0x05a3…222b), which IBEX's price reference does not price: the pool is held to its own recent
   // price (`observed`: the observer's median, the caps). Shown only once net.ts names its facade, observer and index.
   ...(NET.v4ObservedAmc && V4_OBSERVED_ADAPTER ? [{
-    poolId: pid('v4o:AMC/USDG:f1000'),
+    poolId: pid('v4o2:AMC/USDG:f1000'),
     label: 'AMC / USDG · 0.1%', venue: 'v4' as Venue,
     pool: NET.v4ObservedAmc.facade,
     token0: { symbol: 'AMC', decimals: 18, addr: AMC }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
