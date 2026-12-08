@@ -1101,7 +1101,7 @@ export default function Docs({ onHome, scrollTo = null }: {
             fast move there is no price for a while (about 10 to 15 minutes), and they wait. A pool that has had
             nothing to read for a while asks for a price on its page, which anyone can do once a day for gas.
             The depositors pay for these reads: about 0.0013 ETH a day for a pool, split equally between its
-            positions, taken from each owner&apos;s read tank. That is ETH you pay in with your deposit (the form
+            positions whose reads are paid, taken from each owner&apos;s read tank. That is ETH you pay in with your deposit (the form
             shows the amount) and can take back on the Dashboard at any time. While your read tank is empty IBEX
             does not rebalance your position there and takes no added money for it; you can always withdraw.
             Positions there are capped: one may be worth at most 500 dollars when money goes in (each deposit or

@@ -315,6 +315,8 @@ function useReadTank(who: `0x${string}` | null | undefined, tick = 0): ReadTank 
 
 /** whether a read tank holds less than one pool's day: the site then takes no new money and offers no rebalance on an
  *  observed pool (a tank not read yet does not block: nothing on chain ties the vault to it) */
+/** the days typed, as a whole number of at most ten years (a longer entry must not reach BigInt as Infinity) */
+const readDaysOf = (s: string) => BigInt(Math.min(3650, Math.max(0, Math.floor(Number(s) || 0))))
 const readShort = (rt: ReadTank | null) => rt !== null && rt.poolRate > 0n && rt.balance < rt.poolRate
 
 /** The deposit form's line on an observed pool: the day's price reads, the tank, and how many days to add. */
@@ -328,10 +330,10 @@ function ReadTankLine({ rt, days, setDays, add }: { rt: ReadTank | null; days: s
       <p>
         Price reads: IBEX reads this pool&apos;s price a few times a minute, and without them it cannot rebalance your
         position. They cost about {fmtEthCost(Number(rt.poolRate) / 1e18)} ETH a day for the whole pool, split equally between
-        the positions in it: alone in the pool you pay all of it. You pay from your read tank, ETH you keep with IBEX for
+        the positions in it whose reads are paid: alone in the pool you pay all of it. You pay from your read tank, ETH you keep with IBEX for
         this (balance {fmtEthCost(Number(rt.balance) / 1e18)} ETH, about {n.toLocaleString()} day{n === 1 ? '' : 's'} at the full rate).
         Add: <input value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric"
-                    aria-label="days of price reads to add" style={{ width: '4em' }} /> days
+                    aria-label="days of price reads to add" maxLength={4} style={{ width: '4em' }} /> days
         {add > 0n ? <>: about {fmtEthCost(Number(add) / 1e18)} ETH, sent to your read tank in a transaction of its own before the deposit{Number(days) > 0 ? '' : ' (one day is the least)'}.</> : '.'}
       </p>
       <p className="dim">Only this wallet can take it back, any time, on the Dashboard. A pool charges from its first day.</p>
@@ -382,7 +384,7 @@ function ReadTankCard({ owner, isOwner, run, busy, show }: {
   const [days, setDays] = useState('30')
   if (!READ_TANK || rt === null || (!show && rt.balance === 0n)) return null
   const n = rt.poolRate > 0n ? Number(rt.balance / rt.poolRate) : null
-  const add = rt.poolRate * BigInt(Math.max(0, Math.floor(Number(days) || 0)))
+  const add = rt.poolRate * readDaysOf(days)
   return (
     <div className={`tank ${readShort(rt) ? 'empty' : ''}`}>
       <div className="tankhead">
@@ -396,7 +398,7 @@ function ReadTankCard({ owner, isOwner, run, busy, show }: {
       {readShort(rt) && <span className="warn depnote">{READ_SHORT}</span>}
       {isOwner && (
         <div className="tankact">
-          <input value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric" aria-label="days of price reads to add" /> days
+          <input value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric" maxLength={4} aria-label="days of price reads to add" /> days
           <button className="act" disabled={!!busy || add === 0n}
             onClick={() => run('Topping up the read tank', () => sendTx({
               address: READ_TANK!, abi: READ_TANK_ABI, functionName: 'depositFor', args: [owner], value: add,
@@ -678,28 +680,32 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const [tankNudged, setTankNudged] = useState(false)
   // the read tank, on an observed pool: days of reads to add with the deposit (at least what one day needs)
   const [readDays, setReadDays] = useState('30')
-  const readTank = useReadTank(vp.observed ? account : null)
+  const [readTick, setReadTick] = useState(0)
+  const readTank = useReadTank(vp.observed ? account : null, readTick)
   // the days asked were paid in by an earlier click of this form whose deposit then failed: a retry tops up only what
   // one day needs, never the days again (Checker LOW at 39d3114). Cleared by a deposit that lands or a new number of days
   const readsPaid = useRef(false)
   useEffect(() => { readsPaid.current = false }, [readDays, vp])
+  // also at the edit itself, so the render that follows already shows the new days' figure (Checker nit at ca372a3)
+  const editReadDays = (s: string) => { readsPaid.current = false; setReadDays(s) }
   const payReads = async (step: (s: string) => void) => {
     if (!vp.observed || !READ_TANK) return
     const live = await fetchReadTank(account)
     if (!live) throw new Error('Your read tank could not be read just now. Try again in a moment. Nothing was sent.')
     if (live.poolRate === 0n) return
-    let add = readsPaid.current ? 0n : live.poolRate * BigInt(Math.max(0, Math.floor(Number(readDays) || 0)))
+    let add = readsPaid.current ? 0n : live.poolRate * readDaysOf(readDays)
     if (live.balance + add < live.poolRate) add = live.poolRate - live.balance    // the first day at the least
     if (add === 0n) return
     step('Read tank · confirm in your wallet')
     await sendTx({ address: READ_TANK, abi: READ_TANK_ABI, functionName: 'depositFor', args: [account], value: add },
                  { from: account, onSent: () => { readsPaid.current = true; step('Read tank top-up sent · waiting for it to confirm') } })
     readsPaid.current = true
+    setReadTick((x) => x + 1)      // the line shows the tank as it is now, not half a minute old
   }
   // what the deposit will pay into the read tank (as payReads works it out), for the form's line and its hold
   const readAdd = (() => {
     if (!vp.observed || !readTank || readTank.poolRate === 0n) return 0n
-    let add = readsPaid.current ? 0n : readTank.poolRate * BigInt(Math.max(0, Math.floor(Number(readDays) || 0)))
+    let add = readsPaid.current ? 0n : readTank.poolRate * readDaysOf(readDays)
     if (readTank.balance + add < readTank.poolRate) add = readTank.poolRate - readTank.balance
     return add
   })()
@@ -921,13 +927,15 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const wethBal = (wethTok === vp.token0 ? balances?.t0 : balances?.t1) ?? 0n
   const wethGap = balances && wethTok && wethAmt > wethBal ? wethAmt - wethBal : 0n
   // >=: "max" fills WETH plus every spendable wei of ETH, so the gap equals eth − dust exactly
-  const canWrap = balances && wethGap > 0n && balances.eth >= wethGap + GAS_DUST
+  // on an observed pool the deposit pays the read tank first, so that ETH is kept back too (Checker LOW at ca372a3)
+  const ethKeep = GAS_DUST + readAdd
+  const canWrap = balances && wethGap > 0n && balances.eth >= wethGap + ethKeep
   // "pay with ETH" (user 2026-09-09): the WETH side counts the wallet's ETH as
   // spendable — the balance line and "max" include it — and the deposit wraps
   // the shortfall itself, first, as one extra signature. On by default whenever
   // the wallet holds ETH; off, the shortfall is a warning with a manual wrap.
   const [payEth, setPayEth] = useState(true)
-  const ethSpendable = balances && balances.eth > GAS_DUST ? balances.eth - GAS_DUST : 0n
+  const ethSpendable = balances && balances.eth > ethKeep ? balances.eth - ethKeep : 0n
   const payEthOn = !!wethTok && payEth && ethSpendable > 0n
   const autoWrap = payEthOn && wethGap > 0n && !!canWrap
 
@@ -1767,7 +1775,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </div>
       )}
       {vp.observed && <ObservedNotice vp={vp} priceCheck={priceCheck} limitPct={depositGapPct} account={account} run={run} busy={busy} />}
-      {vp.observed && <ReadTankLine rt={readTank} days={readDays} setDays={setReadDays} add={readAdd} />}
+      {vp.observed && <ReadTankLine rt={readTank} days={readDays} setDays={editReadDays} add={readAdd} />}
       {vp.venue === 'v4' && !vp.observed && priceBlocked && priceCheck === null && (
         <div className="deprow"><p className="dim">Checking this pool&apos;s price against the pools IBEX lists…</p></div>
       )}
