@@ -318,7 +318,7 @@ function useReadTank(who: `0x${string}` | null | undefined, tick = 0): ReadTank 
 const readShort = (rt: ReadTank | null) => rt !== null && rt.poolRate > 0n && rt.balance < rt.poolRate
 
 /** The deposit form's line on an observed pool: the day's price reads, the tank, and how many days to add. */
-function ReadTankLine({ rt, days, setDays }: { rt: ReadTank | null; days: string; setDays: (s: string) => void }) {
+function ReadTankLine({ rt, days, setDays, add }: { rt: ReadTank | null; days: string; setDays: (s: string) => void; add: bigint }) {
   if (!READ_TANK) return null
   if (rt === null) return <div className="deprow"><p className="dim">Reading your read tank…</p></div>
   if (rt.poolRate === 0n) return null
@@ -326,12 +326,15 @@ function ReadTankLine({ rt, days, setDays }: { rt: ReadTank | null; days: string
   return (
     <div className="deprow">
       <p>
-        Price reads: about {fmtEthCost(Number(rt.poolRate) / 1e18)} ETH a day, shared by the positions in this pool, paid from
-        your read tank (balance {fmtEthCost(Number(rt.balance) / 1e18)} ETH, about {n.toLocaleString()} day{n === 1 ? '' : 's'}).
+        Price reads: IBEX reads this pool&apos;s price a few times a minute, and without them it cannot rebalance your
+        position. They cost about {fmtEthCost(Number(rt.poolRate) / 1e18)} ETH a day for the whole pool, split equally between
+        the positions in it: alone in the pool you pay all of it. You pay from your read tank, ETH you keep with IBEX for
+        this (balance {fmtEthCost(Number(rt.balance) / 1e18)} ETH, about {n.toLocaleString()} day{n === 1 ? '' : 's'} at the full rate).
         Add: <input value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric"
-                    aria-label="days of price reads to add" style={{ width: '4em' }} /> days.
+                    aria-label="days of price reads to add" style={{ width: '4em' }} /> days
+        {add > 0n ? <>: about {fmtEthCost(Number(add) / 1e18)} ETH, sent to your read tank in a transaction of its own before the deposit{Number(days) > 0 ? '' : ' (one day is the least)'}.</> : '.'}
       </p>
-      <p className="dim">Only this wallet can take it back. A new pool&apos;s first day is charged too.</p>
+      <p className="dim">Only this wallet can take it back, any time, on the Dashboard. A pool charges from its first day.</p>
     </div>
   )
 }
@@ -693,6 +696,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                  { from: account, onSent: () => { readsPaid.current = true; step('Read tank top-up sent · waiting for it to confirm') } })
     readsPaid.current = true
   }
+  // what the deposit will pay into the read tank (as payReads works it out), for the form's line and its hold
+  const readAdd = (() => {
+    if (!vp.observed || !readTank || readTank.poolRate === 0n) return 0n
+    let add = readsPaid.current ? 0n : readTank.poolRate * BigInt(Math.max(0, Math.floor(Number(readDays) || 0)))
+    if (readTank.balance + add < readTank.poolRate) add = readTank.poolRate - readTank.balance
+    return add
+  })()
   const [tankAmt, setTankAmt] = useState('0.01')
   const needTank = !!tank2 && !tank2.active
   const nudge = () => { if (needTank && !tankNudged) { setTankNudged(true); return true } return false }
@@ -1049,6 +1059,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     return worth * priceInfo.usd1
   }, [priceInfo, a0, a1, vp, shape, zapping, pool, effWidth])
   const tooSmall = typeof newUsd === 'number' && newUsd < MIN_NEW_POSITION_USD
+  // an observed pool: the wallet's ETH does not cover what the deposit pays into the read tank first
+  const readsUnfunded = readAdd > 0n && !!balances && balances.eth < readAdd + GAS_DUST
   const zapTok = plan?.sellToken0 ? vp.token0 : vp.token1
   const zapGet = plan?.sellToken0 ? vp.token1 : vp.token0
   // a Uniswap V4 pool: the swap runs somewhere else, and the form says where
@@ -1755,7 +1767,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </div>
       )}
       {vp.observed && <ObservedNotice vp={vp} priceCheck={priceCheck} limitPct={depositGapPct} account={account} run={run} busy={busy} />}
-      {vp.observed && <ReadTankLine rt={readTank} days={readDays} setDays={setReadDays} />}
+      {vp.observed && <ReadTankLine rt={readTank} days={readDays} setDays={setReadDays} add={readAdd} />}
       {vp.venue === 'v4' && !vp.observed && priceBlocked && priceCheck === null && (
         <div className="deprow"><p className="dim">Checking this pool&apos;s price against the pools IBEX lists…</p></div>
       )}
@@ -1809,12 +1821,15 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {tooSmall && (
         <div className="wrapnote">A new position must be worth at least {MIN_NEW_POSITION_USD} dollars. This one comes to about {Math.floor(newUsd as number) === 1 ? '1 dollar' : `${Math.floor(newUsd as number)} dollars`}.</div>
       )}
+      {readsUnfunded && (
+        <div className="wrapnote">The price reads need about {fmtEthCost(Number(readAdd) / 1e18)} ETH in your read tank first, and your wallet holds {fmtEthCost(Number(balances!.eth) / 1e18)} ETH. Add ETH to your wallet or lower the days.</div>
+      )}
       {newUsd === null && (a0 > 0n || a1 > 0n) && (
         <div className="zapnote"><span className="dim">IBEX has no dollar price for these tokens, so it cannot check the {MIN_NEW_POSITION_USD}-dollar minimum here.</span></div>
       )}
       {shape !== STRATEGY_SPOT ? (
         <div className="deprow">
-          <button className="act primaryact" disabled={bad || tooSmall || !!busy} onClick={submitShape}>
+          <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || !!busy} onClick={submitShape}>
             {shape === STRATEGY_LIMIT ? `Place ${sell ? 'sell' : 'buy'} order` : `Deposit ${shapeName(shape).toLowerCase()}`}
           </button>
           <span className="dim depnote">
@@ -1829,7 +1844,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <div className="deprow onesided">
           <div className="depchoice">
             {plan && (
-              <button className="act primaryact" disabled={bad || tooSmall || !!busy} onClick={() => submit('zap')}>
+              <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || !!busy} onClick={() => submit('zap')}>
                 Balance &amp; deposit{panicOn ? ' + panic sell' : ''}
               </button>
             )}
@@ -1844,7 +1859,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             </span>
           </div>
           <div className="depchoice">
-            <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || tooSmall || !!busy} onClick={() => submit('single')}>
+            <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || tooSmall || readsUnfunded || !!busy} onClick={() => submit('single')}>
               Deposit one-sided{panicOn ? ' + panic sell' : ''}
             </button>
             <span className="dim depnote">
@@ -1862,7 +1877,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </div>
       ) : (
         <div className="deprow">
-          <button className="act primaryact" disabled={bad || tooSmall || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
+          <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
             {zapping ? 'Balance & deposit' : 'Deposit both tokens'}{panicOn ? ' + panic sell' : ''}
           </button>
           <span className="dim depnote">
