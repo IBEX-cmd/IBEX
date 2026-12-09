@@ -10,7 +10,7 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
     <div className="landing">
       <header className="top">
         <div className="lockup">
-          <Logo className="headmark" />
+          <Logo className="headmark" decorative />
           <div className="marks">
             <Wordmark className="wordmark" />
             <img className="tagline" src={tagline} alt="Built to climb" />
