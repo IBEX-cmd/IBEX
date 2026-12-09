@@ -2584,7 +2584,7 @@ function depositRefusal(e: unknown, reprice: string): string | null {
     'The vault cannot price this pool\'s tokens against the pools IBEX lists just now, so it takes '
     + 'no money here. Nothing was deposited.')
   // an observed pool (the third V4 adapter). wording approved by the owner 2026-12-07
-  if (name === 'NoPrice') return 'This pool has no 15-minute price just now (still being measured, or moving too fast), so the vault takes no money here. Nothing was deposited.'
+  if (name === 'NoPrice') return 'This pool has no 15-minute price just now, so the vault takes no money here. Nothing was deposited.'
   if (name === 'BelowMinimum') return 'On this pool every deposit or add must be worth at least 25 dollars. Nothing was deposited.'
   if (name === 'PositionCapExceeded') return 'On this pool a position may be worth at most 500 dollars. Lower the amount; nothing was deposited.'
   if (name === 'PoolCapExceeded') return 'This would take the pool past the 5,000 dollars the vault may hold in it. Lower the amount; nothing was deposited.'
