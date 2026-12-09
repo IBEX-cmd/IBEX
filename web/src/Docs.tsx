@@ -2,7 +2,7 @@ import './docs.css'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
 import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, V4_OBSERVED_ADAPTER, type FlowFees } from './vaultdata'
-import Wordmark from './Wordmark'
+import Wordmark, { Logo } from './Wordmark'
 import feather from './assets/feather-dark.png'
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
@@ -756,6 +756,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         {/* The feather is masked rather than <img>: pure black on transparent, so a mask
             fills its alpha with one colour and keeps every line of the artwork. */}
         <button className="dbrand" onClick={onHome} aria-label="IBEX — home">
+          <Logo className="dhead" />
           <Wordmark className="dword" />
           <span className="dmark dfeather" style={maskOf(feather)} />
         </button>

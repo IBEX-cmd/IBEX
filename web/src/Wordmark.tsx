@@ -12,3 +12,16 @@ export default function Wordmark({ className }: { className?: string }) {
     </svg>
   )
 }
+
+/** The IBEX logo (brand/i-mark/ibex-i-mark.svg, 2026-12-09): the slab i with the lime dot, alone. The stem takes
+ *  the element's text colour; the dot is always the brand lime. Cropped to the glyph, so CSS sets its height. */
+export function Logo({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="22 0 628 1560" role="img" aria-label="IBEX" xmlns="http://www.w3.org/2000/svg">
+      <g transform="translate(0 1560) scale(1 -1)">
+        <path fill="currentColor" d="M46 0V205L173 237V844L22 876V1082H524V237L650 205V0Z" />
+        <path fill="#B9F511" d="M163 1287V1560H524V1287Z" />
+      </g>
+    </svg>
+  )
+}

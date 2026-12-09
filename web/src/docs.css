@@ -30,7 +30,7 @@
   display: inline-flex; align-items: center; gap: 13px;
   background: none; border: none; padding: 0; cursor: pointer;
 }
-/* The wordmark is inline SVG (white letters, lime dot; brand/i-mark, 2026-12-09). The chain's
+/* The logo and the wordmark are inline SVG (white, lime dot; brand/i-mark, 2026-12-09). The chain's
    feather is black line art on transparent, painted as a mask over the accent — exact colour,
    line work intact. Its width is the artwork's own ratio (1600x1773). */
 .dmark {
@@ -42,11 +42,13 @@
   transition: filter 120ms ease;
 }
 .dbrand:hover .dmark { filter: brightness(1.08); }
-.dword    { display: block; height: 44px; width: auto; color: var(--ib-text, #e8efe9); }
+.dhead    { display: block; height: 56px; width: auto; color: var(--ib-text, #e8efe9); }
+.dword    { display: block; height: 41px; width: auto; color: var(--ib-text, #e8efe9); }
 .dfeather { width: 46px; height: 51px; }
 
 @media (max-width: 560px) {
-  .dword    { height: 32px; }
+  .dhead    { height: 40px; }
+  .dword    { height: 29px; }
   .dfeather { width: 33px; height: 36px; }
   /* the lockup and the button fit a 375px screen side by side */
   .dnav { gap: 10px; }
