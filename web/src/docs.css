@@ -30,10 +30,9 @@
   display: inline-flex; align-items: center; gap: 13px;
   background: none; border: none; padding: 0; cursor: pointer;
 }
-/* The marks are black line art on transparent, painted as masks over a solid
-   fill — exact colour, line work intact. All three in the accent: the docs
-   lockup is all-green (decision 2026-09-02). Widths are the artwork's own
-   ratios (520x520, 2466x600, 1600x1773). */
+/* The wordmark is inline SVG (white letters, lime dot; brand/i-mark, 2026-12-09). The chain's
+   feather is black line art on transparent, painted as a mask over the accent — exact colour,
+   line work intact. Its width is the artwork's own ratio (1600x1773). */
 .dmark {
   display: block;
   background-color: var(--ib-green, #B9F511);
@@ -43,13 +42,11 @@
   transition: filter 120ms ease;
 }
 .dbrand:hover .dmark { filter: brightness(1.08); }
-.dhead    { width: 56px; height: 56px; }
-.dword    { width: 168px; height: 41px; }
+.dword    { display: block; height: 44px; width: auto; color: var(--ib-text, #e8efe9); }
 .dfeather { width: 46px; height: 51px; }
 
 @media (max-width: 560px) {
-  .dhead    { width: 40px; height: 40px; }
-  .dword    { width: 119px; height: 29px; }
+  .dword    { height: 32px; }
   .dfeather { width: 33px; height: 36px; }
   /* the lockup and the button fit a 375px screen side by side */
   .dnav { gap: 10px; }

@@ -1,9 +1,8 @@
 import './landing.css'
 import hero from './assets/ibex-hero.webp'
-import wordmark from './assets/ibex-wordmark.png'
 import tagline from './assets/ibex-tagline.png'
 import feather from './assets/feather.png'
-import head from './assets/ibex-head.png'
+import Wordmark from './Wordmark'
 
 /** Deliberately spare. The lockup and the photograph carry it; anything that
  *  needs explaining — mechanics, fees, risks — lives in the docs. */
@@ -13,9 +12,8 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
       <header className="top">
         <div className="lockup">
           {/* our own mark leads; the chain's feather sits second */}
-          <img className="headmark" src={head} alt="" aria-hidden="true" />
           <div className="marks">
-            <img className="wordmark" src={wordmark} alt="IBEX" />
+            <Wordmark className="wordmark" />
             <img className="tagline" src={tagline} alt="Built to climb" />
           </div>
           <img className="feather" src={feather} alt="" aria-hidden="true" />

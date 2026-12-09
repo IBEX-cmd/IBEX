@@ -2,8 +2,7 @@ import './docs.css'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
 import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, V4_OBSERVED_ADAPTER, type FlowFees } from './vaultdata'
-import head from './assets/ibex-head-dark.png'
-import wordmark from './assets/ibex-wordmark-dark.png'
+import Wordmark from './Wordmark'
 import feather from './assets/feather-dark.png'
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
@@ -754,13 +753,10 @@ export default function Docs({ onHome, scrollTo = null }: {
   return (
     <div className="docs">
       <header className="dnav">
-        {/* Masked rather than <img>: the three marks are pure black on
-            transparent, so a mask fills their alpha with one colour and keeps
-            every line of the artwork — where a filter chain would only
-            approximate the green. */}
+        {/* The feather is masked rather than <img>: pure black on transparent, so a mask
+            fills its alpha with one colour and keeps every line of the artwork. */}
         <button className="dbrand" onClick={onHome} aria-label="IBEX — home">
-          <span className="dmark dhead" style={maskOf(head)} />
-          <span className="dmark dword" style={maskOf(wordmark)} />
+          <Wordmark className="dword" />
           <span className="dmark dfeather" style={maskOf(feather)} />
         </button>
         <a className="dlaunch" href="#/pools">Launch App →</a>
