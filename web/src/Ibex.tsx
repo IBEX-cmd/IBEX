@@ -2090,11 +2090,12 @@ const v4PublicGapPct = (vp: VaultPool, widthBps: number) =>
 /** a moment in the reader's own time zone, with the zone named (the warm-up lines gave a bare clock time) */
 const whenLocal = (s: number, day = true) => new Date(s * 1000).toLocaleString(undefined,
   { ...(day ? { month: 'short', day: 'numeric' } : {}), hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })
-/** Why an observed pool's observer gives no price, in plain words (NoPrice's `why`). wording approved by the owner 2026-12-07 */
+/** Why an observed pool's observer gives no price, in plain words (NoPrice's `why`). wording approved by the owner 2026-12-07;
+ *  "15-minute price" is his choice of 2026-12-09: the page's header shows the pool's live price beside these lines */
 const observedNoPrice = (why: number) =>
-  why === 3 ? 'This pool\u2019s price is moving too fast to be measured just now'
-  : why === 2 ? 'IBEX has not read this pool\u2019s price lately'
-  : 'This pool\u2019s price is still being measured'
+  why === 3 ? 'This pool\u2019s price is moving too fast for a 15-minute price just now'
+  : why === 2 ? 'IBEX has not taken this pool\u2019s 15-minute price lately'
+  : 'This pool\u2019s 15-minute price is still being measured'
 /** the least a NEW position may be worth through the site (the keeper parks one under 20 dollars) */
 const MIN_NEW_POSITION_USD = 25
 /** owner's wording, 2026-12-08: the keeper's per-cycle budget on community pools */
@@ -2583,7 +2584,7 @@ function depositRefusal(e: unknown, reprice: string): string | null {
     'The vault cannot price this pool\'s tokens against the pools IBEX lists just now, so it takes '
     + 'no money here. Nothing was deposited.')
   // an observed pool (the third V4 adapter). wording approved by the owner 2026-12-07
-  if (name === 'NoPrice') return 'This pool has no price just now (still being measured, or moving too fast), so the vault takes no money here. Nothing was deposited.'
+  if (name === 'NoPrice') return 'This pool has no 15-minute price just now (still being measured, or moving too fast), so the vault takes no money here. Nothing was deposited.'
   if (name === 'BelowMinimum') return 'On this pool every deposit or add must be worth at least 25 dollars. Nothing was deposited.'
   if (name === 'PositionCapExceeded') return 'On this pool a position may be worth at most 500 dollars. Lower the amount; nothing was deposited.'
   if (name === 'PoolCapExceeded') return 'This would take the pool past the 5,000 dollars the vault may hold in it. Lower the amount; nothing was deposited.'
