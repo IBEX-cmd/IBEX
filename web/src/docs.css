@@ -21,7 +21,8 @@
 }
 
 .dnav {
-  display: flex; align-items: center; justify-content: space-between;
+  /* three columns, the outer two equal, so the wordmark sits in the true middle */
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
   gap: 20px;
   max-width: 780px; margin: 0 auto;
   padding: 26px clamp(20px, 5vw, 32px) 0;
@@ -33,9 +34,13 @@
 /* The logo is inline SVG (white, lime dot; brand/i-mark, 2026-12-09). */
 .dbrand:hover svg { filter: brightness(1.08); }
 .dhead    { display: block; height: 56px; width: auto; color: var(--ib-text, #e8efe9); }
+.dbrand   { justify-self: start; }
+.dword    { display: block; height: 40px; width: auto; color: var(--ib-text, #e8efe9); }
+.dnav .dlaunch { justify-self: end; }
 
 @media (max-width: 560px) {
   .dhead    { height: 40px; }
+  .dword    { height: 28px; }
   /* the lockup and the button fit a 375px screen side by side */
   .dnav { gap: 10px; }
   .dbrand { gap: 8px; }
