@@ -1094,7 +1094,9 @@ export default function Docs({ onHome, scrollTo = null }: {
             in its first day after listing, if it is deep enough. After that it is read while a position in it pays for its reads, and a pool nobody pays reads for is not read. Anyone can ask for such a pool&apos;s price on its page once a day, for gas: IBEX then reads
             it for half an hour, enough to make a first deposit.
             The depositors pay for these reads: about 0.0013 ETH a day for a pool, split equally between its
-            positions whose owners have a day of reads in their read tank, and taken from that tank. It is ETH you pay in when
+            positions that are paying for reads, and taken from each owner&apos;s read tank. A position&apos;s share is set when it is
+            charged, from the positions paying at that moment, so the first position in a pool pays the whole day&apos;s rate
+            and a later one pays less. It is ETH you pay in when
             you deposit, in a transaction of its own before the deposit (the form shows the amount), and can take back on the Dashboard at any time. While your read tank is empty IBEX
             does not rebalance your position there and takes no added money for it; you can always withdraw.
             Positions there are capped: one may be worth at most 500 dollars when money goes in (each deposit or
