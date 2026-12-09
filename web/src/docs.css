@@ -35,7 +35,7 @@
 .dbrand:hover svg { filter: brightness(1.08); }
 .dhead    { display: block; height: 56px; width: auto; color: var(--ib-text, #e8efe9); }
 .dbrand   { justify-self: start; }
-.dword    { display: block; height: 40px; width: auto; color: var(--ib-text, #e8efe9); }
+.dword    { display: block; height: 56px; width: auto; color: var(--ib-text, #e8efe9); }
 .dnav .dlaunch { justify-self: end; }
 
 @media (max-width: 560px) {
