@@ -27,8 +27,8 @@
 }
 .lockup { display: flex; align-items: center; gap: clamp(14px, 2vw, 26px); }
 .marks { display: flex; flex-direction: column; align-items: center; gap: clamp(6px, 1vw, 12px); }
-.headmark { height: clamp(62px, 8.6vw, 102px); width: auto; color: #fff; }
-.wordmark { height: clamp(46px, 6.6vw, 78px); width: auto; color: #fff; }
+/* the word is as wide as the tagline under it: it adds no width of its own, then fills the column */
+.wordmark { width: 0; min-width: 100%; height: auto; color: #fff; }
 .tagline  { height: clamp(11px, 1.5vw, 17px); width: auto; opacity: 0.92; }
 
 .lede {

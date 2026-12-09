@@ -306,8 +306,8 @@ button.act.newpos { margin-left: 12px; }
 /* the pool table sits right under the bar: no rule between them */
 .boardnav.flat { border-bottom: 0; }
 .bbrand { display: flex; align-items: center; gap: 9px; background: none; border: none; cursor: pointer; padding: 0; }
-/* the wordmark: white letters, the lime dot its own (brand/i-mark, 2026-12-09) */
-.bword { display: block; height: 24px; width: auto; color: var(--ib-text, #dfe7e2); transition: color 120ms ease; }
+/* the i logo: white stem, the lime dot its own (brand/i-mark, 2026-12-09) */
+.bword { display: block; height: 30px; width: auto; color: var(--ib-text, #dfe7e2); transition: color 120ms ease; }
 .bbrand:hover .bword { color: #fff; }
 .vmark { display: inline-flex; align-items: center; gap: 7px; }
 .vmark img { border-radius: 4px; display: block; }

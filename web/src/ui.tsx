@@ -1,10 +1,10 @@
-import Wordmark from './Wordmark'
+import { Logo } from './Wordmark'
 
 /** The dark-theme brand button (board + dashboard navs). */
 export function Brand({ onHome }: { onHome: () => void }) {
   return (
     <button className="bbrand" onClick={onHome} aria-label="IBEX — home">
-      <Wordmark className="bword" />
+      <Logo className="bword" />
     </button>
   )
 }
