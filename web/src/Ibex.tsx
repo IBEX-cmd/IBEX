@@ -332,7 +332,7 @@ function ReadTankLine({ rt, days, setDays, add }: { rt: ReadTank | null; days: s
       <p>
         Price reads: while this pool is read, IBEX reads its price a few times a minute, and without the reads it cannot rebalance your
         position. They cost about {fmtEthCost(Number(rt.poolRate) / 1e18)} ETH a day for the whole pool, split equally between
-        the positions in it whose owners have a day of reads in their read tank: alone in the pool you pay all of it. You pay from your read tank, ETH you keep with IBEX for
+        the positions in it that are paying for reads: the first position in a pool pays all of it for its first day. You pay from your read tank, ETH you keep with IBEX for
         this (balance {fmtEthCost(Number(rt.balance) / 1e18)} ETH, about {n.toLocaleString()} day{n === 1 ? '' : 's'} if you pay the whole pool&apos;s cost alone).
         Add: <input value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric"
                     aria-label="days of price reads to add" maxLength={4} style={{ width: '4em' }} /> days
