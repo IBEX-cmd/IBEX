@@ -355,7 +355,7 @@ function ReadsPaid({ id }: { id: bigint }) {
     return () => { live = false; clearInterval(t) }
   }, [id])
   if (!READ_TANK || until === null || until === 0) return null
-  return <span className="dim depnote">Reads paid until {new Date(until * 1000).toLocaleString()}</span>
+  return <span className="dim depnote">Reads paid until {whenLocal(until)}</span>
 }
 
 /** A position the keeper has parked says so on its card (owner's wording, 2026-12-08). */
@@ -2087,6 +2087,9 @@ const rebalanceGapLimitPct = (widthBps: number) => Math.min(PRICE_GAP_BLOCK_PCT,
 const v4PublicGapPct = (vp: VaultPool, widthBps: number) =>
   vp.venue === 'v4' ? rebalanceGapLimitPct(Number.isFinite(widthBps) && widthBps > 0 ? widthBps : 1) : PRICE_GAP_BLOCK_PCT
 
+/** a moment in the reader's own time zone, with the zone named (the warm-up lines gave a bare clock time) */
+const whenLocal = (s: number, day = true) => new Date(s * 1000).toLocaleString(undefined,
+  { ...(day ? { month: 'short', day: 'numeric' } : {}), hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })
 /** Why an observed pool's observer gives no price, in plain words (NoPrice's `why`). wording approved by the owner 2026-12-07 */
 const observedNoPrice = (why: number) =>
   why === 3 ? 'This pool\u2019s price is moving too fast to be measured just now'
@@ -2179,12 +2182,15 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
       {cold && (
         <p>
           {warm
-            ? <>Someone asked for this pool&apos;s price. IBEX reads it until {new Date((req!.last + OBSERVED_WARM_S) * 1000).toLocaleTimeString()} (half
+            ? <>Someone asked for this pool&apos;s price. IBEX reads it until {whenLocal(req!.last + OBSERVED_WARM_S, false)} (half
                 an hour), and from then on while a position here pays for its reads. A price takes about eight minutes of
                 reads, and the pool must be deep enough to be read.</>
+            : asked && priceCheck!.why === 1
+            // reads are arriving (a position pays for them, or the pool's first day): the line above says so
+            ? null
             : asked
             ? <>The half hour of reads after the last request is over. This pool can be asked for again
-                from {new Date((req!.last + req!.interval) * 1000).toLocaleString()}.</>
+                from {whenLocal(req!.last + req!.interval)}.</>
             : <>IBEX reads a pool&apos;s price in its first day after listing and while a position there pays for its reads.
                 Otherwise it reads it for half an hour after someone asks, enough to make a first deposit. Asking costs
                 only gas, once a day per pool; the pool must be deep enough to be read.{' '}
