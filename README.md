@@ -1,0 +1,54 @@
+# IBEX
+
+IBEX runs concentrated-liquidity positions on Robinhood Chain (chain id 4663): you choose a pool and a
+price band, and a keeper moves the band when the price leaves it. Positions stay with the wallet that
+opened them. The app is at [ibex.farm](https://ibex.farm); its Docs page explains the product, the fees
+and the risks.
+
+This repository holds the smart contracts and the web app.
+
+## Layout
+
+- `contracts/` — the vault (a diamond, `src/v2/`), its timelocked admin satellite, the venue adapters, the
+  zap and the gas bank, with their Foundry tests and deployment scripts. `src/` outside `v2/` is the first
+  version, which is closed.
+- `web/` — the app served at ibex.farm (React, Vite, viem), and two small serverless functions in `web/api/`.
+
+## Deployed contracts (Robinhood Chain)
+
+| Contract | Address |
+|---|---|
+| Vault (diamond) | `0xb5f57050a16fa7054fdf59b241f34ac99b713369` |
+| Admin satellite (owner of the vault, 1 hour timelock) | `0x3ef6d78158bbd6f7a2c60c5a16fbbd671430e376` |
+| Gas bank | `0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341` |
+| Zap | `0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f` |
+
+Every facet is source-verified on robin.etherscan.io; the app's Contracts page lists them.
+
+## Build and test
+
+Contracts (Foundry, solc 0.8.33, via-IR):
+
+    cd contracts
+    forge install foundry-rs/forge-std --no-git
+    forge build
+    forge test --fork-url <an archive RPC for chain 4663>
+
+Most tests run against a fork of the chain at the block pinned in `foundry.toml`, so they need an archive
+RPC endpoint. Four fork tests of the first version are not published here; a comment in
+`src/IbexAdminSatellite.sol`, which is kept exactly as verified on chain, still names one of them
+(`AdminSatellite.t.sol`).
+
+Web:
+
+    cd web
+    npm ci
+    npm run build        # runs the unit tests, the type check and the bundle
+
+## Security
+
+Please report a vulnerability privately, through the contacts on ibex.farm, before disclosing it.
+
+## Licence
+
+Business Source License 1.1; see `LICENSE`.
