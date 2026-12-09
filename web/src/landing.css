@@ -18,7 +18,7 @@
   overflow-x: clip;
 }
 
-/* ── above the hero: the same lockup used on X, one line of copy, one action ── */
+/* ── above the hero: the lockup and one action ── */
 
 .top {
   display: flex; flex-direction: column; align-items: center;
@@ -27,17 +27,11 @@
 }
 .lockup { display: flex; align-items: center; gap: clamp(14px, 2vw, 26px); }
 .marks { display: flex; flex-direction: column; align-items: center; gap: clamp(6px, 1vw, 12px); }
-/* the word is as wide as the tagline under it: it adds no width of its own, then fills the column */
-.wordmark { width: 0; min-width: 100%; height: auto; color: #fff; }
-.tagline  { height: clamp(11px, 1.5vw, 17px); width: auto; opacity: 0.92; }
-
-.lede {
-  margin: clamp(20px, 3vh, 34px) 0 0;
-  font-size: clamp(15px, 1.7vw, 19px);
-  color: var(--ib-dim);
-  max-width: none;
-  white-space: nowrap;
-}
+/* the word is as wide as the tagline under it: the tagline's width is its height times the
+   artwork's ratio (1473x102), and the word takes that width outright */
+.marks { --tag-h: clamp(11px, 1.5vw, 17px); }
+.wordmark { width: calc(var(--tag-h) * 1473 / 102); height: auto; color: #fff; }
+.tagline  { height: var(--tag-h); width: auto; opacity: 0.92; }
 
 button.primary {
   font: inherit; font-weight: 650; cursor: pointer;
@@ -104,7 +98,6 @@ button.primary:hover { filter: brightness(1.08); }
 
 @media (max-width: 700px) {
   .lockup { gap: 12px; }
-  .lede { white-space: normal; max-width: 26ch; }
   .hero-wrap { width: 122%; }
   .lfoot { justify-content: center; text-align: center; gap: 14px; }
 }

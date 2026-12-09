@@ -15,7 +15,6 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
             <img className="tagline" src={tagline} alt="Built to climb" />
           </div>
         </div>
-        <p className="lede">Optimizing your yield on Robinhood Chain.</p>
         <button className="primary" onClick={onLaunch}>Launch App</button>
       </header>
 
