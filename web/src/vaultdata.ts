@@ -216,6 +216,8 @@ const FACADE_OBSERVED_ABI = [
 /** V4PoolObserver: the pool's recent price, or NoPrice(why): 1 still being measured, 2 not read lately, 3 moving too fast */
 const OBSERVER_ABI = [
   { name: 'median', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes32' }], outputs: [{ type: 'int24' }] },
+  { name: 'history', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes32' }], outputs: [{ name: 'ticks', type: 'int24[]' }, { name: 'times', type: 'uint32[]' }] },
+  { name: 'period', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes32' }], outputs: [{ name: 'reads', type: 'int24[]' }, { name: 'start', type: 'uint32' }, { name: 'lastBlock', type: 'uint32' }] },
   { name: 'NoPrice', type: 'error', inputs: [{ name: 'why', type: 'uint8' }] },
 ] as const
 /** the third adapter: its caps contract, and a cold pool's request to be read again */
@@ -1899,7 +1901,7 @@ export async function fetchEthPrice(): Promise<number | null> {
 /** `observed`: the gap is from the pool's own recent price (its observer's median), not from the pools IBEX lists.
  *  'noprice': an observed pool's observer gives no price; `why` 1 still being measured, 2 not read lately, 3 moving too fast */
 export type PriceCheck = { state: 'ok'; gapPct: number; capPct?: number; capHit?: boolean; observed?: boolean } | { state: 'none' } | { state: 'failed' }
-  | { state: 'noprice'; why: number }
+  | { state: 'noprice'; why: number; reading?: boolean }
   // a V4 pool's facade gives no average: `bound` = the pool is past its bound of the curated price
   // (PriceOutOfBounds); otherwise the curated price itself cannot be had (a reference removed or unset)
   | { state: 'held'; bound: boolean }
@@ -2017,7 +2019,21 @@ async function fetchObservedCheck(vp: VaultPool, observer: `0x${string}`): Promi
   } catch (e) {
     const cause = e instanceof ContractFunctionExecutionError ? e.cause : e
     if (cause instanceof ContractFunctionRevertedError && cause.data?.errorName === 'NoPrice') {
-      return { state: 'noprice', why: Number((cause.data.args ?? [])[0]) }
+      const why = Number((cause.data.args ?? [])[0])
+      // "still being measured" is also the observer's answer for a pool with no sample at all (Checker LOW at
+      // 0f4767a): reads are known to arrive only from a sample, or an open period with a read, in the last 3 minutes
+      let reading = false
+      if (why === 1) {
+        try {
+          const [h, p] = await Promise.all([
+            client.readContract({ address: observer, abi: OBSERVER_ABI, functionName: 'history', args: [vp.v4Id] }),
+            client.readContract({ address: observer, abi: OBSERVER_ABI, functionName: 'period', args: [vp.v4Id] }),
+          ])
+          const now = Date.now() / 1000
+          reading = (h[1].length > 0 && now - Number(h[1][0]) < 180) || (p[0].length > 0 && now - Number(p[1]) < 180)
+        } catch { /* not known: the lines stay as for a pool that is not read */ }
+      }
+      return { state: 'noprice', why, reading }
     }
     return { state: 'failed' }
   }

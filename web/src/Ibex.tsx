@@ -2185,8 +2185,8 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
             ? <>Someone asked for this pool&apos;s price. IBEX reads it until {whenLocal(req!.last + OBSERVED_WARM_S, false)} (half
                 an hour), and from then on while a position here pays for its reads. A price takes about eight minutes of
                 reads, and the pool must be deep enough to be read.</>
-            : asked && priceCheck!.why === 1
-            // reads are arriving (a position pays for them, or the pool's first day): the line above says so
+            : asked && priceCheck!.state === 'noprice' && priceCheck!.reading
+            // reads are arriving (a sample or a read in the last 3 minutes): the line above says so
             ? null
             : asked
             ? <>The half hour of reads after the last request is over. This pool can be asked for again
