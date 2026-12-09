@@ -3454,6 +3454,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                   </button>
                 </div>
                 <div className="poolprice">
+                  {/* "Spot": the owner's word, 2026-12-09. An observed pool's form speaks of its 15-minute price beside this number */}
+                  <span className="dim">Spot </span>
                   {st ? <>{shownPrice(vp, price).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(shownPrice(vp, price)) })} {priceLabel(vp).replace(' per ', ' / ')}</> : '…'}
                   <span className="dim"> · spacing {vp.tickSpacing}</span>
                   {(() => {

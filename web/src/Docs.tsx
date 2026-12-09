@@ -1349,7 +1349,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>2. Pick a pool.</strong> Read <Jump to="pools">The pools</Jump>{' '}
-          first. The choice of pool matters more than any setting on it.
+          first. The choice of pool matters more than any setting on it. At the top of a pool&apos;s page,{' '}
+          <strong>Spot</strong> is the pool&apos;s price right now, as its last trade left it.
         </p>
         <p>
           <strong>3. Pick a band.</strong> Three profiles are offered —
