@@ -30,26 +30,14 @@
   display: inline-flex; align-items: center; gap: 13px;
   background: none; border: none; padding: 0; cursor: pointer;
 }
-/* The logo and the wordmark are inline SVG (white, lime dot; brand/i-mark, 2026-12-09). The chain's
-   feather is black line art on transparent, painted as a mask over the accent — exact colour,
-   line work intact. Its width is the artwork's own ratio (1600x1773). */
-.dmark {
-  display: block;
-  background-color: var(--ib-green, #B9F511);
-  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-  -webkit-mask-position: center; mask-position: center;
-  -webkit-mask-size: contain; mask-size: contain;
-  transition: filter 120ms ease;
-}
-.dbrand:hover .dmark { filter: brightness(1.08); }
+/* The logo and the wordmark are inline SVG (white, lime dot; brand/i-mark, 2026-12-09). */
+.dbrand:hover svg { filter: brightness(1.08); }
 .dhead    { display: block; height: 56px; width: auto; color: var(--ib-text, #e8efe9); }
 .dword    { display: block; height: 41px; width: auto; color: var(--ib-text, #e8efe9); }
-.dfeather { width: 46px; height: 51px; }
 
 @media (max-width: 560px) {
   .dhead    { height: 40px; }
   .dword    { height: 29px; }
-  .dfeather { width: 33px; height: 36px; }
   /* the lockup and the button fit a 375px screen side by side */
   .dnav { gap: 10px; }
   .dbrand { gap: 8px; }

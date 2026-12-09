@@ -1,7 +1,6 @@
 import './landing.css'
 import hero from './assets/ibex-hero.webp'
 import tagline from './assets/ibex-tagline.png'
-import feather from './assets/feather.png'
 import Wordmark, { Logo } from './Wordmark'
 
 /** Deliberately spare. The lockup and the photograph carry it; anything that
@@ -11,13 +10,11 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
     <div className="landing">
       <header className="top">
         <div className="lockup">
-          {/* our own mark leads; the chain's feather sits second */}
           <Logo className="headmark" />
           <div className="marks">
             <Wordmark className="wordmark" />
             <img className="tagline" src={tagline} alt="Built to climb" />
           </div>
-          <img className="feather" src={feather} alt="" aria-hidden="true" />
         </div>
         <p className="lede">Optimizing your yield on Robinhood Chain.</p>
         <button className="primary" onClick={onLaunch}>Launch App</button>
