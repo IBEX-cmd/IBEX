@@ -21,7 +21,7 @@ This repository holds the smart contracts and the web app.
 | Contract | Address |
 |---|---|
 | Vault (diamond) | `0xb5f57050a16fa7054fdf59b241f34ac99b713369` |
-| Admin satellite (owner of the vault, 1 hour timelock) | `0x3ef6d78158bbd6f7a2c60c5a16fbbd671430e376` |
+| Admin satellite (owner of the vault, 24 hour timelock) | `0xba69bec9653abff0b3b9a458262b9dfc2934dfe3` |
 | Gas bank | `0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341` |
 | Zap | `0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f` |
 

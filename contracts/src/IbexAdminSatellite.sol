@@ -76,18 +76,21 @@ interface IStakingManagerView {
 ///         queued (instant, it silently forfeited users' fee legs on every
 ///         rebalance); and the performance fee and config setters are queued,
 ///         so a fee change gets the same hour of notice as everything else.
+///         v8 (owner, 2026-12-09) changes one thing: DELAY is 24 hours, so every
+///         queued call gives a day of notice. The instant levers are unchanged.
+///         Where the notes above say "an hour", read DELAY.
 /// @dev Since 2026-09-02 the ProxyAdmin is owned by this contract too, so
 ///      implementation upgrades queue here (QueueVaultUpgrade.s.sol); there is
 ///      no instant path to the vault's code. Recovery if this contract ever
 ///      bricks: queue vault.transferOwnership out and ProxyAdmin.transferOwnership
-///      out (1h each) — the vault exit and the full v3->v4 handover including
+///      out (DELAY each) — the vault exit and the full v3->v4 handover including
 ///      the ProxyAdmin leg are exercised in AdminSatellite.t.sol.
 contract IbexAdminSatellite {
     IVaultAdmin public immutable vault;
     address public owner;
     address public pendingOwner;
 
-    uint256 public constant DELAY = 1 hours;
+    uint256 public constant DELAY = 24 hours;
     /// v4: a matured entry that nobody executed must not sit there as a
     /// permanent zero-notice button (a parked keeper grant would be exactly
     /// the instant grant v4 removes). After DELAY + GRACE it can only be
@@ -135,7 +138,7 @@ contract IbexAdminSatellite {
     // ---------- the timelock ----------
 
     /// @notice Queue a privileged call for execution DELAY from now. For the
-    ///         vault, only the eleven dangerous selectors are queueable — every
+    ///         vault, only the twelve dangerous selectors are queueable — every
     ///         instant operation has its own function below, so the queue can
     ///         never be used to sidestep their validation, and selectors with
     ///         neither path (renounceOwnership) are unreachable by design.
@@ -193,7 +196,7 @@ contract IbexAdminSatellite {
 
     /// EIP-2535 `diamondCut((address,uint8,bytes4[])[],address,bytes)`: the V2 diamond's
     /// only path to new code. Owner-gated on the diamond, so once this contract owns it
-    /// an upgrade is queue → 1h → execute, like ProxyAdmin.upgrade on V1 (v7, 2026-09-08).
+    /// an upgrade is queue → DELAY → execute, like ProxyAdmin.upgrade on V1 (v7, 2026-09-08).
     /// On the V1 proxy the selector does not exist and an execute simply reverts.
     bytes4 internal constant DIAMOND_CUT_SEL = 0x1f931c1c;
 
