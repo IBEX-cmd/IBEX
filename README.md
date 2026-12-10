@@ -10,8 +10,10 @@ This repository holds the smart contracts and the web app.
 ## Layout
 
 - `contracts/` — the vault (a diamond, `src/v2/`), its timelocked admin satellite, the venue adapters, the
-  zap and the gas bank, with their Foundry tests and deployment scripts. `src/` outside `v2/` is the first
-  version, which is closed.
+  zap and the gas bank, with their Foundry tests and deployment scripts. `src/v4/` is the Uniswap V4 side:
+  the three position adapters (plain pools; pools with a hook, native ETH or a fee the hook sets; pools with
+  one priced token), the pool facades and their factories, the curated price reference, the price observer,
+  its caps and its read tank. `src/` outside `v2/` and `v4/` is the first version, which is closed.
 - `web/` — the app served at ibex.farm (React, Vite, viem), and two small serverless functions in `web/api/`.
 
 ## Deployed contracts (Robinhood Chain)
