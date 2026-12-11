@@ -7,15 +7,15 @@ import {
   DEPOSIT_VAULT, GAS_BANK2, VAULT2, VAULT2_ABI, VAULT2_TARGET, VAULT2_WRITE_ABI,
   canRefreshGauge, LISTING_ABI, loadCommunityPools, fetchPriceCheck, gapLimitPct, hubOf, isCuratedToken, isStockPool, netPctDay, PRICE_GAP_BLOCK_PCT, readUntrusted, type PriceCheck, positionAmounts, positionHoldings, priceLabel, pricePrecision, quoteInToken0, shownPrice, shownPriceToTick, tickToPrice, VAULT_ABI, allPools,
   STOP_DEFAULT_BPS, STOP_SLIPPAGE_MAX_BPS, STOP_SLIPPAGE_MIN_BPS,
-  STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT,
+  STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT, fetchReplay, type ReplayRead,
   ZAP, ZAP_ABI, ZAP_ROUTER, priceChecked, slotAbi,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
   type VaultPool, type VaultPosition,
-  fetchClosedPositions, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
+  fetchAccounting, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
   fetchObservedRoom, fetchPoolListed, fetchPriceRequest, OBSERVED_ADAPTER_ABI, V4_OBSERVED_ADAPTER, type ObservedRoom, type PoolListing,
   fetchPaidUntil, fetchParked, fetchReadTank, READ_TANK, READ_TANK_ABI,
 } from './vaultdata'
-import { usePools, usePoolsSettled } from './poollist'
+import { usePools, usePoolsAnswered, usePoolsSettled } from './poollist'
 import { centeredRange, centredWidth, mintUses, planZap, snapWidth, ZapDeclined } from './zap'
 import { chooseSwapPool, planTwoPool, SwapDeclined } from './zap2'
 import { endTokenChoices } from './zapout'
@@ -28,6 +28,8 @@ import './ibex.css'
 const BandChart = lazy(() => import('./BandChart'))
 const Simulator = lazy(() => import('./Simulator'))
 import { ago, Brand, since } from './ui'
+import { isoDay, isStale, openResult, toCsv, type CsvRow, type OpenFigures } from './positions'
+import { bandAt, TF_STEP_S } from './replay'
 import type { SimBand } from './Simulator'
 
 /** What the form's swap line and buttons work from. On a Uniswap V4 pool the swap runs in a
@@ -897,6 +899,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     ? (contractSell ? !(a0 > 0n && a1 === 0n) : !(a1 > 0n && a0 === 0n))
     : shape !== STRATEGY_SPOT ? !(a0 > 0n && a1 > 0n) : false
   const expiryBad = shape === STRATEGY_LIMIT && expiryH !== '' && !(Number(expiryH) > 0 && Number(expiryH) <= 24 * 365)
+  // an observed pool's room, fed by its notice below; checked against what the mint will use (capWrong, after newUsd)
+  const [obsRoom, setObsRoom] = useState<ObservedRoom | null>(null)
   const bad = a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n) || widthTooNarrow || widthTooWide || delayBad(delay)
     || curveTooWide || amountsWrong || expiryBad || (!!vp.community && !ack) || priceBlocked
   // the shape the diamond would mint at today's tick, for the chart and the text below
@@ -1070,6 +1074,17 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     return worth * priceInfo.usd1
   }, [priceInfo, a0, a1, vp, shape, zapping, pool, effWidth])
   const tooSmall = typeof newUsd === 'number' && newUsd < MIN_NEW_POSITION_USD
+  // An observed pool's caps, checked before anything is sent (Auditor, full sweep 5): the read-tank payment and the
+  // approvals went out first and the vault then refused PositionCapExceeded. Valued as the vault values it, on what
+  // the mint will USE (newUsd; the side a band cannot take is refunded), at today's spot where the vault takes the
+  // pool's own 15-minute price, within the deposit's price limit of it: near a line it is the vault's call.
+  // Unknown room or value: nothing is refused here.
+  const capWrong = !vp.observed || !obsRoom || typeof newUsd !== 'number' || !(newUsd > 0) ? null
+    : newUsd > obsRoom.positionCap ? `This deposit would put about ${usd0(newUsd)} in the position; a position here may be worth at most ${usd0(obsRoom.positionCap)}.`
+    : obsRoom.poolRoom !== null && newUsd > obsRoom.poolRoom ? `This deposit would put about ${usd0(newUsd)} in the position; this pool has room for ${usd0(obsRoom.poolRoom)}.`
+    : newUsd > obsRoom.globalRoom ? `This deposit would put about ${usd0(newUsd)} in the position; pools of this kind have room for ${usd0(obsRoom.globalRoom)} in all.`
+    : newUsd < obsRoom.minAdd ? `This deposit would put about ${usd0(newUsd)} in the position; each deposit here must be at least ${usd0(obsRoom.minAdd)}.`
+    : null
   // an observed pool: the wallet's ETH does not cover what the deposit pays into the read tank first
   const readsUnfunded = readAdd > 0n && !!balances && balances.eth < readAdd + GAS_DUST
   // lowering the days helps only while the pay-in is more than the gap to one day (Checker nit at 462e60f)
@@ -1779,7 +1794,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </span>
         </div>
       )}
-      {vp.observed && <ObservedNotice vp={vp} priceCheck={priceCheck} limitPct={depositGapPct} account={account} run={run} busy={busy} />}
+      {vp.observed && <ObservedNotice vp={vp} priceCheck={priceCheck} limitPct={depositGapPct} account={account} run={run} busy={busy} onRoom={setObsRoom} />}
+      {capWrong && <div className="deprow"><p className="warn">{capWrong} Nothing would be sent.</p></div>}
       {vp.observed && <ReadTankLine rt={readTank} days={readDays} setDays={editReadDays} add={readAdd} />}
       {vp.venue === 'v4' && !vp.observed && priceBlocked && priceCheck === null && (
         <div className="deprow"><p className="dim">Checking this pool&apos;s price against the pools IBEX lists…</p></div>
@@ -1842,7 +1858,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       )}
       {shape !== STRATEGY_SPOT ? (
         <div className="deprow">
-          <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || !!busy} onClick={submitShape}>
+          <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || capWrong !== null || !!busy} onClick={submitShape}>
             {shape === STRATEGY_LIMIT ? `Place ${sell ? 'sell' : 'buy'} order` : `Deposit ${shapeName(shape).toLowerCase()}`}
           </button>
           <span className="dim depnote">
@@ -1857,7 +1873,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <div className="deprow onesided">
           <div className="depchoice">
             {plan && (
-              <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || !!busy} onClick={() => submit('zap')}>
+              <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || capWrong !== null || !!busy} onClick={() => submit('zap')}>
                 Balance &amp; deposit{panicOn ? ' + panic sell' : ''}
               </button>
             )}
@@ -1872,7 +1888,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             </span>
           </div>
           <div className="depchoice">
-            <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || tooSmall || readsUnfunded || !!busy} onClick={() => submit('single')}>
+            <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || tooSmall || readsUnfunded || capWrong !== null || !!busy} onClick={() => submit('single')}>
               Deposit one-sided{panicOn ? ' + panic sell' : ''}
             </button>
             <span className="dim depnote">
@@ -1890,7 +1906,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </div>
       ) : (
         <div className="deprow">
-          <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
+          <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || capWrong !== null || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
             {zapping ? 'Balance & deposit' : 'Deposit both tokens'}{panicOn ? ' + panic sell' : ''}
           </button>
           <span className="dim depnote">
@@ -1929,6 +1945,9 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
   // ...at the limit of the width being applied (half of it, between 1% and 5%)
   const limitPct = rebalanceGapLimitPct(Number.isFinite(effWidth) && effWidth > 0 ? effWidth : p.widthBps)
   const priceBlocked = priceHolds(vp, priceCheck, limitPct)
+  // an observed pool's re-mint is a rebalance: held on an empty read tank, as Rebalance now is (Auditor, full sweep 5)
+  const rt = useReadTank(vp.observed ? p.owner : null)
+  const tankHeld = !!vp.observed && readShort(rt)
   // editing a live position is expert territory: the vault's own limits, nothing narrower
   const bad = !(widthBps >= 1 && widthBps <= WIDTH_MAX_BPS) || delayBad(delay) || curveTooWide
   return (
@@ -1952,7 +1971,7 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
       {(
         // V2's remint: save, then re-mint the band around the current price now.
         // The one thing it costs the user beyond gas is said before the click.
-        <button className="act" disabled={bad || !!busy || priceBlocked}
+        <button className="act" disabled={bad || !!busy || priceBlocked || tankHeld}
           title="saves if anything changed, then re-mints the band at this width around the current price"
           onClick={() => run('Saving and applying now', async () => {
             const changed = effWidth !== p.widthBps || delay !== p.delaySec || auto !== p.autoSnuggle || comp !== p.autoCompound
@@ -1966,6 +1985,7 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
           }).then((ok) => { if (ok) onDone() })}>Save and apply now</button>
       )}
       {priceBlocked && <span className="warn depnote">{rebalanceHeld(priceCheck, priceBlocked, limitPct)} Save alone still works.</span>}
+      {tankHeld && !priceBlocked && <span className="warn depnote">{READ_SHORT} Save alone still works.</span>}
       <span className="dim depnote">
         {p.ranges
           ? `Save alone applies the ${p.strategy === STRATEGY_CURVE ? 'core' : 'flank'} width at the next rebalance (whole tick spacings${p.strategy === STRATEGY_CURVE ? ', the outermost shell under the vault\'s cap' : ''}). Save and apply now re-cuts the whole group around the current price straight away (it counts as a rebalance); what the shape cannot hold is parked in a tail range, only dust comes back to your wallet.`
@@ -2139,8 +2159,9 @@ function ObservedRowNote({ vp }: { vp: VaultPool }) {
 /** The deposit form's notice on an observed pool (the third V4 adapter; design_v4_price_observer.md, section 6):
  *  where its price comes from, whether deposits are open, the caps with the room left (the owner's decision of
  *  2026-12-07), and the request that wakes a cold pool. Wording approved by the owner 2026-12-07. */
-function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
+function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy, onRoom }: {
   vp: VaultPool; priceCheck: PriceCheck | null; limitPct: number; account: `0x${string}` | null; run: Runner; busy: string
+  onRoom?: (r: ObservedRoom | null) => void
 }) {
   const [room, setRoom] = useState<ObservedRoom | null>(null)
   const [req, setReq] = useState<{ last: number; interval: number } | null>(null)
@@ -2149,7 +2170,7 @@ function ObservedNotice({ vp, priceCheck, limitPct, account, run, busy }: {
   useEffect(() => {
     let live = true
     const read = () => {
-      fetchObservedRoom(vp).then((r) => { if (live) setRoom(r) })
+      fetchObservedRoom(vp).then((r) => { if (live) { setRoom(r); onRoom?.(r) } })
       fetchPriceRequest(vp).then((r) => { if (live) setReq(r) })
     }
     read()
@@ -2710,68 +2731,44 @@ function useDepositTrace(p: VaultPosition, vp: VaultPool): DepositTrace | 'loadi
   return t
 }
 
-/** Closed positions: one line with the total, the positions behind it on a click (owner's
- *  request 2026-11-29: no more on screen than that). Nothing at all when the address has none
- *  or the file cannot be read. The figures are computed on the box, not here. */
-function ClosedPositions({ owner }: { owner: `0x${string}` }) {
-  const [rows, setRows] = useState<ClosedPosition[] | null>(null)
-  const [made, setMade] = useState<number | null>(null)
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    let dead = false
-    setRows(null); setMade(null); setOpen(false)
-    fetchClosedPositions(owner).then((r) => { if (!dead) { setRows(r ? r.rows : null); setMade(r ? r.generated : null) } })
-    return () => { dead = true }
-  }, [owner])
-  if (!rows || rows.length === 0) return null
-  // the box refreshes the file at least every six hours: a day-old one means newer closes are missing
-  const old = made !== null && Date.now() / 1000 - made > 86_400
-  const priced = rows.filter((r) => r.usd)
-  const sum = (k: 'deposited' | 'received' | 'gas' | 'result') => priced.reduce((s, r) => s + r.usd![k], 0)
-  const dep = sum('deposited'), res = sum('result')
-  const signed = (v: number) => `${v >= 0 ? '+' : '-'}${fmtUsd(Math.abs(v))}`
-  const pct = (v: number, of: number) => (of > 0 ? ` (${v >= 0 ? '+' : ''}${((v / of) * 100).toFixed(1)}%)` : '')
-  const day = (t: number | null) => (t ? new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '?')
-  return (
-    <section className="closedpos">
-      <button className="linkbtn closedhead" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className="dim">{open ? '▾' : '▸'} Closed positions ({rows.length})</span>
-        {priced.length > 0 && (
-          <span className={res >= 0 ? 'ok' : 'warn'}> {signed(res)}{pct(res, dep)}</span>
-        )}
-        {priced.length > 0 && <span className="dim"> · put in {fmtUsd(dep)}, got back {fmtUsd(sum('received'))}, keeper gas {fmtUsd(sum('gas'))}</span>}
-        {priced.length < rows.length && <span className="dim"> · {rows.length - priced.length} without a figure</span>}
-        {old && <span className="warn"> · as of {new Date(made! * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: newer closes are not in it yet</span>}
-      </button>
-      {open && (
-        <div className="closedrows">
-          {rows.map((r) => (
-            <div key={r.id} className="dim">
-              #{r.id} {r.pair} · {day(r.opened)} → {day(r.closed)} · {r.how}
-              {r.usd
-                ? <> · put in {fmtUsd(r.usd.deposited)}, got back {fmtUsd(r.usd.received)}{r.usd.gas > 0 && <>, gas {fmtUsd(r.usd.gas)}</>} · <span className={r.usd.result >= 0 ? 'ok' : 'warn'}>{signed(r.usd.result)}{pct(r.usd.result, r.usd.deposited)}</span></>
-                : <> · no figure: its history could not be read or priced in full</>}
-            </div>
-          ))}
-          <div className="dim closednote">
-            Put in = what the wallet sent to open and top up; got back = everything the position paid to the wallet (principal, what rebalances returned, fees, emissions) — each in the dollars of its own day. Keeper gas at the closing day's ETH price.
-          </div>
-        </div>
-      )}
-    </section>
-  )
+/** The box's row (My positions) still describes this position: same deposits, ranges, counters and keeper gas
+ *  as the site's own trace reads now (docs/design_my_positions.md 5b) */
+function figCurrent(fig: OpenFigures | undefined, p: VaultPosition, t: DepositTrace): fig is OpenFigures & { usd: NonNullable<OpenFigures['usd']> } {
+  return !!fig?.usd && !!t.base && !!t.real && !isStale(fig, {
+    parts: t.base.parts.length, gasWei: t.real.gasWei,
+    tokenIds: p.ranges ? p.ranges.map((r) => r.tokenId) : [p.tokenId],
+    rewards: p.cumulativeRewards, fees0: p.cumulativeFees0, fees1: p.cumulativeFees1, rebalances: p.rebalances,
+  })
 }
 
 /** One line on the card: real PnL in dollars including the UP earned, so the
  *  number that matters is visible without opening the panel. */
-function RealPnlChip({ p, vp, now, usd1, rewardsUsdg, ethUsd }: {
+function RealPnlChip({ p, vp, now, usd1, rewardsUsdg, ethUsd, pendingUsd, fig, carry }: {
   p: VaultPosition; vp: VaultPool
   /** position value in token1 units at the current tick */
   now: number; usd1: number | null; rewardsUsdg: number; ethUsd: number | null
+  /** the UP still pending, in dollars net of the vault's cut; null while unread */
+  pendingUsd: number | null
+  /** the box's row for this position (My positions), when the file has one */
+  fig: OpenFigures | undefined
+  /** the dashboard's link handler: a watched address goes along to My positions */
+  carry: (e: React.MouseEvent) => void
 }) {
   const t = useDepositTrace(p, vp)
   if (t === 'loading') return <span className="rpnl dim"> · real PnL …</span>
   if (!t.real || usd1 == null) return null
+  // the My positions figure when the box's row is current: one answer for the same position on both pages
+  // (owner, 2026-12-09). Otherwise the dashboard's own estimate below, as before.
+  if (pendingUsd != null && figCurrent(fig, p, t)) {
+    const u = fig.usd
+    const res = openResult(now * usd1, pendingUsd, u)
+    return (
+      <span className={`rpnl ${res >= 0 ? 'ok' : 'warn'}`}
+        title={`Worth now ${fmtUsd(now * usd1)} + paid out ${fmtUsd(u.paidOut)} (principal, rebalance returns, fees and UP claimed, each in the dollars of its day) + UP pending ${fmtUsd(pendingUsd)} − put in ${fmtUsd(u.deposited)} − keeper gas ${fmtUsd(u.gas)}${u.reads > 0 ? ` − price reads ${fmtUsd(u.reads)}` : ''}. The same figure as My positions.`}>
+        <span className="dim"> · </span><a href="#/positions" onClick={carry}>real PnL</a> {signedUsd(res)}{pctOf(res, u.deposited)}
+      </span>
+    )
+  }
   const gasUsd = ethUsd != null ? Number(formatUnits(t.real.gasWei, 18)) * ethUsd : 0
   const pnl = now * usd1 + rewardsUsdg - t.real.depositUsd - gasUsd
   const pct = t.real.depositUsd > 0 ? (pnl / t.real.depositUsd) * 100 : 0
@@ -2784,8 +2781,12 @@ function RealPnlChip({ p, vp, now, usd1, rewardsUsdg, ethUsd }: {
   )
 }
 
-function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
+function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps, fig, carry }: {
   p: VaultPosition; vp: VaultPool; tick: number; upPrice: number | null
+  /** the box's row for this position (My positions): its Real PnL line uses it when current */
+  fig: OpenFigures | undefined
+  /** the dashboard's link handler: a watched address goes along to My positions */
+  carry: (e: React.MouseEvent) => void
   /** 1 − this vault's performance fee */
   net: number
   /** dollars per token1 (see quoteUsd), null when unpriced — the panel then stays in token1 */
@@ -2846,6 +2847,11 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
   const diffUsd = heldUsd != null && nowUsd != null ? nowUsd - heldUsd : null
   const signed = (v: number) => `${v >= 0 ? '+' : '-'}${fmtUsd(Math.abs(v))}`
   const usd = (v: number | null) => v != null ? <span className="dim"> ≈ {fmtUsd(v)}</span> : null
+  // the My positions figure when the box's row is current: one Real PnL for the position everywhere
+  // (owner, 2026-12-09); the notes below then say what that figure counts
+  const pendingUsd = pending === 0n ? 0 : upPrice ? Number(formatUnits(pending, 18)) * upPrice * net : null
+  const boxFig = usd1 != null && pendingUsd != null && figCurrent(fig, p, trace) ? fig : null
+  const feesNote = boxFig ? " aren't counted in the holding comparison above; the Real PnL counts them in paid out." : " aren't counted here."
   return (
     <div className="pnl">
       <div>
@@ -2862,12 +2868,27 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
       </div>
       {rewardsUsdg > 0 && (
         <div className="dim">
-          Earned on top: ≈{rewardsUsdg.toFixed(2)} USDG of UP emissions {net < 1 ? 'net of fee' : '(a performance fee charged on them in the past, if any, is not deducted)'} — income, not part of the holding comparison
+          Earned on top: ≈ {fmtUsd(rewardsUsdg)} of UP emissions {net < 1 ? 'net of fee' : '(a performance fee charged on them in the past, if any, is not deducted)'} — income, not part of the holding comparison{boxFig && <> (the Real PnL counts UP claimed at each claim&apos;s own price, and UP pending at today&apos;s)</>}
         </div>
       )}
       {(() => {
         // real PnL in dollars: today's position + UP earned − keeper gas, against
         // what the deposit was worth on the day it was made (not at today's prices)
+        // the My positions figure (boxFig above); the line below it otherwise, as before
+        if (boxFig && usd1 != null && pendingUsd != null) {
+          const u = boxFig.usd, worth = now * usd1
+          const res = openResult(worth, pendingUsd, u)
+          return (
+            <div className={`realpnl ${res >= 0 ? 'ok' : 'warn'}`}>
+              <span className="dim">Real PnL</span> {signed(res)}{pctOf(res, u.deposited)}
+              <span className="dim"> · put in {fmtUsd(u.deposited)} → worth now {fmtUsd(worth)} + paid out {fmtUsd(u.paidOut)} (principal, rebalance returns, fees and UP claimed, each in the dollars of its day)
+                {pendingUsd > 0 && <> + UP pending {fmtUsd(pendingUsd)}</>} − keeper gas {fmtUsd(u.gas)}{u.reads > 0 && <> − price reads {fmtUsd(u.reads)}</>}
+                {' '}· the same figure as <a href="#/positions" onClick={carry}>My positions</a>
+                {exitBps > 0 && <> · closing pays the {bpsPct(exitBps)}% exit fee on principal (none while the vault is paused or the pool is delisted), not deducted here</>}
+              </span>
+            </div>
+          )
+        }
         if (real === null || usd1 == null) return <div className="dim">Real PnL unavailable: the price on the deposit day could not be read{histAge !== null && histAge > 1800 ? `, or the history is ${Math.round(histAge / 60)} min behind` : ''}.</div>
         const gasUsd = ethUsd != null ? Number(formatUnits(real.gasWei, 18)) * ethUsd : null
         const value = now * usd1 + rewardsUsdg
@@ -2907,9 +2928,9 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps }: {
         </div>
       )}
       {p.ranges
-        ? <div className="dim">A shape's trading fees are paid to your wallet at every re-cut, never compounded: they aren't counted here.</div>
+        ? <div className="dim">A shape's trading fees are paid to your wallet at every re-cut, never compounded: they{feesNote}</div>
         : !p.autoCompound && (
-        <div className="dim">Auto-compound is off: fees paid straight to your wallet aren't counted here.</div>
+        <div className="dim">Auto-compound is off: fees paid straight to your wallet{feesNote}</div>
       )}
     </div>
   )
@@ -2937,17 +2958,296 @@ const fmtUsd = (v: number) => '$' + v.toLocaleString(undefined,
 // that decision has to be made on the price the pool actually holds.
 interface PoolState { tick: number; sqrtP: number }
 
+// ---------- My positions (#/positions): docs/design_my_positions.md ----------
+
+/** One open position on the page, as the page can state it now */
+type OpenState =
+  | { kind: 'figure'; valueNow: number; upPending: number; fig: OpenFigures; usd: NonNullable<OpenFigures['usd']>; result: number }
+  | { kind: 'counting'; valueNow: number | null; why: string }
+  | { kind: 'nofig'; valueNow: number | null; why: string }
+
+const signedUsd = (v: number) => `${v >= 0 ? '+' : '-'}${fmtUsd(Math.abs(v))}`
+const pctOf = (v: number, of: number) => (of > 0 ? ` (${v >= 0 ? '+' : ''}${((v / of) * 100).toFixed(1)}%)` : '')
+const dayLabel = (t: number | null) => (t ? new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '?')
+
+/** An open position's row: the box's sums for it (what went in, came out, gas, price reads) with the site's
+ *  value now and pending UP; "counting…" whenever the box's row may not describe the position as it is now. */
+/** What the chart draws for a replay: nothing unless the read is whole, in this pool, and its candles can reach it */
+function replayForChart(read: ReplayRead | 'loading' | null, at: number, id: number | null | undefined, vp: VaultPool) {
+  if (!read || read === 'loading' || !read.ok || id == null || read.poolId !== vp.poolId.toLowerCase()) return null
+  if (!read.tf) return null
+  return { key: `${id}`, bands: read.bands, at, tf: read.tf }
+}
+
+/** Under the replayed chart: the scrubber, Play, and what holds at the scrubber's time */
+function ReplayBar({ id, vp, read, at, setAt }: {
+  id: number; vp: VaultPool; read: ReplayRead | 'loading' | null; at: number; setAt: (t: number) => void
+}) {
+  const [playing, setPlaying] = useState(false)
+  const ok = read && read !== 'loading' && read.ok ? read : null
+  const start = ok ? ok.bands[0].from : 0, end = ok ? ok.bands[ok.bands.length - 1].to : 0
+  useEffect(() => {
+    if (!playing || !ok) return
+    const step = Math.max(1, (end - start) / 200)   // about ten seconds from start to end
+    let t = at <= start || at >= end ? start : at
+    const h = setInterval(() => {
+      t = Math.min(end, t + step)
+      setAt(t)
+      if (t >= end) setPlaying(false)
+    }, 50)
+    return () => clearInterval(h)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, ok, start, end])
+  const close = <a href={`#/app/${vp.poolId}`}>close replay</a>
+  if (read === 'loading' || read == null) return <div className="replaybar dim">Replay of #{id}: reading its history…</div>
+  if (!read.ok) return <div className="replaybar"><span className="warn">Replay of #{id}: {read.why}.</span> {close}</div>
+  if (read.poolId !== vp.poolId.toLowerCase()) return <div className="replaybar"><span className="warn">Position #{id} is not in this pool.</span> {close}</div>
+  if (!read.tf) {
+    return <div className="replaybar"><span className="warn">Replay of #{id}: it opened more than 180 days ago, further back than the chart's candles reach.</span> {close}</div>
+  }
+  const k = bandAt(read.bands, at), b = read.bands[k]
+  const stamp = (t: number, year: boolean) => new Date(t * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}), hour: '2-digit', minute: '2-digit' })
+  // what holds at the slider's time, and since when: the date in front is the slider's, not the re-cut's
+  const holds = !b ? '' : b.manual == null ? `opened ${stamp(b.from, false)}`
+    : `since ${stamp(b.from, false)}: ${b.manual ? "the owner's own re-cut" : "the keeper's re-cut"}`
+  const kinds = new Set(read.bands.filter((x) => x.manual != null).map((x) => x.manual))
+  const short = end - start < TF_STEP_S[read.tf]
+  return (
+    <div className="replaybar">
+      <button className="linkbtn" onClick={() => setPlaying(!playing)}>{playing ? 'Pause' : 'Play'}</button>
+      <input type="range" min={start} max={end} step={Math.max(1, Math.floor((end - start) / 1000))} value={at}
+        onChange={(e) => { setPlaying(false); setAt(Number(e.target.value)) }} aria-label="replay time" />
+      <span className="dim">
+        Replay of #{id}{read.closed ? ' (closed)' : ''} · {stamp(at, true)} · band {k + 1} of {read.bands.length}, {holds}
+        {kinds.size > 0 && <>{' · '}marks: {kinds.has(false) && <span style={{ color: '#3ddc84' }}>keeper</span>}{kinds.size > 1 && ', '}{kinds.has(true) && <span style={{ color: '#e0b341' }}>owner</span>}</>}
+        {short && ' · it lived less than one candle on this chart'}
+      </span>
+      {' '}{close}
+    </div>
+  )
+}
+
+function OpenRow({ p, vp, st, upPrice, ethUsd, netOf, fig, report, carry }: {
+  p: VaultPosition; vp: VaultPool; st: PoolState | undefined; upPrice: number | null; ethUsd: number | null
+  netOf: number | null; fig: OpenFigures | undefined; report: (id: number, s: OpenState) => void
+  carry: (e: React.MouseEvent) => void
+}) {
+  const trace = useDepositTrace(p, vp)
+  const state: OpenState = useMemo(() => {
+    if (!st) return { kind: 'counting', valueNow: null, why: 'reading the pool price' }
+    const amt = positionHoldings(p, st.tick)
+    const price = tickToPrice(st.tick, vp.token0.decimals, vp.token1.decimals)
+    const usd1 = quoteUsd(vp, price, upPrice, ethUsd)
+    // "no figure" only for a pool with no hub token at all; an unread hub price or liquidity is still counting (design 2)
+    if (!hubOf(vp.token0) && !hubOf(vp.token1)) return { kind: 'nofig', valueNow: null, why: 'this pool has no dollar price' }
+    if (!amt) return { kind: 'counting', valueNow: null, why: 'reading its liquidity' }
+    if (usd1 == null) return { kind: 'counting', valueNow: null, why: 'reading the dollar price' }
+    const valueNow = ((amt.amount0 / 10 ** vp.token0.decimals) * price + amt.amount1 / 10 ** vp.token1.decimals) * usd1
+    if (netOf == null) return { kind: 'counting', valueNow, why: "reading the vault's fee" }
+    if (p.pendingUp > 0n && !upPrice) return { kind: 'counting', valueNow, why: 'reading the UP price' }
+    const upPending = p.pendingUp > 0n ? Number(formatUnits(p.pendingUp, 18)) * upPrice! * netOf : 0
+    if (!fig) return { kind: 'counting', valueNow, why: 'not counted by IBEX yet' }
+    if (!fig.usd) return { kind: 'nofig', valueNow, why: fig.why ? `no figure: ${fig.why}` : 'no figure' }
+    if (trace === 'loading') return { kind: 'counting', valueNow, why: 'reading its history' }
+    if (!trace.base || !trace.real) return { kind: 'counting', valueNow, why: 'its history could not be read yet' }
+    const stale = isStale(fig, {
+      parts: trace.base.parts.length, gasWei: trace.real.gasWei,
+      tokenIds: p.ranges ? p.ranges.map((r) => r.tokenId) : [p.tokenId],
+      rewards: p.cumulativeRewards, fees0: p.cumulativeFees0, fees1: p.cumulativeFees1, rebalances: p.rebalances,
+    })
+    if (stale) return { kind: 'counting', valueNow, why: 'changed since IBEX last counted it (about every half hour)' }
+    return { kind: 'figure', valueNow, upPending, fig, usd: fig.usd, result: openResult(valueNow, upPending, fig.usd) }
+  }, [p, vp, st, upPrice, ethUsd, netOf, fig, trace])
+  const key = JSON.stringify(state, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { report(Number(p.id), state) }, [key])
+  const u = state.kind === 'figure' ? state.usd : null
+  return (
+    <tr>
+      <td><a href={`#/app/${vp.poolId}`} onClick={carry}><b>{vp.label}</b></a> <span className="dim">{VENUE_LABEL[vp.venue]}{vp.community ? ' · community' : ''}</span></td>
+      <td className="dim">#{String(p.id)}{p.strategy === STRATEGY_SPOT && <> · <a href={`#/app/${vp.poolId}/replay/${p.id}`} onClick={carry}>replay</a></>}</td>
+      <td className="dim">{dayLabel(p.depositedAt || null)}</td>
+      <td>{state.valueNow != null ? fmtUsd(state.valueNow) : '—'}</td>
+      <td>{u ? fmtUsd(u.deposited) : '—'}</td>
+      <td>{u ? fmtUsd(u.paidOut) : '—'}</td>
+      <td>{state.kind === 'figure' ? fmtUsd(state.upPending) : '—'}</td>
+      <td>{u ? fmtUsd(u.gas) : '—'}</td>
+      <td>{u ? (u.reads > 0 ? fmtUsd(u.reads) : '—') : '—'}</td>
+      <td>{state.kind === 'figure'
+        ? <span className={state.result >= 0 ? 'ok' : 'warn'}>{signedUsd(state.result)}{pctOf(state.result, state.usd.deposited)}</span>
+        : <span className="dim" title={state.why}>{state.kind === 'counting' ? 'counting…' : state.why}</span>}</td>
+    </tr>
+  )
+}
+
+/** The wallet's open and closed positions, one total, a CSV (owner's four decisions, 2026-12-09). Every figure
+ *  is one the box or the site already computes; the page only puts them side by side. */
+function MyPositions({ addr, positions, listed, poolState, upPrice, ethUsd, netOf, loading, carry, positionsRead }: {
+  addr: `0x${string}`; positions: VaultPosition[]; listed: VaultPool[]; poolState: Record<string, PoolState>
+  upPrice: number | null; ethUsd: number | null; netOf: number | null; loading: boolean
+  carry: (e: React.MouseEvent) => void
+  /** false until this address's open positions have been read once: until then the page counts, never shows "none" */
+  positionsRead: boolean
+}) {
+  const [acct, setAcct] = useState<Awaited<ReturnType<typeof fetchAccounting>> | 'loading'>('loading')
+  const [open, setOpen] = useState<Record<number, OpenState>>({})
+  useEffect(() => {
+    let dead = false
+    setAcct('loading'); setOpen({})
+    const load = () => fetchAccounting(addr).then((r) => { if (!dead) setAcct(r) })
+    load()
+    const t = setInterval(load, 5 * 60_000)        // the box republishes about every half hour
+    return () => { dead = true; clearInterval(t) }
+  }, [addr])
+  const report = useCallback((id: number, st: OpenState) => setOpen((o) => ({ ...o, [id]: st })), [])
+  const byId = (id: string) => listed.find((v) => v.poolId.toLowerCase() === id.toLowerCase())
+  const rows = positions.map((p) => ({ p, vp: byId(p.poolId) })).filter((x): x is { p: VaultPosition; vp: VaultPool } => !!x.vp)
+    .sort((a, b) => a.vp.label.localeCompare(b.vp.label) || Number(a.p.id - b.p.id))
+  // a position whose pool the page does not know: unlisted only once the community list has answered; before
+  // that it may be in a community pool not read yet, and it counts
+  const poolsAnswered = usePoolsAnswered()
+  const unknown = positions.length - rows.length
+  const unlisted = poolsAnswered ? unknown : 0
+  const file = acct === 'loading' ? null : acct
+  const closed = file?.closed ?? []
+
+  // the total over every row with a figure, and everything left out of it, named
+  const states = rows.map(({ p }) => open[Number(p.id)] ?? { kind: 'counting', valueNow: null, why: '' } as OpenState)
+  const figs = states.filter((s): s is Extract<OpenState, { kind: 'figure' }> => s.kind === 'figure')
+  const counting = states.filter((s) => s.kind === 'counting').length + (acct === 'loading' ? 1 : 0) + (positionsRead ? 0 : 1)
+    + (poolsAnswered ? 0 : unknown)
+  const closedFig = closed.filter((c) => c.usd)
+  const noFig = states.filter((s) => s.kind === 'nofig').length + (closed.length - closedFig.length) + unlisted
+  const sum = (f: (x: Extract<OpenState, { kind: 'figure' }>) => number, g: (c: ClosedPosition) => number) =>
+    figs.reduce((a, x) => a + f(x), 0) + closedFig.reduce((a, c) => a + g(c), 0)
+  const putIn = sum((x) => x.usd.deposited, (c) => c.usd!.deposited)
+  const worth = figs.reduce((a, x) => a + x.valueNow, 0)
+  const back = sum((x) => x.usd.paidOut, (c) => c.usd!.received)
+  const upPend = figs.reduce((a, x) => a + x.upPending, 0)
+  const gas = sum((x) => x.usd.gas, (c) => c.usd!.gas)
+  const reads = sum((x) => x.usd.reads, (c) => c.usd!.reads)
+  const result = sum((x) => x.result, (c) => c.usd!.result)
+  const age = file?.generated != null ? Date.now() / 1000 - file.generated : null
+
+  const download = () => {
+    const out: CsvRow[] = []
+    rows.forEach(({ p, vp }, i) => {
+      const s = states[i]
+      const u = s.kind === 'figure' ? s.usd : null
+      out.push({ status: 'open', position: `#${p.id}`, pool: vp.label, venue: VENUE_LABEL[vp.venue],
+        opened_utc: isoDay(p.depositedAt || null), closed_utc: null, how: null,
+        put_in_usd: u?.deposited ?? null, value_now_usd: s.valueNow, paid_out_usd: u?.paidOut ?? null,
+        up_pending_usd: s.kind === 'figure' ? s.upPending : null, keeper_gas_usd: u?.gas ?? null,
+        price_reads_usd: u?.reads ?? null, result_usd: s.kind === 'figure' ? s.result : null,
+        note: s.kind === 'figure' ? 'open: value at today\'s prices' : s.kind === 'counting' ? `counting: ${s.why}` : s.why })
+    })
+    for (const c of closed) {
+      const vp = c.poolId ? byId(c.poolId) : undefined
+      out.push({ status: 'closed', position: `#${c.id}`, pool: c.pair, venue: vp ? VENUE_LABEL[vp.venue] : null,
+        opened_utc: isoDay(c.opened), closed_utc: isoDay(c.closed), how: c.how,
+        put_in_usd: c.usd?.deposited ?? null, value_now_usd: null, paid_out_usd: c.usd?.received ?? null,
+        up_pending_usd: null, keeper_gas_usd: c.usd?.gas ?? null, price_reads_usd: c.usd?.reads ?? null,
+        result_usd: c.usd?.result ?? null, note: c.usd ? null : `no figure: ${c.why ?? 'its history could not be read or priced in full'}` })
+    }
+    const url = URL.createObjectURL(new Blob([toCsv(out)], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `ibex-positions-${addr.slice(0, 6).toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  if (!positionsRead && acct === 'loading') return <div className="empty">loading…</div>
+  if (positionsRead && positions.length === 0 && closed.length === 0 && acct !== 'loading') return (
+    <div className="empty">No positions on this address. <a href="#/pools">The pools page</a> shows every pool.</div>
+  )
+  return (
+    <section className="mypos">
+      <div className="totalusd">
+        {file == null && acct !== 'loading' ? 'Open positions' : 'All positions'}
+        {counting > 0
+          ? <> · <span className="dim">counting…</span></>
+          : <> · put in <b>{fmtUsd(putIn)}</b>{figs.length > 0 && <> · worth now {fmtUsd(worth)}</>} · paid out {fmtUsd(back)}{upPend > 0 && <> · UP pending {fmtUsd(upPend)}</>}
+            {' '}· keeper gas {fmtUsd(gas)}{reads > 0 && <> · price reads {fmtUsd(reads)}</>}
+            {' '}· <b><span className={result >= 0 ? 'ok' : 'warn'}>{signedUsd(result)}{pctOf(result, putIn)}</span></b></>}
+        <div className="dim mynote">
+          {noFig > 0 && <>{noFig} position{noFig === 1 ? '' : 's'} without a figure, left out of the total. </>}
+          {!positionsRead && <>The open positions are not read yet: the total is not final. </>}
+          {positionsRead && counting > 0 && <>{counting} still counting: the total is not final yet. </>}
+          {acct !== 'loading' && file == null && <>The closed positions could not be read: this total is the open positions only. </>}
+          {file?.generated != null && <>Closed positions as of {new Date(file.generated * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}; one closed in the last half hour may not be in either list yet. </>}
+          {age != null && age >= 86_400 && <span className="warn">That list is over a day old: newer closes are not in it yet. </span>}
+        </div>
+      </div>
+
+      <h3 className="myhead">Open ({positionsRead ? rows.length : '…'})</h3>
+      {!positionsRead ? <div className="dim">{loading ? 'loading…' : 'Could not be read yet: retrying.'}</div> : rows.length === 0 ? <div className="dim">None.</div> : (
+        <div className="mytable"><table>
+          <thead><tr><th>Pool</th><th></th><th>Opened</th><th>Worth now</th><th>Put in</th><th>Paid out</th><th>UP pending</th><th>Keeper gas</th><th>Price reads</th><th>Result</th></tr></thead>
+          <tbody>
+            {rows.map(({ p, vp }) => (
+              <OpenRow key={pk(p)} p={p} vp={vp} st={poolState[vp.pool]} upPrice={upPrice} ethUsd={ethUsd} netOf={netOf}
+                fig={file?.open.get(Number(p.id))} report={report} carry={carry} />
+            ))}
+          </tbody>
+        </table></div>
+      )}
+      {unlisted > 0 && <div className="dim">{unlisted} open position{unlisted === 1 ? '' : 's'} in a pool this build does not list: not shown, not in the total.</div>}
+
+      <h3 className="myhead">Closed ({acct === 'loading' ? '…' : closed.length})</h3>
+      {closed.length === 0 ? <div className="dim">{acct === 'loading' ? 'loading…' : file == null ? 'Could not be read.' : 'None.'}</div> : (
+        <div className="mytable"><table>
+          <thead><tr><th>Pool</th><th></th><th>Opened → closed</th><th>How</th><th>Put in</th><th>Got back</th><th>Keeper gas</th><th>Price reads</th><th>Result</th></tr></thead>
+          <tbody>
+            {closed.map((c) => (
+              <tr key={c.id}>
+                <td><b>{c.pair}</b></td>
+                <td className="dim">#{c.id}{c.poolId && c.closed != null && c.rebalances != null && listed.some((x) => x.poolId.toLowerCase() === c.poolId) &&
+                  <> · <a href={`#/app/${c.poolId}/replay/${c.id}`} onClick={carry}>replay</a></>}</td>
+                <td className="dim">{dayLabel(c.opened)} → {dayLabel(c.closed)}</td>
+                <td className="dim">{c.how}</td>
+                <td>{c.usd ? fmtUsd(c.usd.deposited) : '—'}</td>
+                <td>{c.usd ? fmtUsd(c.usd.received) : '—'}</td>
+                <td>{c.usd ? fmtUsd(c.usd.gas) : '—'}</td>
+                <td>{c.usd && c.usd.reads > 0 ? fmtUsd(c.usd.reads) : '—'}</td>
+                <td>{c.usd
+                  ? <span className={c.usd.result >= 0 ? 'ok' : 'warn'}>{signedUsd(c.usd.result)}{pctOf(c.usd.result, c.usd.deposited)}</span>
+                  : <span className="dim">no figure{c.why ? `: ${c.why}` : ''}</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      )}
+
+      <div className="dim mynote">
+        Put in = what the wallet sent to open and top up; paid out = everything a position paid to the wallet (principal at
+        the close, what rebalances returned, fees, UP claimed) — each in the dollars of its own day. Open positions are
+        worth now at today&apos;s pool prices, with the UP still pending; keeper gas is at the closing day&apos;s ETH price
+        for closed ones and today&apos;s for open ones. Worth now is not money in hand: a close pays the exit fee and
+        the swap you choose. Price reads are what an observed pool&apos;s positions pay for its price, counted as of
+        the list&apos;s time.
+      </div>
+      <button className="act" onClick={download} disabled={acct === 'loading'}>Download CSV</button>
+    </section>
+  )
+}
+
 /** An address being watched read-only, handed from the dashboard to a pool's page and back: the two are separate
  *  mounts, and on a mount the connected wallet takes the address box. Set by the links between them, used once. */
 let carriedAddr: string | null = null
 
-export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
+export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, replayId }: {
   onHome: () => void
+  /** #/positions: the wallet's open and closed positions instead of the pool cards */
+  view?: 'positions'
   /** From #/app/<poolId> (the pool board): dashboard opens focused on one pool. */
   focusPoolId: string | null
   /** From #/app/<poolId>/simulate (the board's Simulator link): that pool opens with the simulator open */
   simulate: boolean
   onBoard: () => void
+  /** From #/app/<poolId>/replay/<positionId>: that pool's chart replays the position (followed on change:
+   *  Ibex is keyed on the pool, so the hash changing to another replay does not remount it) */
+  replayId?: number | null
 }) {
   const listed = usePools()
   const poolsSettled = usePoolsSettled()
@@ -2967,6 +3267,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
   const carriedFor = useRef(carriedAddr ? account : null)
   const setAddr = (v: string) => setAddrRaw(normAddr(v))
   const [positions, setPositions] = useState<VaultPosition[]>([])
+  /** the address whose positions were last read successfully (lower case); the positions page counts until it is this one */
+  const [posReadFor, setPosReadFor] = useState<string | null>(null)
   // F8: wallet balances for EVERY vault pool's tokens, keyed by lowercased
   // address. The forms still receive a per-pool {eth, t0, t1} view (balFor),
   // so this scales to curated pools without touching DepositForm/AddFunds.
@@ -2976,6 +3278,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
   const [upPrice, setUpPrice] = useState<number | null>(null)
   const [netOf, setNetOf] = useState<number | null>(null)
   const [ethUsd, setEthUsd] = useState<number | null>(null)
+  /** the box's open-position rows for this address (My positions): the cards' real PnL uses them when current */
+  const [openFigs, setOpenFigs] = useState<Map<number, OpenFigures> | null>(null)
   const [baseFee, setBaseFee] = useState<bigint | null>(null)
   const [status, setStatus] = useState('')
   const [statusAt, setStatusAt] = useState('')   // the action the status belongs to, so a card can show it in place
@@ -3003,6 +3307,16 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
   const [chartOpen, setChartOpen] = useState<string | null | undefined>(focusPool?.poolId ?? undefined)
 
   const valid = /^0x[a-fA-F0-9]{40}$/.test(addr)
+  // the box's open rows for the cards (cached reader, five minutes; the box republishes about every half hour)
+  useEffect(() => {
+    setOpenFigs(null)
+    if (!valid || view === 'positions') return
+    let dead = false
+    const load = () => fetchAccounting(addr as `0x${string}`).then((r) => { if (!dead) setOpenFigs(r ? r.open : null) })
+    load()
+    const t = setInterval(load, 5 * 60_000)
+    return () => { dead = true; clearInterval(t) }
+  }, [addr, valid, view])
   const isOwner = !!account && valid && addr.toLowerCase() === account.toLowerCase()
   /** on the links between the dashboard and a pool's page: a watched address goes along. Only on a plain left
    *  click: with a modifier key the link opens in another tab and this one stays where it is */
@@ -3125,11 +3439,11 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
           fetchVaultPositions(addr as `0x${string}`),
           fetchTank(addr as `0x${string}`, GAS_BANK2),
         ])
-        if (fresh()) { setPositions(pos); setTank2(tk2) }
+        if (fresh()) { setPositions(pos); setTank2(tk2); setPosReadFor(addr.toLowerCase()) }
         freshPositions = pos
       } catch (e) { firstErr = e }
     } else if (fresh()) {
-      setPositions([]); setTank2(null)
+      setPositions([]); setTank2(null); setPosReadFor(null)
     }
 
     // 2. pool state, only for the pools this view will actually show
@@ -3265,6 +3579,22 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
     if (simFromLink.current && focusPool) { simFromLink.current = false; setSimOpen(focusPool.poolId) }
   }, [focusPool])
 
+  // a position's replay (docs/design_position_replay.md): read once per id, complete or refused
+  const [replayRead, setReplayRead] = useState<ReplayRead | 'loading' | null>(null)
+  const [replayAt, setReplayAt] = useState(0)
+  useEffect(() => {
+    if (replayId == null) { setReplayRead(null); return }
+    let dead = false
+    setReplayRead('loading')
+    void fetchReplay(replayId).then((r) => {
+      if (dead) return
+      setReplayRead(r)
+      if (r.ok) setReplayAt(r.bands[r.bands.length - 1].to)
+    })
+    return () => { dead = true }
+  }, [replayId])
+  const replayPool = replayId != null ? focusPool?.poolId ?? null : null
+
   const recAge = recs ? ago(recs.generated) : ''
 
   return (
@@ -3273,8 +3603,9 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
         <Brand onHome={onHome} />
         <div className="venues">
           <button className="vtab" onClick={onBoard}>← All pools</button>
-          {focusPool && <a className="vtab" href="#/app" onClick={carry}>My dashboard</a>}
-          <span className="vtab on">{focusPool?.label ?? 'My dashboard'}</span>
+          {(focusPool || view === 'positions') && <a className="vtab" href="#/app" onClick={carry}>My dashboard</a>}
+          {view !== 'positions' && <a className="vtab" href="#/positions" onClick={carry}>My positions</a>}
+          <span className="vtab on">{view === 'positions' ? 'My positions' : focusPool?.label ?? 'My dashboard'}</span>
         </div>
         {/* the box is for looking at any address; once a wallet is connected it only
             repeats the account chip, so on a phone it makes way for the content
@@ -3301,6 +3632,12 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
       {busy && <div className="busy">{busy}…</div>}
       {status && <div className="err">{status}</div>}
 
+      {view === 'positions' && (valid
+        ? <MyPositions addr={addr as `0x${string}`} positions={positions} listed={listed} poolState={poolState}
+            upPrice={upPrice} ethUsd={ethUsd} netOf={netOf} loading={loading} carry={carry}
+            positionsRead={posReadFor === addr.toLowerCase()} />
+        : <div className="hint">Connect your wallet — or enter any address to see its positions read-only.</div>)}
+      {view !== 'positions' && <>
       {valid && <TankCard tank={tank2} owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy}
                           bank={GAS_BANK2} label="Keeper gas" baseFee={baseFee} ethUsd={ethUsd} />}
       {valid && <ReadTankCard owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy}
@@ -3499,11 +3836,15 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                 )}
               </header>
 
-              {(chartShown === vp.poolId || simOpen === vp.poolId) && (
+              {(chartShown === vp.poolId || simOpen === vp.poolId || replayPool === vp.poolId) && (
                 <Suspense fallback={<div className="chartwrap"><div className="bandchart" /></div>}>
                   <BandChart vp={vp} positions={mine} tick={st?.tick ?? null} preview={openForm === vp.poolId ? preview : null}
-                    sim={simOpen === vp.poolId ? simBands : null} />
+                    sim={simOpen === vp.poolId ? simBands : null}
+                    replay={replayPool === vp.poolId ? replayForChart(replayRead, replayAt, replayId, vp) : null} />
                 </Suspense>
+              )}
+              {replayPool === vp.poolId && replayId != null && (
+                <ReplayBar id={replayId} vp={vp} read={replayRead} at={replayAt} setAt={setReplayAt} />
               )}
               {simOpen === vp.poolId && (
                 <Suspense fallback={<div className="simbox dim">Loading the simulator…</div>}>
@@ -3624,7 +3965,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                       )}
                       <span className="dim">
                         <span title="swap fees already paid out to your wallet, at claims, re-cuts and closes">
-                          Paid out {fmt(p.cumulativeFees0, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} ·{' '}
+                          Fees paid out {fmt(p.cumulativeFees0, vp.token0.decimals, showDecs(vp.token0.decimals))} {vp.token0.symbol} ·{' '}
                           {fmt(p.cumulativeFees1, vp.token1.decimals, showDecs(vp.token1.decimals))} {vp.token1.symbol}
                         </span>
                         {((p.accrued0 ?? 0n) > 0n || (p.accrued1 ?? 0n) > 0n) && (
@@ -3662,13 +4003,16 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                             unpriceable pool */}
                         {amt && usd1 != null && netOf != null && (
                           <RealPnlChip p={p} vp={vp} now={v0 + v1} usd1={usd1} ethUsd={ethUsd}
-                            rewardsUsdg={upPrice ? Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * netOf : 0} />
+                            rewardsUsdg={upPrice ? Number(formatUnits(p.cumulativeRewards + p.pendingUp, 18)) * upPrice * netOf : 0}
+                            pendingUsd={p.pendingUp === 0n ? 0 : upPrice ? Number(formatUnits(p.pendingUp, 18)) * upPrice * netOf : null}
+                            fig={openFigs?.get(Number(p.id))} carry={carry} />
                         )}
                         <ParkedNote id={p.id} />
                         {' '}
                         <button className="linkbtn" onClick={() => setPnlOpen(pnlOpen === pk(p) ? null : pk(p))}>
                           {pnlOpen === pk(p) ? 'Hide PnL' : 'PnL'}
                         </button>
+                        {p.strategy === STRATEGY_SPOT && <>{' · '}<a href={`#/app/${vp.poolId}/replay/${p.id}`} onClick={carry}>Replay</a></>}
                         {p.ranges && (
                           <>
                             {' · '}
@@ -3711,7 +4055,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
                       </div>
                     )}
                     {pnlOpen === pk(p) && st && (netOf != null
-                      ? <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} net={netOf} exitBps={charged(ownerFees, 'exitBps')} />
+                      ? <PnlPanel p={p} vp={vp} tick={st.tick} upPrice={upPrice} usd1={usd1} ethUsd={ethUsd} net={netOf} exitBps={charged(ownerFees, 'exitBps')}
+                          fig={openFigs?.get(Number(p.id))} carry={carry} />
                       : <div className="dim">Reading the vault&apos;s fee on earnings — the PnL shows once it answers</div>
                     )}
                     {isOwner && (
@@ -3896,8 +4241,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard }: {
             </section>
           )
         })}
-        {valid && <ClosedPositions owner={addr as `0x${string}`} />}
       </div>
+      </>}
 
       <footer className="afoot">
         <a href={`https://robin.etherscan.io/address/${VAULT2}`} target="_blank" rel="noreferrer">Vault</a>

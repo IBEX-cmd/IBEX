@@ -3,7 +3,10 @@
 // user positions inside the vault, their gas tank, and pool metadata.
 import { client, logClient, POOL_ABI, priceLogClient, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, UP_TOKEN, WETH, USDG } from './chain'
 import { IS_TESTNET, NET, TESTNET_POOL } from './net'
+import type { OpenFigures } from './positions'
+import { replayBands, replayTf, type ReplayBand, type Tf } from './replay'
 
+import { createPublicClient, fallback, http } from 'viem'
 import { ContractFunctionExecutionError, ContractFunctionRevertedError, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, keccak256, toBytes, type Abi } from 'viem'
 
 /** poolId = keccak256 of the registration preimage used at addPoolDirect
@@ -1170,6 +1173,9 @@ let everyPool: VaultPool[] = VAULT_POOLS
 let communityAt = 0
 let communityLoad: Promise<VaultPool[]> | null = null
 let communityTried = false
+/** true once the community list has ANSWERED (not merely been tried): until then a position whose pool the
+ *  page does not know may be in a community pool not read yet */
+let communityAnswered = false
 const poolSubs = new Set<() => void>()
 /** for useSyncExternalStore: called when the community list changed */
 export const subscribePools = (f: () => void) => { poolSubs.add(f); return () => { poolSubs.delete(f) } }
@@ -1179,6 +1185,7 @@ export const communityPools = (): VaultPool[] => communityList
 /** true once the first read of the community list has ended, answered or not: until then a
  *  pool id the page does not know may still be a community pool */
 export const poolsSettled = (): boolean => communityTried
+export const poolsAnswered = (): boolean => communityAnswered
 /** a pool by its id, curated or community; undefined while a community list has not arrived */
 export const findPool = (poolId: string): VaultPool | undefined => {
   const k = poolId.toLowerCase()
@@ -1282,10 +1289,17 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
             ...(observed ? { observer: obs.result as `0x${string}` } : {}) })
         })
       }
+      // A call that failed is not an answer (Auditor, full sweep 5): with allowFailure a batch that hit 429s on
+      // every RPC comes back as failed calls, not a throw, and dropping those pools took a position's card and
+      // its Withdraw button away. A pool that was shown before and is unread now keeps its last entry.
+      if (ids.length > 0 && cfgs.every((c) => c.status !== 'success')) throw new Error('no pool of the list answered')
+      const before = new Map(communityList.map((p) => [p.poolId.toLowerCase(), p]))
       const out: VaultPool[] = []
       ids.forEach((id, i) => {
         const c = cfgs[i]
-        if (c.status !== 'success' || curatedIds.has(id.toLowerCase())) return
+        if (curatedIds.has(id.toLowerCase())) return
+        const kept = before.get(id.toLowerCase())
+        if (c.status !== 'success') { if (kept) out.push(kept); return }
         const [pool, t0, t1, fee, spacing, active, adapter, reward] = c.result as readonly [`0x${string}`, string, string, number, number, boolean, string, string]
         const venue: Venue | null = adapter.toLowerCase() === VENUE_ADAPTER.up.toLowerCase() ? 'up'
           : adapter.toLowerCase() === VENUE_ADAPTER.uni.toLowerCase() ? 'uni'
@@ -1293,9 +1307,10 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
         const a = tok(t0), b = tok(t1)
         if (!venue || !a || !b || pool.toLowerCase() === ZERO_ADDR || !(Number(spacing) > 0)) return
         // a V4 pool: the vault's fee slot holds the adapter's index, so the fee and the pool's id at the
-        // PoolManager come from the facade. One that did not answer is left out, not guessed.
+        // PoolManager come from the facade. One whose facade did not answer is never guessed: it keeps its last
+        // entry, with what the vault says NOW (a removal must show), or is left out if it has none yet.
         const key = venue === 'v4' ? facadeKeys.get(pool.toLowerCase()) : undefined
-        if (venue === 'v4' && !key) return
+        if (venue === 'v4' && !key) { if (kept) out.push({ ...kept, active, gauged: reward.toLowerCase() !== ZERO_ADDR }); return }
         out.push({
           poolId: id, venue, pool, ...(key ? { v4Id: key.v4Id } : {}), ...(key?.hook ? { hook: key.hook } : {}),
           // the vault's fee slot on the third adapter is its registry index, what the caps key the pool by
@@ -1315,6 +1330,7 @@ export function loadCommunityPools(force = false): Promise<VaultPool[]> {
           && q.observed?.observer === p.observed?.observer
       })
       communityAt = Date.now()
+      if (!communityAnswered) { communityAnswered = true; if (same) poolSubs.forEach((f) => f()) }
       if (!same) {
         communityList = out
         everyPool = out.length ? [...VAULT_POOLS, ...out] : VAULT_POOLS
@@ -2653,10 +2669,18 @@ const LIVE_RECS_URL = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/b
 const CLOSED_URL = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/closed_positions.json'
 export interface ClosedPosition {
   id: number; pair: string; how: string
+  /** the vault pool id, for the venue; null on a malformed row */
+  poolId: string | null
   /** unix seconds; absent when the position could not be read at all */
   opened: number | null; closed: number | null
-  /** all four present, or none: a position with a piece missing has no figure */
-  usd: { deposited: number; received: number; gas: number; result: number } | null
+  /** the re-cuts the box counted from the full history (SnuggleRebalanced and ShapeRebalanced); null when
+   *  absent or malformed. The replay's proof of a closed position's history (docs/design_position_replay.md 5) */
+  rebalances: number | null
+  /** all present, or none: a position with a piece missing has no figure. `reads` (price reads on an
+   *  observed pool) is 0 on rows from before the box counted them; `result` already subtracts it */
+  usd: { deposited: number; received: number; gas: number; reads: number; result: number } | null
+  /** the box's reason when usd is null */
+  why: string | null
 }
 // Positions the keeper has parked: too small to keep (docs/design_min_deposit.md, Layer A). The box
 // publishes the keeper's own list (scripts/log_index.py) at least every ten minutes; a file older than
@@ -2685,7 +2709,7 @@ export function fetchParked(): Promise<Map<string, number>> {
   return parkedP
 }
 let closedAt = 0
-type ClosedFile = { generated: number | null; rows: { owner: string; p: ClosedPosition }[] }
+type ClosedFile = { generated: number | null; head: number | null; rows: { owner: string; p: ClosedPosition }[]; open: OpenFigures[] }
 let closedP: Promise<ClosedFile | null> | null = null
 function loadClosed(): Promise<ClosedFile | null> {
   if (closedP && Date.now() - closedAt < 5 * 60_000) return closedP
@@ -2708,30 +2732,145 @@ function loadClosed(): Promise<ClosedFile | null> {
       for (const r of d.positions as Record<string, unknown>[]) {
         if (!r || typeof r !== 'object' || !fin(r.id) || typeof r.owner !== 'string') continue
         const ok = r.priced === true && fin(r.depositUsd) && fin(r.receivedUsd) && fin(r.gasUsd) && fin(r.resultUsd) && (r.depositUsd as number) > 0
+          && (r.readsUsd === undefined || fin(r.readsUsd))
         out.push({
           owner: r.owner.toLowerCase(),
           p: {
             id: r.id, pair: side(r.t0, r.sym0) && side(r.t1, r.sym1) ? `${side(r.t0, r.sym0)} / ${side(r.t1, r.sym1)}` : 'pool', how: str(r.how) || 'closed',
+            poolId: typeof r.poolId === 'string' && /^0x[0-9a-fA-F]{64}$/.test(r.poolId) ? r.poolId.toLowerCase() : null,
             opened: fin(r.opened) ? r.opened : null, closed: fin(r.closed) ? r.closed : null,
-            usd: ok ? { deposited: r.depositUsd as number, received: r.receivedUsd as number, gas: r.gasUsd as number, result: r.resultUsd as number } : null,
+            rebalances: Number.isSafeInteger(r.rebalances) && (r.rebalances as number) >= 0 ? r.rebalances as number : null,
+            usd: ok ? { deposited: r.depositUsd as number, received: r.receivedUsd as number, gas: r.gasUsd as number,
+                        reads: fin(r.readsUsd) ? r.readsUsd : 0, result: r.resultUsd as number } : null,
+            why: ok ? null : (typeof r.why === 'string' ? cleanWhy(r.why) : null),
           },
         })
       }
-      return { generated: fin(d.generated) ? d.generated : null, rows: out }
+      return { generated: fin(d.generated) ? d.generated : null, head: fin(d.head) ? d.head : null, rows: out, open: readOpen(d.open) }
     })
     .catch(() => null)
   return closedP
 }
-/** One owner's closed positions, newest first, and when the file was made (the box republishes
- *  it at least every six hours, so an old stamp means the job behind it has stopped); null when
- *  the file could not be read. */
-export async function fetchClosedPositions(owner: `0x${string}`): Promise<{ rows: ClosedPosition[]; generated: number | null } | null> {
+/** The box's reason, as plain text and short: it is shown and written to the CSV */
+function cleanWhy(s: string): string {
+  return s.replace(/[^\x20-\x7E]/g, ' ').slice(0, 160)
+}
+
+/** The box's open list (docs/design_my_positions.md 5b), every field checked: a malformed row is dropped,
+ *  and the page then says "counting…" for that position rather than show a figure. */
+function readOpen(raw: unknown): OpenFigures[] {
+  if (!Array.isArray(raw)) return []
+  const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+  const big = (x: unknown): bigint | null => (typeof x === 'string' && /^[0-9]{1,78}$/.test(x) ? BigInt(x) : null)
+  const out: OpenFigures[] = []
+  for (const r of raw as Record<string, unknown>[]) {
+    if (!r || typeof r !== 'object' || !fin(r.id) || typeof r.owner !== 'string' || typeof r.poolId !== 'string' || !fin(r.asOf)) continue
+    if (!fin(r.deposits) || !Array.isArray(r.ranges) || !r.ranges.every((x) => Number.isSafeInteger(x) && x >= 0)) continue
+    const c = r.counters as Record<string, unknown> | undefined
+    const rewards = big(c?.rewards), fees0 = big(c?.fees0), fees1 = big(c?.fees1)
+    if (rewards == null || fees0 == null || fees1 == null || !fin(c?.rebalances)) continue
+    const priced = r.priced === true && fin(r.depositUsd) && fin(r.paidOutUsd) && fin(r.gasUsd) && fin(r.readsUsd)
+      && (r.depositUsd as number) > 0 && big(r.gasWei) != null
+    out.push({
+      id: r.id, owner: r.owner.toLowerCase(), poolId: r.poolId.toLowerCase(), asOf: r.asOf, deposits: r.deposits,
+      ranges: (r.ranges as number[]).map((x) => BigInt(x).toString()),
+      counters: { rewards, fees0, fees1, rebalances: c!.rebalances as number },
+      gasWei: big(r.gasWei),
+      usd: priced ? { deposited: r.depositUsd as number, paidOut: r.paidOutUsd as number, gas: r.gasUsd as number, reads: r.readsUsd as number } : null,
+      why: priced ? null : (typeof r.why === 'string' ? cleanWhy(r.why) : null),
+    })
+  }
+  return out
+}
+
+/** One owner's positions as the box last computed them: the closed ones, newest first, and the open ones by
+ *  id; when the file was made (the box republishes it about every half hour, at least every six hours) and
+ *  up to which block; null when the file could not be read. */
+export async function fetchAccounting(owner: `0x${string}`): Promise<{
+  closed: ClosedPosition[]; open: Map<number, OpenFigures>; generated: number | null; head: number | null
+} | null> {
   const all = await loadClosed()
   if (!all) return null
   const me = owner.toLowerCase()
   return {
-    rows: all.rows.filter((x) => x.owner === me).map((x) => x.p).sort((a, b) => (b.closed ?? 0) - (a.closed ?? 0)),
-    generated: all.generated,
+    closed: all.rows.filter((x) => x.owner === me).map((x) => x.p).sort((a, b) => (b.closed ?? 0) - (a.closed ?? 0)),
+    open: new Map(all.open.filter((o) => o.owner === me).map((o) => [o.id, o])),
+    generated: all.generated, head: all.head,
+  }
+}
+
+// ── position replay (docs/design_position_replay.md) ────────────────────────
+/** KeeperFacet.sol:43, spelled exactly (topic 0xd09e9af9…): any other spelling hashes elsewhere and the relay refuses it */
+const SNUGGLE_V2_EVT = {
+  name: 'SnuggleRebalanced', type: 'event',
+  inputs: [
+    { name: 'positionId', type: 'uint256', indexed: true }, { name: 'owner', type: 'address', indexed: true },
+    { name: 'oldTokenId', type: 'uint256' }, { name: 'newTokenId', type: 'uint256' },
+    { name: 'newTickLower', type: 'int24' }, { name: 'newTickUpper', type: 'int24' },
+    { name: 'protocolFee0', type: 'uint256' }, { name: 'protocolFee1', type: 'uint256' },
+    { name: 'wasManual', type: 'bool' }, { name: 'totalRebalances', type: 'uint32' },
+  ],
+} as const
+/** Block times in batches: the shared client does not batch (chain.ts), and a position with a hundred re-cuts
+ *  would otherwise be a hundred requests. The fallback moves to the next endpoint once on a failure. */
+const batchClient = createPublicClient({
+  chain: client.chain,
+  transport: fallback(NET.rpcs.map((u) => http(u, { batch: { batchSize: 100 } })), { rank: false }),
+})
+const blockTimes = new Map<number, number>()
+const NEXT_ID_ABI = [{ name: 'nextPositionId', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] }] as const
+
+export type ReplayRead =
+  | { ok: true; bands: ReplayBand[]; opened: number; poolId: string; closed: boolean; tf: Tf | null }
+  | { ok: false; why: string }
+
+/** A Spot position's bands over time, complete or refused (design sections 2 and 5) */
+export async function fetchReplay(id: number): Promise<ReplayRead> {
+  const failed = { ok: false as const, why: "could not read this position's history, try again" }
+  try {
+    const p = await client.readContract({ address: VAULT2, abi: VAULT2_ABI, functionName: 'getPosition', args: [BigInt(id)] })
+    const open = p.owner !== '0x0000000000000000000000000000000000000000'
+    let expectedN: number, end: number
+    if (open) {
+      if (p.strategy !== STRATEGY_SPOT) return { ok: false, why: 'replay is for single-band positions only' }
+      expectedN = Number(p.totalRebalances)
+      end = Math.floor(Date.now() / 1000)
+    } else {
+      // withdraw deletes the position: closed only on the box's row, with its own count and close time
+      const all = await loadClosed()
+      if (!all) return failed   // the closed file unread is not "no closed row"
+      const row = all.rows.find((x) => x.p.id === id)?.p
+      if (!row) {
+        // owner 0 is also what an id that never existed reads: ids start at 1 and only grow
+        // (PositionBase._create), so one below nextPositionId() was created; read from the chain, not the index
+        const next = await client.readContract({ address: VAULT2, abi: NEXT_ID_ABI, functionName: 'nextPositionId' })
+        return { ok: false, why: id >= 1 && BigInt(id) < next ? 'this position has just closed; its replay opens once IBEX has counted it' : `there is no position #${id}` }
+      }
+      if (row.rebalances == null || row.closed == null) return { ok: false, why: 'IBEX has no complete record of this position' }
+      expectedN = row.rebalances
+      end = row.closed
+    }
+    const [created, recuts] = await Promise.all([
+      logClient.getLogs({ address: VAULT2, event: CREATED_V2_EVT, args: { positionId: BigInt(id) }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' }),
+      logClient.getLogs({ address: VAULT2, event: SNUGGLE_V2_EVT, args: { positionId: BigInt(id) }, fromBlock: VAULT2_DEPLOY_BLOCK, toBlock: 'latest' }),
+    ])
+    const c = created[0]
+    if (created.length > 1) return failed
+    if (c && c.args.strategy !== STRATEGY_SPOT) return { ok: false, why: 'replay is for single-band positions only' }
+    const blocks = [...new Set([c, ...recuts].filter(Boolean).map((l) => Number(l!.blockNumber)))].filter((b) => !blockTimes.has(b))
+    const got = await Promise.all(blocks.map((b) => batchClient.getBlock({ blockNumber: BigInt(b) })))
+    got.forEach((b) => blockTimes.set(Number(b.number), Number(b.timestamp)))
+    const r = replayBands(
+      c ? { block: Number(c.blockNumber), logIndex: c.logIndex, lower: Number(c.args.tickLower), upper: Number(c.args.tickUpper) } : null,
+      recuts.map((l) => ({ block: Number(l.blockNumber), logIndex: l.logIndex, lower: Number(l.args.newTickLower), upper: Number(l.args.newTickUpper),
+                           manual: !!l.args.wasManual, n: Number(l.args.totalRebalances) })),
+      expectedN, end, blockTimes)
+    if (!r.ok) return r
+    // the timeframe is chosen once, when read: a re-choice later would undo the user's own switch
+    return { ok: true, bands: r.bands, opened: r.bands[0].from, poolId: (c!.args.poolId as string).toLowerCase(), closed: !open,
+             tf: replayTf(r.bands[0].from, Math.floor(Date.now() / 1000)) }
+  } catch {
+    return failed
   }
 }
 

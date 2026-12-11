@@ -279,6 +279,9 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
   // the page names Uniswap V4 only once the vault lets the public list its pools
   const [v4Open, setV4Open] = useState(false)
   useEffect(() => { let live = true; fetchV4ListingOpen().then((y) => { if (live) setV4Open(y) }); return () => { live = false } }, [])
+  // the line on pools priced by their own trading shows only once that venue is open (read, never assumed)
+  const [observedOpen, setObservedOpen] = useState(false)
+  useEffect(() => { let live = true; fetchV4ObservedListingState().then((y) => { if (live) setObservedOpen(y === true) }); return () => { live = false } }, [])
 
   useEffect(() => { restore() }, [])
   useEffect(() => {
@@ -411,6 +414,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                 {v4Open && <> A Uniswap V4 pool costs less: about 2 million over its two transactions, most of it for the contract through which IBEX reads the pool&apos;s price.</>}
               </li>
               <li>A pool can be listed once. IBEX can remove a listed pool; a position in a removed pool can still be withdrawn.</li>
+              {observedOpen && <li>A Uniswap V4 pool where IBEX can price only one token can be listed too: it is priced by its own trading, a position there is capped at 500 dollars when money goes in, and its depositors pay for the price reads.</li>}
               {/* decided text (owner, 2026-12-06): on V4 the facade's price is the pool's spot held to the curated pools, so a V4 pool takes deposits once listed (V4 stack audit, 2026-12-06) */}
               <li>A new up. or Uniswap V3 pool takes deposits once it is five minutes old.</li>
               <li>Tokens with a tax on buys work. A token that taxes every transfer, or transfers between wallets, does not: deposits into its pool fail.</li>
@@ -449,7 +453,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                 {/* the third adapter (design_v4_price_observer.md). wording approved by the owner 2026-12-07 */}
                 {found.v4?.observed && (
                   <p className="warn">
-                    IBEX has no price for {found.v4.observed.unpriced} from the pools it chose, so this pool would be priced by its
+                    IBEX has no price for {found.v4.observed.unpriced} from the pools it chose itself, so this pool would be priced by its
                     own trading: the vault holds it to its own price over the last 15 minutes, read by IBEX a few times a minute
                     while the pool is in use.
                     A position there may be worth at most 500 dollars when money goes in, and the pool takes plain bands only.
@@ -482,7 +486,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
               </div>
             ) : (
               <button className="act primaryact" disabled={!found || !ack || !!busy} onClick={list}>
-                {busy || `List this pool for ${fmtEth(terms.fee)} ETH`}
+                {busy || `${found?.v4 && !found.v4.registered ? 'Register and list' : 'List'} this pool for ${fmtEth(terms.fee)} ETH`}
               </button>
             )}
             {slow && <p className="warn">Nothing on the chain after a minute. Look at the transaction in your wallet: if it shows as failed or dropped, reload this page and send it again.</p>}

@@ -487,6 +487,15 @@ a.ptag:hover { text-decoration: underline; }
 .communitynote a { font-family: ui-monospace, "IBM Plex Mono", monospace; }
 
 /* the dashboard's overview: one line per position when the address holds several (2026-12-03) */
+.mypos { display: grid; gap: 8px; margin: 0 0 16px; }
+.mypos .myhead { margin: 12px 0 0; font-size: 1rem; }
+.mypos .mynote { font-size: 0.85rem; margin-top: 4px; line-height: 1.45; }
+.mypos .mytable { overflow-x: auto; border: 1px solid var(--ib-line, #1e2b25); border-radius: 10px; }
+.mypos table { border-collapse: collapse; width: 100%; font-size: 0.9rem; white-space: nowrap; }
+.mypos th { text-align: left; font-weight: 500; opacity: 0.7; padding: 6px 8px; border-bottom: 1px solid var(--ib-line, #1e2b25); }
+.mypos td { padding: 6px 8px; border-bottom: 1px solid var(--ib-line, #1e2b25); }
+.mypos tr:last-child td { border-bottom: none; }
+.mypos > .act { justify-self: start; }
 .overview { display: grid; gap: 2px; margin: 0 0 12px; border: 1px solid var(--ib-line, #1e2b25); border-radius: 10px; padding: 4px; }
 .ovrow {
   display: grid; grid-template-columns: minmax(0, 1fr) auto auto minmax(92px, auto); gap: 14px; align-items: baseline;
@@ -507,3 +516,7 @@ a.ptag:hover { text-decoration: underline; }
 .zapoutpick { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; margin-right: 8px; font-size: 13px; }
 .zapoutpick select { font: inherit; background: var(--ib-panel, #111714); color: var(--ib-text, #dfe7e2); border: 1px solid var(--ib-line, #1e2b25); border-radius: 6px; padding: 2px 6px; }
 .zapoutpending { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--ib-green, #3ddc84); border-radius: 10px; font-size: 14px; }
+
+/* position replay: the scrubber under the chart (docs/design_position_replay.md) */
+.replaybar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 10px; font-size: 12px; }
+.replaybar input[type=range] { flex: 1 1 220px; min-width: 160px; accent-color: #5ac8ff; }

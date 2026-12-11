@@ -85,7 +85,7 @@ button.primary:hover { filter: brightness(1.08); }
   gap: 20px; flex-wrap: wrap;
   font-size: 13px;
 }
-.flinks { display: flex; gap: 22px; }
+.flinks { display: flex; flex-wrap: wrap; gap: 8px 22px; }
 .flinks a { color: var(--ib-dim); text-decoration: none; }
 .flinks a:hover { color: var(--ib-green); }
 
@@ -100,4 +100,5 @@ button.primary:hover { filter: brightness(1.08); }
   .lockup { gap: 12px; }
   .hero-wrap { width: 122%; }
   .lfoot { justify-content: center; text-align: center; gap: 14px; }
+  .flinks { justify-content: center; }
 }

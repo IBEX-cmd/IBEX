@@ -14,8 +14,7 @@ import {
   type VaultPool, type VaultPosition,
 } from './vaultdata'
 import type { ShapeRange } from './shapes'
-
-type Tf = '5m' | '1h' | '1d'
+import { bandAt, type ReplayBand, type Tf } from './replay'
 /** GeckoTerminal path + how many candles: a day of 5m, two weeks of 1h, half a year of 1d */
 const TF: Record<Tf, { path: string; limit: number }> = {
   '5m': { path: 'minute?aggregate=5', limit: 288 },
@@ -123,8 +122,9 @@ class BandPrimitive implements ISeriesPrimitive<Time> {
  *  chart shows where the simulated position sat and every move the keeper would have made.
  *  A band's ends are drawn at the nearest candles: on a daily chart a move inside one day
  *  starts at that day's candle. */
+type TimeBand = { from: number; to: number; lo: number; hi: number; fill?: string; stroke?: string; mark?: string; minW?: number }
 class SimPrimitive implements ISeriesPrimitive<Time> {
-  private bands: { from: number; to: number; lo: number; hi: number }[] = []
+  private bands: TimeBand[] = []
   private times: number[] = []
   private series: ISeriesApi<'Candlestick'> | null = null
   private chart: IChartApi | null = null
@@ -143,7 +143,7 @@ class SimPrimitive implements ISeriesPrimitive<Time> {
     return { priceRange: { minValue: Math.min(...this.bands.map((b) => b.lo)), maxValue: Math.max(...this.bands.map((b) => b.hi)) } }
   }
   /** `bands` in shown prices and chart time; `times` = the candles' times, ascending */
-  set(bands: { from: number; to: number; lo: number; hi: number }[], times: number[]) {
+  set(bands: TimeBand[], times: number[]) {
     this.bands = bands; this.times = times; this.requestUpdate?.()
   }
 
@@ -158,13 +158,15 @@ class SimPrimitive implements ISeriesPrimitive<Time> {
   private renderer(): IPrimitivePaneRenderer | null {
     const s = this.series, c = this.chart, ts = this.times
     if (!s || !c || !this.bands.length || !ts.length) return null
-    const rects: { x1: number; x2: number; top: number; bottom: number }[] = []
+    const rects: { x1: number; x2: number; top: number; bottom: number; fill: string; stroke: string; mark?: string }[] = []
+    // (minW: a replay band shorter than a candle is still drawn wide enough to see)
     for (const b of this.bands) {
       if (b.to < ts[0] || b.from > ts[ts.length - 1] + 86400) continue   // wholly outside the candles shown
       const x1 = c.timeScale().timeToCoordinate(this.candleAt(b.from) as Time), x2 = c.timeScale().timeToCoordinate(this.candleAt(b.to) as Time)
       const y1 = s.priceToCoordinate(b.hi), y2 = s.priceToCoordinate(b.lo)
       if (x1 == null || x2 == null || y1 == null || y2 == null) continue
-      rects.push({ x1, x2: Math.max(x2, x1 + 2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) })
+      rects.push({ x1, x2: Math.max(x2, x1 + (b.minW ?? 2)), top: Math.min(y1, y2), bottom: Math.max(y1, y2),
+        fill: b.fill ?? 'rgba(178,132,255,0.16)', stroke: b.stroke ?? 'rgba(178,132,255,0.75)', mark: b.mark })
     }
     if (!rects.length) return null
     return {
@@ -172,18 +174,23 @@ class SimPrimitive implements ISeriesPrimitive<Time> {
         for (const r of rects) {
           const x = Math.round(r.x1 * horizontalPixelRatio), w = Math.max(1, Math.round((r.x2 - r.x1) * horizontalPixelRatio))
           const y = Math.round(r.top * verticalPixelRatio), h = Math.max(1, Math.round((r.bottom - r.top) * verticalPixelRatio))
-          context.fillStyle = 'rgba(178,132,255,0.16)'
+          context.fillStyle = r.fill
           context.fillRect(x, y, w, h)
-          context.strokeStyle = 'rgba(178,132,255,0.75)'
+          context.strokeStyle = r.stroke
           context.lineWidth = Math.max(1, Math.round(horizontalPixelRatio))
           context.strokeRect(x + 0.5, y + 0.5, w, h)
+          if (r.mark) {   // a re-cut: a short tick at the band's start, above it
+            context.fillStyle = r.mark
+            context.fillRect(x - Math.round(horizontalPixelRatio), Math.max(0, y - Math.round(8 * verticalPixelRatio)),
+              Math.max(2, Math.round(3 * horizontalPixelRatio)), Math.round(8 * verticalPixelRatio))
+          }
         }
       }),
     }
   }
 }
 
-export default function BandChart({ vp, positions, tick, preview, sim }: {
+export default function BandChart({ vp, positions, tick, preview, sim, replay }: {
   vp: VaultPool
   positions: VaultPosition[]
   /** live pool tick, null while the pool state is still loading */
@@ -192,6 +199,9 @@ export default function BandChart({ vp, positions, tick, preview, sim }: {
   preview?: ShapeRange[] | null
   /** the simulator's bands (ticks, unix seconds), drawn across the time each was held */
   sim?: { from: number; to: number; lower: number; upper: number }[] | null
+  /** a position's replay (docs/design_position_replay.md): its bands, the scrubber's time (unix s), the
+   *  timeframe to open on; `key` changes when another replay opens */
+  replay?: { key: string; bands: ReplayBand[]; at: number; tf: Tf } | null
 }) {
   const box = useRef<HTMLDivElement>(null)
   const chart = useRef<IChartApi | null>(null)
@@ -199,6 +209,8 @@ export default function BandChart({ vp, positions, tick, preview, sim }: {
   const volume = useRef<ISeriesApi<'Histogram'> | null>(null)
   const bands = useRef<BandPrimitive | null>(null)
   const simBands = useRef<SimPrimitive | null>(null)
+  const replayBands = useRef<SimPrimitive | null>(null)
+  const [replayNote, setReplayNote] = useState<string | null>(null)
   const candleTimes = useRef<number[]>([])
   // bumped whenever the candles on the chart change (a timeframe switch, a refresh, a failed load):
   // what is drawn against candle times is redrawn then, never against the previous timeframe's
@@ -285,7 +297,9 @@ export default function BandChart({ vp, positions, tick, preview, sim }: {
     cs.attachPrimitive(bp)
     const sp = new SimPrimitive()
     cs.attachPrimitive(sp)
-    chart.current = c; candles.current = cs; volume.current = vs; bands.current = bp; simBands.current = sp
+    const rp = new SimPrimitive()
+    cs.attachPrimitive(rp)
+    chart.current = c; candles.current = cs; volume.current = vs; bands.current = bp; simBands.current = sp; replayBands.current = rp
     // On a resize (phone rotated, full screen, a tab that was in the
     // background while it loaded — browsers hold ResizeObserver back there, so
     // the chart is still tiny when the candles arrive) the library keeps the
@@ -362,7 +376,7 @@ export default function BandChart({ vp, positions, tick, preview, sim }: {
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
       lines.current = []
-      chart.current = null; candles.current = null; volume.current = null; bands.current = null; simBands.current = null
+      chart.current = null; candles.current = null; volume.current = null; bands.current = null; simBands.current = null; replayBands.current = null
       c.remove()
     }
   }, [vp.pool])
@@ -544,6 +558,35 @@ export default function BandChart({ vp, positions, tick, preview, sim }: {
     }), candleTimes.current)
   }, [sim, vp, dec0, dec1, candleRev])
 
+  // a replay opens on the timeframe that reaches back to the position's opening (design section 3)
+  const replayKey = replay?.key ?? null, replayTf = replay?.tf ?? null
+  useEffect(() => { if (replayKey && replayTf) setTf(replayTf) }, [replayKey, replayTf])
+  // the replay's bands up to the scrubber: later ones hidden, the one holding brighter, a mark at each re-cut
+  // (keeper green, owner yellow). Candles that do not reach the opening draw nothing (never a partial history)
+  useEffect(() => {
+    const rp = replayBands.current
+    if (!rp) return
+    const ts = candleTimes.current
+    if (!replay || !ts.length) { rp.set([], ts); setReplayNote(null); return }
+    const shift = -new Date().getTimezoneOffset() * 60
+    if (replay.bands[0].from + shift < ts[0]) {
+      rp.set([], ts)
+      setReplayNote("this timeframe's candles do not reach back to the position's opening: pick a longer one")
+      return
+    }
+    setReplayNote(null)
+    const k = bandAt(replay.bands, replay.at)
+    rp.set(replay.bands.slice(0, k + 1).map((b, i) => {
+      const a = shownPrice(vp, tickToPrice(b.lower, dec0, dec1)), z = shownPrice(vp, tickToPrice(b.upper, dec0, dec1))
+      const now = i === k
+      return {
+        from: b.from + shift, to: Math.min(b.to, replay.at) + shift, lo: Math.min(a, z), hi: Math.max(a, z),
+        fill: now ? 'rgba(90,200,255,0.22)' : 'rgba(90,200,255,0.07)', stroke: now ? 'rgba(90,200,255,0.95)' : 'rgba(90,200,255,0.35)',
+        mark: b.manual == null ? undefined : b.manual ? WARN : GREEN, minW: 6,
+      }
+    }), ts)
+  }, [replay, vp, dec0, dec1, candleRev])
+
   return (
     <div className="chartwrap" ref={wrap}>
       <div className="bandchart" ref={box} />
@@ -562,7 +605,7 @@ export default function BandChart({ vp, positions, tick, preview, sim }: {
           )}
         </span>
         <span className="dim">
-          {note || <>{priceLabel(vp)} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.v4Id ?? vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · bands and price from the chain{preview?.length ? ' · blue: the deposit form\'s shape' : ''}</>}
+          {replayNote ? <span className="warn">{replayNote}</span> : note || <>{priceLabel(vp)} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.v4Id ?? vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · bands and price from the chain{preview?.length ? ' · blue: the deposit form\'s shape' : ''}{replay ? ' · light blue: the replayed position\'s bands' : ''}</>}
         </span>
       </div>
     </div>

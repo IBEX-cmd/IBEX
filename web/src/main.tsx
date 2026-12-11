@@ -10,7 +10,7 @@ import { captureRef } from './referral'
 import './index.css'
 
 /** Hash routing, no dependency: #/ landing · #/pools board · #/app dashboard
- *  (optionally #/app/<poolId> focused on one pool) · #/docs.
+ *  (optionally #/app/<poolId> focused on one pool) · #/positions the wallet's positions · #/docs.
  *  IA decision 2026-08-31: Launch App opens the pool board; picking a pool
  *  opens the dashboard focused on it. #/app alone stays the full dashboard. */
 function Router() {
@@ -31,7 +31,14 @@ function Router() {
     // (per-pool UI state — open chart, forms — starts clean for the new pool)
     // '#/app/<poolId>/simulate' opens that pool with the simulator open (from the board's Simulator link)
     const simulate = /^#\/app\/[^/?#]+\/simulate$/.test(hash)
-    return <Ibex key={focus ?? 'all'} onHome={() => go('#/')} focusPoolId={focus} simulate={simulate} onBoard={() => go('#/pools')} />
+    // '#/app/<poolId>/replay/<positionId>': that pool's chart replays the position (docs/design_position_replay.md)
+    const rm = hash.match(/^#\/app\/[^/?#]+\/replay\/([0-9]{1,9})$/)
+    const replayId = rm ? Number(rm[1]) : null
+    return <Ibex key={focus ?? 'all'} onHome={() => go('#/')} focusPoolId={focus} simulate={simulate} onBoard={() => go('#/pools')} replayId={replayId} />
+  }
+  if (hash.startsWith('#/positions')) {
+    // the wallet's open and closed positions, one total, a CSV (docs/design_my_positions.md): a view of the dashboard
+    return <Ibex key="positions" onHome={() => go('#/')} focusPoolId={null} simulate={false} onBoard={() => go('#/pools')} view="positions" />
   }
   if (hash.startsWith('#/pools')) {
     // '#/pools/simulate': the board in "pick a pool to simulate" state (owner, 2026-12-06)

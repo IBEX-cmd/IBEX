@@ -1,8 +1,8 @@
 import './docs.css'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
-import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, V4_OBSERVED_ADAPTER, type FlowFees } from './vaultdata'
-import Wordmark, { Logo } from './Wordmark'
+import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, fetchV4ObservedListingState, READ_TANK, V4_OBSERVED_ADAPTER, type FlowFees } from './vaultdata'
+import Wordmark from './Wordmark'
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
@@ -11,13 +11,17 @@ const V4_ADAPTER = '0x7f546657Fde42e78D2cCD03BfbA0144852680A0A'
 const V4_PRICE_REF = '0x9BcE08EEb1f9dFf339F11D88153644A3D56A516d'
 const V4_HOOK_ADAPTER = '0x2b45EeeF68B1c0D78321733d5321384fBe1776F2'
 const V4_HOOK_FACTORY = '0xeA6270a0e8bb99F665486f27c6De8C26a32b034B'
+// the third V4 adapter's caps and observer (the second build, live since 2026-12-08)
+const V4_OBSERVED_CAPS = '0xDEf12EFa8cBA18657114068B80B0E6f569DE797B'
+const V4_OBSERVER = '0xD3e2963E199f8332F48c4c6CF644bD3DfCCaC774'
 const ADMIN = '0x0D82A65fB3436Cb9692D777452e102788ffA8c68'   // IbexAdminSatellite v6 (2026-09-07)
 // V1's three (VAULT, GAS_BANK, ADMIN) are listed as closed since 2026-11-25. IBEX V2
 // (2026-09-09): the diamond holds every position, meters through its own gas bank and
-// is owned by satellite v7.
+// is owned by satellite v8 (v7 until 2026-12-09).
 const VAULT2 = '0xb5f57050a16fa7054fdf59b241f34ac99b713369'
 const GAS_BANK2 = '0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341'
-const ADMIN2 = '0x3ef6d78158bbd6f7a2c60c5a16fbbd671430e376'   // IbexAdminSatellite v7
+const ADMIN2 = '0xBA69Bec9653abFF0b3b9a458262B9dfc2934dfe3'   // IbexAdminSatellite v8 (owns the diamond since 2026-12-09, the gas bank and the zap since 2026-12-10)
+const V8_SINCE = 'December 9, 2026'
 const scan2 = (a: string) => `https://robin.etherscan.io/address/${a}`
 
 // The vault's code, read live from the diamond's loupe each time the page opens. The loupe lists
@@ -32,7 +36,7 @@ const FACET_ROLES: [label: string, selector: `0x${string}`, name: string][] = [
   ['Keeper rebalances', '0x71dfe00d', 'KeeperFacet'],                                // executeKeeperAction(uint256,uint8)
   ['Keeper re-cuts, limit closes and stop sells', '0x7bcaa485', 'ShapeKeeperFacet'], // stopPosition(uint256)
   ['Pools, fees and brakes (admin timelock only)', '0x70897b23', 'AdminFacet'],      // setPerformanceFee(uint256)
-  ['Code upgrades (admin timelock, an hour of notice)', '0x1f931c1c', 'DiamondCutFacet'], // diamondCut(...)
+  ['Code upgrades (admin timelock, a day of notice)', '0x1f931c1c', 'DiamondCutFacet'], // diamondCut(...)
   ['This list of facets', '0x7a0ed627', 'DiamondLoupeFacet'],                        // facets()
   ['Ownership', '0x79ba5097', 'OwnershipTwoStepFacet'],                              // acceptOwnership()
   ['Public pool listing', '0x7b48c99b', 'ListingFacet'],                             // listPool(address,address,address,uint24)
@@ -125,7 +129,7 @@ function FeeTerms() {
       <p>
         <strong>The limit.</strong> The contract cannot charge more than 1% on
         either side, whatever its settings say; the rates can only be changed
-        through the one-hour timelock. The fees go to the treasury.
+        through the 24-hour timelock. The fees go to the treasury.
       </p>
     </>
   )
@@ -209,15 +213,23 @@ function useV4HookListing(): boolean {
   useEffect(() => { let on = true; fetchV4HookListingOpen().then((y) => { if (on) setOpen(y) }); return () => { on = false } }, [])
   return open
 }
+function useV4ObservedListing(): boolean {
+  const [open, setOpen] = useState(false)
+  useEffect(() => { let on = true; fetchV4ObservedListingState().then((y) => { if (on) setOpen(y === true) }); return () => { on = false } }, [])
+  return open
+}
 function V4ListingConditions() {
   const open = useV4Listing()
   const hooks = useV4HookListing()
+  const observed = useV4ObservedListing()
   // decided text (owner, 2026-12-05; design 14.5): the text once the second adapter's venue is open
   if (open && hooks) return (
     <p>
       <strong>A Uniswap V4 pool has more conditions:</strong> a fixed fee of 1% or less, or a fee
       its hook sets, and two tokens that IBEX already has a price for from the pools it chose
-      itself. A pool that trades ETH itself rather than WETH can be listed: IBEX holds that side
+      itself.{observed && <> A pool with only one such token can be listed too: it is held to its own
+      recent price, and how much it may hold is capped (see &ldquo;Uniswap V4 pools priced by their
+      own trading&rdquo; in <Jump to="pools">The pools</Jump>).</>} A pool that trades ETH itself rather than WETH can be listed: IBEX holds that side
       as WETH, so deposits and withdrawals there are in WETH. One whose other token sorts below
       WETH by address cannot. A pool can have a <strong>hook</strong>, a contract somebody else
       wrote that runs on every trade and every deposit in the pool, unless the hook can act on
@@ -750,11 +762,11 @@ export default function Docs({ onHome, scrollTo = null }: {
   return (
     <div className="docs">
       <header className="dnav">
+        <span />
+        {/* the name in the middle is the way home (the i-mark beside it was removed, owner 2026-12-09) */}
         <button className="dbrand" onClick={onHome} aria-label="IBEX — home">
-          <Logo className="dhead" />
+          <Wordmark className="dword" />
         </button>
-        {/* the name in the middle; hidden from screen readers, the button beside it says it */}
-        <span className="dmid" aria-hidden="true"><Wordmark className="dword" /></span>
         <a className="dlaunch" href="#/pools">Launch App →</a>
       </header>
 
@@ -811,7 +823,10 @@ export default function Docs({ onHome, scrollTo = null }: {
           do not have to babysit them. You choose a pool and a price band, and a
           keeper moves that band as the market moves, so your capital keeps
           working instead of drifting out of range and sitting idle. The
-          position stays yours throughout — IBEX never takes custody.
+          position stays yours throughout: the vault contract holds it (or,
+          while it earns emissions, keeps it staked in the pool&apos;s gauge, from
+          where only the vault can take it back), records it under your address,
+          and pays it out only to you.
         </p>
 
         </Sec>
@@ -1169,9 +1184,13 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>What can still lock your money: the token.</strong> A withdrawal pays you in
-          the pool&apos;s two tokens. If one of them refuses to be transferred, the withdrawal
-          fails, and neither you nor IBEX can override the token. This is the main risk of a
-          pool nobody reviewed.
+          the pool&apos;s two tokens. If one of them refuses every transfer, the withdrawal
+          fails, and neither you nor IBEX can override the token. If it refuses only the transfer
+          to your wallet, for example a token that blocks your address, the withdrawal goes
+          through and the position closes: you receive the other token, and the refused amount
+          stays in the vault. No one else can take it. IBEX can send it to you only through a
+          contract change that waits 24 hours, and only once the token accepts the transfer.
+          This is the main risk of a pool nobody reviewed.
         </p>
         <p>
           <strong>The keeper is stricter.</strong> It works community pools too, but when an
@@ -1334,6 +1353,11 @@ export default function Docs({ onHome, scrollTo = null }: {
           address into the dashboard&apos;s box and it fills in read-only,
           including someone else&apos;s positions. Nothing asks for a signature
           until you deposit.
+        </p>
+        <p>
+          A third page, <a href="#/positions"><strong>My positions</strong></a>, lists every position of an
+          address, open and closed: what went in, what came back, keeper gas and the result, with one total
+          and a CSV download.
         </p>
 
         <h3>Opening a position</h3>
@@ -1844,6 +1868,15 @@ export default function Docs({ onHome, scrollTo = null }: {
           The honest guidance: concentrated liquidity suits pairs that oscillate
           and generate fees. It suits a strong directional move badly. If you
           expect one token to run, hold it — do not provide liquidity with it.
+          {/* decided text (owner, 2026-12-10) */}
+          {' '}Pairing a token with a stablecoin such as USDG does not remove
+          this: the band still sells the token as it rises, and the gap to
+          holding grows with how far the token moves against the dollar. What it
+          does remove is a second source of trouble: a stablecoin does not
+          trend, so only one side of the pair can move away from the other, and
+          the part the band sells becomes dollars that keep their value as long
+          as USDG holds its peg, not a second volatile token that can fall on
+          its own.
         </p>
         <p>
           <strong>Tokenized stocks are a special case.</strong> NVDA, TSLA, SPY
@@ -1885,6 +1918,17 @@ export default function Docs({ onHome, scrollTo = null }: {
         </Sec>
         <Sec id="custody" active={active}>
         <h2 id="custody">Custody</h2>
+        {/* decided text (owner, 2026-12-10): the vault holds the positions, the user holds a claim on them */}
+        <p>
+          The vault contract holds every position. The liquidity itself (the
+          pool&apos;s position NFT, or the vault&apos;s position in a Uniswap V4
+          pool) sits in the vault, or, while it earns emissions, in the
+          pool&apos;s gauge, staked for the vault, which alone can take it back.
+          The vault records which address each
+          position belongs to. What you hold is that claim: only the address
+          that opened a position can withdraw it, and the vault pays out only to
+          that address.
+        </p>
         <p>
           Positions belong to the address that opened them. The keeper is
           authorised to rebalance and to claim — nothing more. It cannot
@@ -1894,7 +1938,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>IBEX is software, not an adviser.</strong> It runs the rules
-          you set on positions you own, and it never holds your funds. The band
+          you set on positions you own. The band
           figures it shows are statistics from recorded pool behaviour, not a
           recommendation to anyone in particular, and nothing on this site is
           an offer of anything to anyone anywhere. Whether to provide liquidity,
@@ -1927,10 +1971,27 @@ export default function Docs({ onHome, scrollTo = null }: {
             <span className="dsmall">makes the contracts IBEX reads V4 prices through</span></li>
           <li><a href={scan2(V4_PRICE_REF)} target="_blank" rel="noreferrer">Uniswap V4 price reference</a>
             <code>{V4_PRICE_REF}</code>
-            <span className="dsmall">the listed pools a V4 pool&apos;s price is compared with; a change is queued for an hour</span></li>
+            <span className="dsmall">the listed pools a V4 pool&apos;s price is compared with; a change is queued for a day</span></li>
+          {/* Auditor, full sweep 5: the observed venue's contracts were missing, the read tank among them */}
+          {V4_OBSERVED_ADAPTER && <>
+            <li><a href={scan2(V4_OBSERVED_ADAPTER)} target="_blank" rel="noreferrer">Uniswap V4 adapter for pools priced by their own trading</a>
+              <code>{V4_OBSERVED_ADAPTER}</code>
+              <span className="dsmall">the vault&apos;s liquidity in V4 pools with one token IBEX has a price for</span></li>
+            <li><a href={scan2(V4_OBSERVED_CAPS)} target="_blank" rel="noreferrer">Their caps</a>
+              <code>{V4_OBSERVED_CAPS}</code>
+              <span className="dsmall">the most a position, a pool and all such pools may hold</span></li>
+            <li><a href={scan2(V4_OBSERVER)} target="_blank" rel="noreferrer">Price observer</a>
+              <code>{V4_OBSERVER}</code>
+              <span className="dsmall">keeps the reads IBEX takes of those pools&apos; prices</span></li>
+          </>}
+          {READ_TANK && (
+            <li><a href={scan2(READ_TANK)} target="_blank" rel="noreferrer">Read tank</a>
+              <code>{READ_TANK}</code>
+              <span className="dsmall">holds the ETH you pay in for those reads; what is not used can be taken back</span></li>
+          )}
           <li><a href={scan2(ADMIN2)} target="_blank" rel="noreferrer">Admin timelock</a>
             <code>{ADMIN2}</code>
-            <span className="dsmall">owns and administers the vault; approval-granting calls queue for an hour before they can run</span></li>
+            <span className="dsmall">owns and administers the vault; approval-granting calls queue for 24 hours before they can run</span></li>
         </ul>
         <VaultCode />
         <p className="dsmall">
@@ -1949,7 +2010,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           The admin timelock is the only thing that can change the vault. It
           owns the vault and the upgrade path, and every change that could
           touch your position — a new keeper, a treasury or code
-          change, a pool IBEX lists — has to be queued there and sits in public view for an hour
+          change, a pool IBEX lists — has to be queued there and sits in public view for 24 hours
           before it can run. Anyone watching the contract sees it coming. A community pool is
           the exception: anyone can list one at once, and a new pool cannot touch a position
           in another pool. The
@@ -1962,16 +2023,19 @@ export default function Docs({ onHome, scrollTo = null }: {
           stop-loss sells until it is undone; your own withdrawal is never
           paused. The zap that stop-loss sells route through is owned by the
           timelock too, since 29 November 2026: changing its routes takes the
-          same hour. The
+          same day. The
           fee rates and the tuning
           settings — allowed band widths, the price-check and slippage bounds
-          — are queued too, so a fee change gets the same hour of notice as
+          — are queued too, so a fee change gets the same day of notice as
           everything else. The September 2026 review found one brake that
           could block exits, pulling a position adapter&apos;s approval, and
           the timelock was replaced the same day with a version that queues
           that call like any other change, then again that night to queue the
-          fee and tuning knobs. So the hour of notice is also an hour in which
-          you can leave.
+          fee and tuning knobs. So the day of notice is also a day in which
+          you can leave. One exception: if a farm&apos;s gauge stops releasing staked
+          positions, getting a staked position out goes through the timelock, so it
+          can take up to a day. Since {V8_SINCE} the timelock is version 8, whose only
+          change is a delay of 24 hours instead of one.
         </p>
 
         </Sec>
@@ -2078,8 +2142,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>You are responsible for your own decisions and your own
-          compliance.</strong> IBEX never takes custody of your funds and never
-          decides for you: what to deposit, in which pool, at what width and
+          compliance.</strong> Your positions sit in the vault contract under
+          your address, and IBEX never decides for you: what to deposit, in which pool, at what width and
           for how long is your choice, made with your own keys. It is your
           responsibility to determine whether using IBEX is lawful for you
           where you are, and it must not be used where that is prohibited.
@@ -2124,7 +2188,10 @@ export default function Docs({ onHome, scrollTo = null }: {
       </div>
       <footer className="dfoot">
         <button className="dback" onClick={onHome}>← IBEX</button>
-        <span>© 2026 IBEX · Non-custodial · Chain 4663</span>
+        <span>
+          © 2026 IBEX · Chain 4663 ·{' '}
+          <a href="https://github.com/IBEX-cmd/IBEX" target="_blank" rel="noreferrer">GitHub</a>
+        </span>
       </footer>
     </div>
   )

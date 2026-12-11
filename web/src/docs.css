@@ -31,15 +31,12 @@
   display: inline-flex; align-items: center; gap: 13px;
   background: none; border: none; padding: 0; cursor: pointer;
 }
-/* The logo is inline SVG (white, lime dot; brand/i-mark, 2026-12-09). */
 .dbrand:hover svg { filter: brightness(1.08); }
-.dhead    { display: block; height: 56px; width: auto; color: var(--ib-text, #e8efe9); }
-.dbrand   { justify-self: start; }
+.dbrand   { justify-self: center; }
 .dword    { display: block; height: 56px; width: auto; color: var(--ib-text, #e8efe9); }
 .dnav .dlaunch { justify-self: end; }
 
 @media (max-width: 560px) {
-  .dhead    { height: 40px; }
   .dword    { height: 28px; }
   /* the lockup and the button fit a 375px screen side by side */
   .dnav { gap: 10px; }
@@ -166,6 +163,8 @@
   color: var(--ib-text, #e8efe9); font-weight: 560;
 }
 .dback:hover { color: var(--ib-green, #B9F511); }
+.dfoot a { color: var(--ib-text, #e8efe9); text-decoration: none; }
+.dfoot a:hover { color: var(--ib-green, #B9F511); }
 
 /* quick links: a sticky column to the left of the text on wide screens.
    Body keeps its 720px measure; the pair is centred as one 960px block. */

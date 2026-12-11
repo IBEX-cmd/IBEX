@@ -147,6 +147,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
         <Brand onHome={onHome} />
         <div className="boardlinks">
           <a href="#/app">My dashboard</a>
+          <a href="#/positions">My positions</a>
           <a href={pickSim ? '#/pools' : '#/pools/simulate'} className={pickSim ? 'on' : ''}>Simulator</a>
           <a href="#/docs">Docs</a>
           {X_URL && <a href={X_URL} target="_blank" rel="noreferrer">X</a>}
@@ -294,7 +295,8 @@ export default function Pools({ onOpen, onHome, pickSim }: {
                     {vp.community && <span className="ptag warn">Proceed at your own risk</span>}
                     {/* wording for observed pools, approved by the owner 2026-12-07 */}
                     {vp.observed && <span className="ptag warn">Own price · capped</span>}
-                    {unmeasured && <span className="ptag warn">Young pool — no recorded history yet, size unknown</span>}
+                    {/* IBEX records no history for a community pool, so "young" would stay forever (owner's wording, 2026-12-09) */}
+                    {unmeasured && <span className="ptag warn">{vp.community ? 'Not measured by IBEX — size unknown' : 'Young pool — no recorded history yet, size unknown'}</span>}
                     {thin && <span className="ptag warn">Thin book — even a small deposit cuts its own return</span>}
                   </span>
                 </span>
