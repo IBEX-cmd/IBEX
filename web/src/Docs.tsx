@@ -227,7 +227,10 @@ function V4ListingConditions() {
     <p>
       <strong>A Uniswap V4 pool has more conditions:</strong> a fixed fee of 1% or less, or a fee
       its hook sets, and two tokens that IBEX already has a price for from the pools it chose
-      itself.{observed && <> A pool with only one such token can be listed too: it is held to its own
+      itself.{' '}
+      {/* decided text (owner, 2026-12-12): docs/design_no_fee_pools.md, the listing page's fee rules */}
+      A pool whose swaps charge no fee cannot be listed here, and a pool with a hook only after it
+      has traded and paid its liquidity.{observed && <> A pool with only one such token can be listed too: it is held to its own
       recent price, and how much it may hold is capped (see &ldquo;Uniswap V4 pools priced by their
       own trading&rdquo; in <Jump to="pools">The pools</Jump>).</>} A pool that trades ETH itself rather than WETH can be listed: IBEX holds that side
       as WETH, so deposits and withdrawals there are in WETH. One whose other token sorts below
@@ -255,7 +258,9 @@ function V4ListingConditions() {
     <p>
       <strong>A Uniswap V4 pool has more conditions:</strong> it must have no hook, a fixed fee
       of 1% or less, and two tokens that IBEX already has a price for from the pools it chose
-      itself; a pool that holds ETH itself rather than WETH cannot be listed. Listing one takes
+      itself; a pool that holds ETH itself rather than WETH cannot be listed.{' '}
+      {/* decided text (owner, 2026-12-12), its first half: no hook is listed in this state */}
+      A pool whose swaps charge no fee cannot be listed here. Listing one takes
       two transactions: the first registers the pool with IBEX, the second lists it. A Uniswap V4 pool
       has no stop and no panic sell. The swap before a deposit runs in an up. or Uniswap V3 pool
       of the same two tokens, if IBEX lists one that is deep enough. The price

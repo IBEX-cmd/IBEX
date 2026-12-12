@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node api/rpc.test.mjs && node sim.test.mjs && node zap2.test.mjs && node zapout.test.mjs && node positions.test.mjs && node replay.test.mjs && tsc -b && vite build",
+    "build": "node api/rpc.test.mjs && node sim.test.mjs && node zap2.test.mjs && node zapout.test.mjs && node listfee.test.mjs && node positions.test.mjs && node replay.test.mjs && tsc -b && vite build",
     "test:sim": "node sim.test.mjs",
     "lint": "oxlint",
     "preview": "vite preview"

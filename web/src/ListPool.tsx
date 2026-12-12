@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { encodeAbiParameters, isAddress, keccak256, type Abi } from 'viem'
+import { encodeAbiParameters, encodePacked, isAddress, keccak256, type Abi } from 'viem'
 import './ibex.css'
 import { Brand } from './ui'
 import { client, WETH } from './chain'
@@ -7,6 +7,7 @@ import { connect, errText, hasWallet, hasWalletConnect, isUserRejection, restore
 import {
   communitySymbol, FACADE_KEY_ABI, fetchV4HookListingState, fetchV4ListingOpen, fetchV4ObservedListingState, V4_OBSERVED_ADAPTER, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, PRICE_REFERENCE_ABI, loadCommunityPools, V4_ADAPTER, V4_HOOK_ADAPTER, V4_POSM, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type V3Venue, type Venue,
 } from './vaultdata'
+import { feeGrowthSlots, feeRefusal, V4_DYNAMIC_FEE } from './listfee'
 
 /** what the listing transaction used in the fork rehearsal of 2026-11-29 (8,704,807): growing the
  *  pool's observation ring to 360 slots is most of it */
@@ -37,14 +38,21 @@ const V4_REGISTER_ABI = [
     outputs: [{ type: 'uint24' }, { type: 'address' }] },
   { name: 'indexOf', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes32' }], outputs: [{ type: 'uint24' }] },
   { name: 'facades', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint24' }], outputs: [{ type: 'address' }] },
+  { name: 'poolManager', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
   { name: 'priceReference', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
   ...['HookNotSupported', 'NativeCurrencyNotSupported', 'KeyNotSorted', 'FeeNotSupported', 'TokenNotPriced', 'PoolAlreadyRegistered', 'PoolNotInitialized',
     'NativeBelowWeth', 'BelongsToFirstAdapter', 'BothTokensPriced', 'NoTokenPriced']
     .map((name) => ({ type: 'error', name, inputs: [] } as const)),
 ] as unknown as Abi
-/** the adapter's own limits (UniswapV4PositionAdapter): a fee of this value means "set by the hook", and no fee over 1% */
-const V4_DYNAMIC_FEE = 0x800000
+/** the adapter's own limits (UniswapV4PositionAdapter): a fee of V4_DYNAMIC_FEE (listfee.ts) means "set by the hook", and no fee over 1% */
 const V4_MAX_FEE = 10_000
+/** the PoolManager's storage: a pool's state sits at keccak256(pool id, this slot), as the adapters read it (POOLS_SLOT) */
+const V4_POOLS_SLOT = 6n
+const EXTSLOAD_ABI = [
+  { name: 'extsload', type: 'function', stateMutability: 'view', inputs: [{ type: 'bytes32' }], outputs: [{ type: 'bytes32' }] },
+] as const
+/** decided text (owner, 2026-12-06): a read that did not answer */
+const UNREAD = 'Could not check this pool just now. Try again in a minute.'
 /** the second adapter's own rule (UniswapV4HookAdapter.REFUSED_HOOK_BITS): a hook whose address carries any of these
  *  permissions (beforeRemoveLiquidity, afterRemoveLiquidity, and the two that change what an add or a removal pays)
  *  could act on a withdrawal, and is refused. The form says so before the wallet is asked. */
@@ -137,6 +145,11 @@ async function lookUp(pool: `0x${string}`): Promise<Look> {
     if (!open[0]) return { state: 'no', why: `Pools of ${VENUE_NAME[hit.venue]} cannot be listed by the public.` }
     const cfg = await client.readContract({ address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [id] })
     if (String(cfg[0]).toLowerCase() !== ZERO) return { state: 'no', why: 'This pool is already listed, or was listed before and removed. A pool can be listed once.' }
+    // the pool's own fee (docs/design_no_fee_pools.md, rule 1): the tier on Uniswap V3, the fee module's answer on up.
+    // A fee that did not answer is unread, never a pass.
+    if (fee.status !== 'success') return { state: 'no', why: UNREAD }
+    const noFee = feeRefusal({ fee: Number(fee.result) })
+    if (noFee) return { state: 'no', why: noFee }
     const syms = await client.multicall({
       contracts: [a, b].map((t) => ({ address: t, abi: SYMBOL_ABI, functionName: 'symbol' } as const)),
       allowFailure: true,
@@ -217,6 +230,21 @@ async function lookUpV4(id: `0x${string}`): Promise<Look> {
       if (!dynamic && fee > V4_MAX_FEE) return { state: 'no', why: 'This pool\u2019s fee is over 1%. Such a pool cannot be listed.' }
       adapter = V4_HOOK_ADAPTER
     }
+    // the fee rules (docs/design_no_fee_pools.md, Layer A): a fixed fee of 0 pays liquidity nothing, and a pool with a
+    // hook must have paid its liquidity once. The counters are read from the PoolManager itself, because a pool not yet
+    // registered has no facade. A read that fails ends in the catch below ("The chain did not answer"), never in a pass.
+    let growth: readonly [bigint, bigint] | undefined
+    if (hooked) {
+      const pm = await client.readContract({ address: adapter, abi: V4_REGISTER_ABI, functionName: 'poolManager' }) as `0x${string}`
+      const slots = feeGrowthSlots(BigInt(keccak256(encodePacked(['bytes32', 'uint256'], [id, V4_POOLS_SLOT]))))
+      const [g0, g1] = await client.multicall({
+        contracts: slots.map((s) => ({ address: pm, abi: EXTSLOAD_ABI, functionName: 'extsload', args: [s] } as const)),
+        allowFailure: false,
+      })
+      growth = [BigInt(g0), BigInt(g1)]
+    }
+    const noFee = feeRefusal({ fee, v4: true, hooked, growth })
+    if (noFee) return { state: 'no', why: noFee }
     const ref = await client.readContract({ address: adapter, abi: V4_REGISTER_ABI, functionName: 'priceReference' }) as `0x${string}`
     const [p0, p1, index, syms0, syms1] = await client.multicall({
       contracts: [
