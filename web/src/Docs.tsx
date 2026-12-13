@@ -2039,7 +2039,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           fee and tuning knobs. So the day of notice is also a day in which
           you can leave. One exception: if a farm&apos;s gauge stops releasing staked
           positions, getting a staked position out goes through the timelock, so it
-          can take up to a day. Since {V8_SINCE} the timelock is version 8, whose only
+          takes at least a day, and longer if the gauge itself will not let go. Since {V8_SINCE} the timelock is version 8, whose only
           change is a delay of 24 hours instead of one.
         </p>
 
