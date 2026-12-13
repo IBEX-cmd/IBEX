@@ -111,5 +111,11 @@ check('the request body allows the address and nothing else', api.paths['/api/v1
   check('valueUsd and prices are in the positions schema and the guide', Q.required.includes('prices') && Q.properties.positions.oneOf[0].items.properties.valueUsd !== undefined && guide.includes('`valueUsd` on such a position') && flat.includes('is not IBEX\'s bookkeeping (`money` is) and not what a withdrawal would pay') && flat.includes('more than 200 ticks from its own five-minute average'))
   check('the guide does not tie valueUsd to the keeper\'s line', !/valueUsd[^.]*20 dollars/.test(flat))
 }
+{
+  // the bare address answers with the guide (a temporary redirect), and nothing else is redirected or rewritten
+  const v = JSON.parse(readFileSync(here('vercel.json'), 'utf8'))
+  check('vercel.json: the bare address goes to the guide, and only that', JSON.stringify(v.redirects) === JSON.stringify([{ source: '/', destination: '/llms.txt', permanent: false }]) && v.rewrites === undefined && v.routes === undefined && v.headers === undefined)
+  check('vercel.json: the functions keep their 30-second limit', JSON.stringify(v.functions) === JSON.stringify({ 'api/**/*.js': { maxDuration: 30 } }) && Object.keys(v).sort().join() === 'functions,redirects')
+}
 console.log(fails ? `${fails} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
 process.exit(fails ? 1 : 0)
