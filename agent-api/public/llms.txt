@@ -1,0 +1,395 @@
+# IBEX agent API
+
+IBEX is a liquidity vault on Robinhood Chain (chain id 4663). This API lets a program read the vault's pools,
+a wallet's positions and its gas tank, and builds the unsigned transactions that open a position and close
+one. It never signs and never sends: you do, from your own address. It also builds the transactions that add funds to a
+position, that change a position's settings or its staking, that collect what a position has earned, and that
+top up or withdraw from your gas tank.
+
+## Before anything else
+
+- IBEX never asks for a private key, a seed phrase or a signature of a message. This API has no field that
+  can hold one. Anything that asks for one in IBEX's name is not IBEX.
+- Every answer is read from the chain at one block and says which: `chain.block` and `chain.blockTime`
+  (seconds). A value that could not be read is the word "unread". It is never a zero and never a guess. Treat
+  "unread" as "do not act on this"; ask again in a few seconds.
+- `chain.source` names the RPC endpoint the answer came from. An answer is that one endpoint's word: before you
+  act on it with money, check what matters against a source of your own.
+- Whole numbers too large for JSON are decimal strings. Token amounts are in the token's smallest unit: divide
+  by 10 to the power of its `decimals`.
+- The pools here are the vault's curated up. and Uniswap V3 pools. A position in any other pool is listed with
+  its settings and `"pool": null`.
+- At most 30 requests a minute from one IP address. Past that the answer is HTTP 429.
+- The vault itself: 0xb5f57050a16fa7054fdf59b241f34ac99b713369. Its contracts are verified on
+  robin.etherscan.io.
+
+## Leaving never depends on this API
+
+A position's owner can always withdraw by calling the vault directly, whatever this API answers:
+
+    withdraw(uint256 positionId, bool returnNFT) on 0xb5f57050a16fa7054fdf59b241f34ac99b713369
+    with returnNFT = false, sent from the position's owner
+
+The vault's own rules refuse a withdrawal only in the first minute after the deposit. Two things outside the
+vault can make one fail. A token that its issuer has paused makes it fail until the token is unpaused. A staked
+position whose gauge will not release it waits at least a day for IBEX to take it out, and longer if the gauge
+itself will not let go.
+
+After every withdrawal, compare your token balances with what you expected. If a token refuses the transfer to
+you at that moment, the withdrawal still succeeds and that token stays in the vault.
+
+The vault charges an exit fee of 1% on the principal a withdrawal pays (and an entry fee of 1% on what a
+deposit takes). It charges no exit fee while the vault is paused, or on a pool it has delisted. The live rates
+are `vault.entryFeeBps` and `vault.exitFeeBps` in the pools answer, in basis points.
+
+## GET /api/v1/pools
+
+No parameters. Answers:
+
+- `chain`: `{status, block, blockTime, source}`, or `{status: "unread", reasons}`.
+- `vault`: `address`, `paused`, `entryFeeBps`, `exitFeeBps`.
+- `recommendations`: `{status, generated}`: when IBEX's own job last wrote its band suggestions (seconds).
+  Older than a day they are not passed on: every `recommendation` is then "unread".
+- `pools`: one entry a pool:
+  - `poolId`: the vault's id for the pool. `venue`: "up" or "uni". `pool`: the pool's address.
+  - `token0`, `token1`: `{address, symbol, decimals}`. `tickSpacing`. `gauged`: whether the pool pays rewards
+    through a gauge.
+  - `listed`: false when the vault has delisted the pool (no new deposit; withdrawals stay open).
+  - `feeHundredthsOfBip`: the pool's swap fee; 500 is 0.05%.
+  - `sqrtPriceX96`, `tick`, `liquidity`: the pool's own state at the block.
+  - `recommendation`: for each of "conservative", "balanced" and "aggressive" that IBEX's job gives for the
+    pool, `{widthBps, delaySeconds}`: a band width and a rebalance delay. null when it gives none. These are
+    settings computed from the pool's recent history. They are not advice and promise nothing.
+
+Example:
+
+    curl https://api.ibex.farm/api/v1/pools
+
+## POST /api/v1/positions
+
+Body: `{"address": "0x…"}`, the wallet to read, and no other field. Answers:
+
+- `chain`: as above. `address`: the wallet, in lower case.
+- `gasTankWei`: the wallet's gas tank, which pays the keeper's transactions for its positions.
+  `gasTankMinWei`: the gas bank's floor. With a tank under it the keeper does nothing for the wallet's positions.
+- `positionCount`; `positions`: the first 50 in detail; `moreIds`: the ids of the rest.
+- Each position: `id`, `status` ("ok" or "unread"), `poolId`, `pool` (as in the pools answer, or null),
+  `strategy` ("spot", "curve", "bidAsk" or "limit"), `widthBps`, `delaySeconds`, `autoRebalance`,
+  `autoCompound`, `stopSet`, `depositTime`, `rebalances`, `lastRebalanceTime`, `rangeCount`.
+  - `staking`: the owner's choice to stake. It earns rewards only in a pool that is `gauged`.
+  - `parked`: IBEX's keeper has set the position aside as too small to manage. While it is parked the keeper
+    does nothing for it. `parkedList` says when that list was written; older than an hour it is not believed
+    and `parked` is "unread".
+- For a position in a pool of this API: `tick` (the pool's), `ranges` (each with `tokenId`, `tickLower`,
+  `tickUpper`, `liquidity`, `amount0`, `amount1`) and the totals `amount0`, `amount1`: what the ranges hold at
+  the pool's price, before the exit fee. Fees and rewards not yet collected are not in them.
+- `valueUsd` on such a position: `amount0` and `amount1` at the dollar prices of the depth answer below,
+  before the exit fee, without fees and rewards not yet collected. It is "unread" when a token has no dollar
+  price there, when no depth read is at hand yet (ask again a few seconds later), or when the pool's price
+  stands more than 200 ticks from its own five-minute average. `prices`: `{status, block, blockTime, source}`
+  names the depth read those prices came from: another block than `chain`, up to a minute older. `valueUsd`
+  is not IBEX's bookkeeping (`money` is) and not what a withdrawal would pay.
+- `money` on a position: IBEX's own bookkeeping in dollars, written about every half hour: `depositUsd`,
+  `paidOutUsd`, `gasUsd`, `readsUsd` (paid for price reads; nothing on the pools of this API), `priced`,
+  `asOfBlock`. null when there is no row yet.
+- `closed`: the wallet's closed positions, each with `depositUsd`, `receivedUsd`, `gasUsd`, `readsUsd`,
+  `resultUsd`, `opened`, `closed`, `how`.
+
+Example:
+
+    curl -X POST https://api.ibex.farm/api/v1/positions \
+      -H 'content-type: application/json' \
+      -d '{"address":"0x000000000000000000000000000000000000dEaD"}'
+
+## GET /api/v1/depth
+
+No parameters. One read of every pool, at one block of its own, kept for up to a minute. Answers:
+
+- `chain`: as above. `moveTicks`: 488, a price move of 5%. `averageSeconds`: 300. `minPriceDepthUsd`: 1000.
+- `pools`: one entry a pool, in the order of the pools answer, with `poolId`, `pool` and:
+  - `depthUsd`: the dollars a trade must bring to move the pool's price 5% from where it stands, the lesser
+    of up and down, counted through the liquidity that is in the pool at that block. It is 0 when one side
+    is empty. It is "unread", with a `reason`, when the pool could not be read ("pool unread"), when a price
+    it needs could not be read ("price unread"), or when a token of the pool has no dollar price here
+    ("no price").
+  - `spotTick`, `averageTick` (the pool's five-minute average) and `spotMinusAverageTicks`.
+- `tokens`: one entry a token, with `priced`: true, false or "unread". When true, `pricedThrough` is the
+  pool its dollar price is read through (null for USDG).
+
+How a dollar price is made: USDG counts as one dollar. Any other token is priced through its deepest pool
+with USDG, WETH or UP, at that pool's five-minute average, and only if that pool takes at least 1,000
+dollars to move 5%. WETH itself is priced only through USDG, and UP only through USDG or WETH. A token with
+no such pool has no dollar price here. A pool whose price stands more than 200 ticks (about 2%) from its own
+average gives none either: the price is then "unread".
+
+These figures are data, not a valuation: do not trade, lend or settle on them. The liquidity counted can be
+withdrawn in the next block, the answer can be a minute old, and a pool's average can be moved by someone
+who pays for five minutes of it. Liquidity lent for one block can also decide which pool a token is priced
+through. Nothing here ranks pools, and no build of this API reads these figures.
+
+Example:
+
+    curl https://api.ibex.farm/api/v1/depth
+
+## Transactions this API builds
+
+A build answer holds `transactions`, each `{to, data, value, chainId}`. You sign and send them yourself, in
+order, from the address you named. Before you sign, check each one against this table. A transaction outside
+it does not follow IBEX's rules: do not send it.
+
+| Call | `to` | `value` | `data` |
+|---|---|---|---|
+| withdraw | the vault | "0" | `withdraw(positionId, false)` for your own position, alone in the answer |
+| deposit | the vault | "0" | a deposit into a pool of the pools answer, no referral address, last in the answer |
+| add funds | the vault | "0" | `increaseLiquidity(positionId, amount0, amount1, deadline)`, your own position, last |
+| settings | the vault | "0" | `updateParameters(positionId, delay, width, autoRebalance, autoCompound)`, alone |
+| staking | the vault | "0" | `setStaking(positionId, stake)` for your own position, alone in the answer |
+| harvest | the vault | "0" | `harvest(positionId)` for your own position, alone in the answer |
+| claim | the vault | "0" | `claimStakingRewards(positionId)` for your own position, alone in the answer |
+| approve | a token of that pool | "0" | `approve(the vault, amount)`, before the action, at most once a token |
+| top-up | the gas bank | at most 0.05 ETH | `depositGas(your address)`: your own gas tank, alone in the answer |
+| tank withdrawal | the gas bank | "0" | `withdrawGas(amount)`: at most what your tank holds, alone in the answer |
+
+An approval's amount is exactly what the deposit or the added funds in the same answer take of that token. A
+tank withdrawal names no recipient: the gas bank pays the address that sends it. The gas bank is where
+the positions answer reads your tank from; its top-up is the only transaction that carries ETH. No answer
+holds an unlimited approval, an approval to any address but the vault, or a transfer.
+
+Every build answer also holds:
+
+- `simulation`: the transaction run from your address at `chain.block`, without sending it. `status` is one of
+  three words. "ok": it would have run at that block. "reverted": it would have failed; `error` is the
+  vault's own error name, four bytes when the failure is not one of the vault's, or null when the node gave no
+  reason. "unread": it could not be simulated; that says nothing either way.
+- `gas`: `estimate` (gas units), `baseFeeWei`, `needWei` (the estimate at twice the base fee) and `balanceWei`
+  (your ETH), or "unread".
+- `checks`: each check and how it came out: "ok", "warning" or "refused", with a `detail`.
+- `whatOkDoesNotMean`: fixed text on every build answer. Read it once; it does not change between answers.
+
+In every build body `address` is the wallet that will send the transactions. The zero address is refused (HTTP
+400).
+
+A refused build answers HTTP 422 with `error` and `checks`, and no transaction; the one exception is the gas
+tank top-up, below. An answer of one transaction that needs nothing sent before it is kept for two seconds:
+the same body asked again sooner gets the same answer. A refusal, a top-up and an answer with approvals are
+never kept, so asking again after you have sent something always reads the chain anew.
+
+## POST /api/v1/build/withdraw
+
+Body: `{"address": "0x…", "positionId": "53"}`: the position's owner and the position, and no other field.
+Answers the one transaction that closes the position and pays its tokens to its owner.
+
+- A withdrawal is refused for two reasons only, each read from the vault: the position belongs to another
+  address, or it has no owner (no such position, or already closed). When the vault could not be read the
+  transaction is built all the same and `checks` says so: an exit never waits for this API.
+- `summary`: `forecast` is "estimate" or "none". An estimate gives `principal0` and `principal1` (what the
+  ranges hold at the block's price), `exitFeeBps`, `exitFee0`, `exitFee1`, and `payout0`, `payout1`. It is a
+  forecast, not a floor: a withdrawal has no minimum payout and no deadline on chain. Fees and rewards not
+  yet collected are paid on top. A position in a pool outside this API gets no forecast; `note` says why.
+- `positionId`: the position, as a decimal string.
+
+Example:
+
+    curl -X POST https://api.ibex.farm/api/v1/build/withdraw \
+      -H 'content-type: application/json' \
+      -d '{"address":"0x000000000000000000000000000000000000dEaD","positionId":"53"}'
+
+## POST /api/v1/build/deposit
+
+Body, exactly these nine fields: `address` (your wallet), `poolId` (from the pools answer), `amount0` and
+`amount1` (decimal strings, in each token's smallest unit), `widthBps` (the band's width, 1 to 24000),
+`delaySeconds` (how long the price must stay out of the band before the keeper moves it, 0 to 604800),
+`autoRebalance`, `autoCompound`, `stake` (true or false). An amount of "0" on one side makes it a deposit of
+one token. You must already hold the tokens: this API wraps no ETH and swaps nothing.
+
+Answers the approvals your wallet still lacks, then the deposit. A first deposit is two round trips:
+
+1. Ask. The answer holds the approvals and the deposit, and its `simulation` is "unread": a deposit cannot be
+   simulated before its approvals are on chain. Its `gas` counts the approvals only.
+2. Send the approvals and wait until they have landed. Ask again with the same body. The answer now holds the
+   deposit alone, with a new deadline, its own gas, and a simulation that has run. Send that deposit.
+
+A deposit is refused (HTTP 422, no deposit transaction) whenever a check fails or could not be read: the pool
+is not in the list; the vault is paused or the pool delisted; the entry fee, your balances, your allowances or
+the price could not be read; your balance is short; the band would take under 25 dollars of your amounts; the
+simulation shows the deposit would fail (the answer names the failure); your ETH does not cover the gas. With
+a gas tank under `gasTankMinWei` the answer is refused too and holds one transaction, the top-up of 0.01 ETH:
+send it, wait until it has landed, then ask again.
+
+- `summary`: the pool and its tokens, `amount0`, `amount1`, `entryFeeBps`, `entryFeeMax0`, `entryFeeMax1` (the
+  most the entry fee can be), the settings as built, `band`, `takes0`, `takes1`, `deadline` (ten minutes
+  after `chain.blockTime`; the vault refuses the deposit after it) and `notes`.
+- The vault lays the band around the pool's recent average price when your transaction lands, takes what that
+  band needs of each token and returns the rest in the same transaction.
+- The vault makes the band a whole number of the pool's tick spacings, at least one. `band` shows the ticks it
+  would lay around this block's average price and `takes0`, `takes1` what that band would take of your
+  amounts: a forecast. A narrow band can take far less of one token than you offered.
+- At this block the band would lie beside the pool's price: the position would start out of range, take one
+  token only and earn no fees until the price enters it. (Said in `notes` for a deposit of two tokens when
+  `takes0` or `takes1` is "0".)
+- A band this narrow with no delay and auto-rebalance on is moved at nearly every price move. A move does not
+  swap, but each one is paid from your gas tank, up to 24 a day. (Said in `notes` for a band under two tick
+  spacings with `delaySeconds` 0.)
+- With auto-rebalance off the band stays where it is laid. Once the price leaves it, it earns nothing until
+  you move it or close it.
+- With staking off, a position in a gauged pool earns the pool's swap fees and none of the gauge's rewards.
+- This API claims no price check of its own on these pools. The vault's own average-price gate is what holds
+  a deposit when the pool's price is far from its recent average.
+- A deposit of one token is a range order beside the price. It is built with auto-rebalance off: a keeper
+  that re-centred it would undo it.
+- With staking on, a position in a gauged pool earns the gauge's rewards instead of the pool's swap fees, and
+  its exit can wait on the gauge. A deposit with staking on succeeds even if the stake itself failed: read the
+  position afterwards.
+- The 25 dollars are counted from the list's own pools at that block, only to refuse dust. They are not a
+  valuation, and no dollar figure is served.
+
+Example:
+
+    curl -X POST https://api.ibex.farm/api/v1/build/deposit \
+      -H 'content-type: application/json' \
+      -d '{"address":"0x000000000000000000000000000000000000dEaD","poolId":"0x…","amount0":"10000000000000000",
+           "amount1":"40000000","widthBps":1000,"delaySeconds":900,"autoRebalance":true,"autoCompound":false,
+           "stake":false}'
+
+## POST /api/v1/build/add-funds
+
+Body, exactly these four fields: `address` (your wallet), `positionId`, `amount0` and `amount1` (decimal
+strings, in each token's smallest unit; one of them may be "0"). It adds to the position's band as it stands and
+changes no setting. It works in two round trips as a deposit does: the approvals first, then, asked again once
+they have landed, the transaction alone with its simulation.
+
+Adding funds is refused (HTTP 422, no transaction) whenever a check fails or could not be read: the position
+could not be read, is not yours, is in a pool outside the pools answer or is not a plain band position; the
+vault is paused or the pool delisted; the entry fee, your balances or your allowances could not be read; your
+balance is short; the pool's price is more than ten tick spacings from its recent average; the position's band
+would take nothing of your amounts at this block's price; the simulation shows the call would fail (the answer
+names the failure); your ETH does not cover the gas. With the price inside the band, the band needs both
+tokens; outside it, only one of them. There is no minimum amount. A gas tank under the minimum is a warning
+here, not a refusal.
+
+- `summary`: the pool and its tokens, `amount0`, `amount1`, `entryFeeBps`, `entryFeeMax0`, `entryFeeMax1`,
+  `band`, `takes0`, `takes1`, `deadline` (ten minutes after `chain.blockTime`) and `notes`.
+- The vault adds to the position's band as it stands, takes what that band needs of each token at the pool's
+  price when your transaction lands and returns the rest in the same transaction. The entry fee is charged on
+  what it takes, so the fee shown is the most it can be.
+- `band` is the position's band and `takes0`, `takes1` what it would take of your amounts at this block's
+  price: a forecast.
+- At this block the pool's price is outside the position's band: the band would take one token only. (Said in
+  `notes` when you offer both tokens and `takes0` or `takes1` is "0".)
+- The vault refuses added funds while the pool's price is more than ten tick spacings from its recent average.
+- For a staked position, adding funds takes it out of the gauge, pays you the rewards earned so far and stakes
+  it again. The vault refuses the whole call if it cannot stake it again.
+
+## POST /api/v1/build/update-parameters
+
+Body, exactly these six fields: `address` (your wallet), `positionId`, `widthBps` (1 to 24000), `delaySeconds`
+(0 to 604800), `autoRebalance` and `autoCompound` (true or false). Answers one transaction. Refused (HTTP 422,
+no transaction) when the position could not be read, is not yours, is in a pool outside the pools answer or is
+not a plain band position; when the four settings are the position's already; when the simulation shows the call
+would fail (the answer names the failure); or when your ETH does not cover the gas. A gas tank under the minimum
+is a warning here, not a refusal.
+
+- `summary`: the pool, `before` and `after` (each with `widthBps`, `delaySeconds`, `autoRebalance`,
+  `autoCompound`) and `notes`.
+- This call writes all four settings at once: the ones you did not mean to change must be sent as they are.
+  `before` is what the vault holds now, `after` what it would hold.
+- This call changes the settings only. The band stays where it is; a new width is used the next time the band
+  is moved, as a whole number of the pool's tick spacings, at least one.
+- With auto-rebalance on the keeper moves the band to the price once the price has been outside it for the
+  delay. A band of one token placed to fill at a price is moved instead of being left to fill. (Said in `notes`
+  when the call turns auto-rebalance on.)
+- The notes of a deposit about a narrow band with no delay, about auto-rebalance off and about the keeper are
+  said here too, in the same words, when they apply to `after`.
+
+## POST /api/v1/build/staking
+
+Body, exactly these three fields: `address` (your wallet), `positionId` and `stake` (true or false). Answers
+one transaction. Refused (HTTP 422, no transaction) when the position could not be read, is not yours, is in a
+pool outside the pools answer or is not a plain band position; when the
+simulation shows the call would fail (the answer names the failure); or when your ETH does not cover the gas.
+
+Staking on is refused whenever a check fails or could not be read: the pool has no gauge, the vault is paused,
+the pool is delisted, the vault names another gauge for the pool, or the position is in the gauge already.
+Staking off is the way out of a gauge: it is refused only when a successful read says staking is off already
+and the position is not in the gauge, and it is built while the vault is paused or the pool delisted. In a
+pool for which this API names no gauge it is built with a warning, unless the vault says staking is off
+already.
+
+- `summary`: the pool, `stake`, `stakingSetBefore` (the choice the vault holds now), `inGaugeBefore` (whether
+  the gauge holds the position now; "unread" when it could not be read) and `notes`.
+- With staking on, the position earns the gauge's rewards instead of the pool's swap fees, and its exit can
+  wait on the gauge. The vault refuses this call if the gauge does not take the position.
+- With staking off, the position earns the pool's swap fees and none of the gauge's rewards. This call takes
+  it out of the gauge and pays you the rewards earned so far, and the keeper keeps it out from then on. The
+  vault refuses this call if the gauge does not release the position.
+
+## POST /api/v1/build/harvest
+
+Body, exactly these two fields: `address` (your wallet) and `positionId`. Answers one transaction that collects
+the swap fees of a position that is not in a gauge. Refused (HTTP 422, no transaction) when the position could
+not be read, is not yours, is in a pool outside the pools answer or is not a plain band position; when the
+position is in its gauge (its earnings are the gauge's rewards: use the claim); when the simulation shows the
+call would fail, which is also how you learn there are no fees to collect yet (`NoFeesToHarvest()`); or when
+your ETH does not cover the gas.
+
+- `summary`: the pool, its two tokens, `inGauge` and `notes`.
+- This collects the swap fees the position has earned so far and pays them to you. The band and what you
+  deposited are not touched.
+- This API does not forecast the amounts. The simulation says only whether there are fees to collect at this
+  block.
+- If a token refuses the transfer to you at that moment, that token stays in the vault and the call still
+  succeeds. Compare your balances afterwards.
+
+## POST /api/v1/build/claim
+
+Body, exactly these two fields: `address` (your wallet) and `positionId`. Answers one transaction that collects
+the rewards of a position that is in its gauge. Refused (HTTP 422, no transaction) when the position could not
+be read, is not yours, is in a pool outside the pools answer or is not a plain band position; when the gauge
+that holds it reports nothing earned yet; when the simulation shows the call would fail, which is also how you
+learn that no gauge holds the position (`NotStaked()`, or `NoRewardAdapter()` in a pool without a gauge: its
+swap fees are collected with a harvest); or when your ETH does not cover the gas.
+
+- `summary`: the pool, `inGauge`, `pendingRewards`, `rewardToken` (an address, or "unread") and `notes`.
+- This collects the rewards the position has earned in its gauge so far and pays them to you in the gauge's
+  reward token. The position stays in the gauge.
+- `pendingRewards` is what the gauge reports as earned at this block, in the smallest unit of `rewardToken`: a
+  forecast.
+- The note of a harvest about a token that refuses the transfer is said here too, in the same words.
+
+A harvest and a claim are refused only on what a successful read says. When the gauge could not be asked, the
+transaction is built with a warning and its simulation decides. Neither waits on a pause: the vault lets both
+through while it is paused. Like a withdrawal, neither depends on this API: the calls are
+`harvest(positionId)` and `claimStakingRewards(positionId)` on the vault, sent from your address.
+
+## POST /api/v1/build/tank-top-up
+
+Body, exactly these two fields: `address` (your wallet) and `amountWei` (a decimal string, from 1 to
+50000000000000000, which is 0.05 ETH). Answers one transaction, the only kind that carries ETH. Refused (HTTP
+422, no transaction) when the chain or your ETH could not be read, your ETH does not cover the top-up and its
+gas, or the simulation shows it would fail.
+
+- `summary`: `amountWei`, `tankWei` (your tank now), `tankAfterWei`, `gasTankMinWei` and `notes`.
+- The ETH goes to the tank of the `address` you gave, whoever sends the transaction, and only that address can
+  withdraw it: send it from that address. The keeper's work on its positions is paid from the tank, and what
+  is unused can be withdrawn at any time.
+
+## POST /api/v1/build/tank-withdraw
+
+Body, exactly these two fields: `address` (your wallet) and `amountWei` (a decimal string, at least 1). Answers
+one transaction. Refused (HTTP 422, no transaction) when your gas tank could not be read or holds less than the
+amount, the simulation shows it would fail, or your ETH does not cover the gas.
+
+- The gas bank pays the ETH to the address that sends this transaction: your own.
+- This leaves your gas tank under the minimum: a position with an empty tank gets no service until you top it
+  up. (Said in `notes` when it does.)
+- This empties your gas tank: your positions get no service until you top it up. (Said in `notes` when it
+  does.)
+
+Neither tank answer is ever kept: asked again, it reads the chain anew.
+
+## What this API is not
+
+It holds no funds and no keys, signs nothing, sends nothing, keeps no account and no session, and sets no
+cookie. The dollar figures are
+IBEX's bookkeeping, not a valuation to trade on. Providing liquidity can lose money: read
+https://ibex.farm/#/docs before depositing.

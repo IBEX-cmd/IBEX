@@ -1,0 +1,312 @@
+// Rule 8 of docs/design_agent_api.md, section 5: each builder against a local fork of the chain. It builds
+// through the same library the endpoint uses, SENDS the transactions from the wallet they were built for
+// (impersonated on the fork) and asserts the vault's state after. A local gate, on the Mac, never in Vercel's
+// build: it needs anvil and FORK_RPC (never printed). Its command and exit code go into the commit message.
+//   FORK_RPC=… node agent-api/tools/fork_run.mjs      (from the repository's root)
+import { spawn, execFileSync } from 'node:child_process'
+import { readAndSimulate } from '../lib/rpc.js'
+import { withdrawAnswer } from '../lib/withdraw_build.js'
+import { depositAnswer, TOP_UP_WEI } from '../lib/deposit_build.js'
+import { addFundsAnswer } from '../lib/funds_build.js'
+import { tankTopUpAnswer, tankWithdrawAnswer } from '../lib/tank_build.js'
+import { updateParametersAnswer, stakingAnswer } from '../lib/settings_build.js'
+import { harvestAnswer, claimAnswer } from '../lib/earnings_build.js'
+import { decodePosition } from '../lib/positions_read.js'
+import { responseShape, shapeOf } from '../lib/build.js'
+import { DIAMOND, GAS_BANK } from '../lib/addresses.js'
+import { POOLS, TOKENS } from '../lib/pools.js'
+
+const FORK = process.env.FORK_RPC
+if (!FORK) { console.log('FORK_RPC is not set'); process.exit(2) }
+const PORT = 8598, L = `http://127.0.0.1:${PORT}`
+const cast = (...a) => execFileSync('cast', [...a, '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const rpc = (m, ...p) => execFileSync('cast', ['rpc', m, ...p, '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+let n = 0, bad = 0
+const check = (what, ok, more = '') => { n++; if (!ok) bad++; console.log(ok ? 'ok   ' : 'FAIL ', what, more) }
+// the port must be free: another session's fork on it would be judged in place of ours (Checker, 2026-12-13)
+try { cast('block-number'); console.log(`port ${PORT} already answers: another fork is running there. Nothing was run.`); process.exit(2) } catch {}
+const anvil = spawn('anvil', ['--fork-url', FORK, '--port', String(PORT), '--silent'], { stdio: 'ignore' })
+const stop = () => { try { anvil.kill() } catch {} }
+process.on('exit', stop)
+try {
+  for (let i = 0; ; i++) { try { cast('block-number'); break } catch { if (i > 60) throw new Error('anvil did not start'); await new Promise((r) => setTimeout(r, 500)) } }
+  // a block with the clock's own time, so the head is fresh for the reader
+  const fresh = () => { rpc('evm_setNextBlockTimestamp', String(Math.floor(Date.now() / 1000))); rpc('evm_mine') }
+  const here = { endpoints: [{ name: 'fork', url: L, windowS: 30 }] }
+  const read = (stages, sims) => readAndSimulate(stages, sims, here)
+  const bal = (token, who) => BigInt(cast('call', token, 'balanceOf(address)(uint256)', who).split(' ')[0])
+  const send2 = (who, tx) => JSON.parse(execFileSync('cast', ['send', tx.to, tx.data, '--value', tx.value, '--from', who, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
+  const send = (who, tx) => JSON.parse(execFileSync('cast', ['send', tx.to, tx.data, '--from', who, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
+
+  // --- withdraw: the first open position found from the newest down, owned by a wallet, in a pool of the list
+  const next = Number(cast('call', DIAMOND, 'nextPositionId()(uint256)'))
+  let done = false
+  for (let id = next - 1; id > 0 && id > next - 60 && !done; id--) {
+    const owner = '0x' + cast('call', DIAMOND, 'getPosition(uint256)', String(id)).slice(2 + 64 + 24, 2 + 128)
+    if (/^0x0{40}$/.test(owner)) continue
+    fresh()
+    // asked twice: the first answer only makes anvil fetch the state it needs from the fork's source, which can
+    // take longer than the reader waits; the second is the one that is judged
+    await withdrawAnswer({ address: owner, positionId: String(id) }, { readAndSimulate: read })
+    fresh()
+    let a = await withdrawAnswer({ address: owner, positionId: String(id) }, { readAndSimulate: read })
+    if (a.status !== 200 || a.body.summary.forecast !== 'estimate') continue
+    done = true
+    const b = a.body, s = b.summary
+    console.log(`withdraw of position ${id}, pool ${s.pool}`)
+    check('the response is inside the table', responseShape(b.transactions).length === 1)
+    check('the simulation says ok', b.simulation.status === 'ok', JSON.stringify(b.simulation))
+    check('the gas was estimated', b.gas !== 'unread' && BigInt(b.gas.estimate) > 100000n)
+    const stranger = await withdrawAnswer({ address: '0x000000000000000000000000000000000000dEaD', positionId: String(id) }, { readAndSimulate: read })
+    check('a stranger is refused', stranger.status === 422 && stranger.body.error === 'the position belongs to another address')
+    rpc('anvil_impersonateAccount', owner); rpc('anvil_setBalance', owner, '0x56BC75E2D63100000')
+    const before = [bal(s.token0.address, owner), bal(s.token1.address, owner)]
+    const receipt = send(owner, b.transactions[0])
+    check('the transaction succeeded', receipt.status === '0x1')
+    check('the gas used is within the estimate', BigInt(receipt.gasUsed) <= BigInt(b.gas.estimate), `${BigInt(receipt.gasUsed)} of ${b.gas.estimate}`)
+    const got = [bal(s.token0.address, owner) - before[0], bal(s.token1.address, owner) - before[1]]
+    // the payout is the forecast, plus whatever fees were waiting; the price did not move on the fork
+    for (const k of [0, 1]) {
+      const want = BigInt(s[`payout${k}`]), cap = BigInt(s[`principal${k}`]) * 105n / 100n + 10n
+      check(`token${k}: paid at least the forecast and no more than the principal plus 5%`, got[k] >= want - 10n && got[k] <= cap, `forecast ${want}, paid ${got[k]}`)
+    }
+    const after = '0x' + cast('call', DIAMOND, 'getPosition(uint256)', String(id)).slice(2 + 64 + 24, 2 + 128)
+    check('the position is closed: it has no owner', /^0x0{40}$/.test(after))
+    fresh()
+    a = await withdrawAnswer({ address: owner, positionId: String(id) }, { readAndSimulate: read })
+    check('a second build for it is refused: no such position, or already closed', a.status === 422 && a.body.error === 'no such position, or already closed')
+  }
+  check('an open position in a pool of the list was found to test with', done)
+
+  // --- deposit: a fresh wallet, the deepest WETH / USDG pool of the list; top-up, approvals, deposit, then out
+  {
+    const sym = (a) => TOKENS[a].symbol
+    const P = POOLS.filter((p) => sym(p.token0) === 'WETH' && sym(p.token1) === 'USDG').map((p) => ({ p, liq: BigInt(cast('call', p.pool, 'liquidity()(uint128)').split(' ')[0]) })).sort((a, b) => (a.liq < b.liq ? 1 : -1))[0].p
+    const ME = '0x00000000000000000000000000000000000a6e47'
+    console.log(`deposit into ${P.pool} (${P.venue}) from a fresh wallet`)
+    rpc('anvil_setBalance', ME, '0xDE0B6B3A7640000'); rpc('anvil_impersonateAccount', ME)
+    // the pool itself holds both tokens: it hands the test wallet 0.05 WETH and 200 USDG
+    rpc('anvil_impersonateAccount', P.pool); rpc('anvil_setBalance', P.pool, '0xDE0B6B3A7640000')
+    const A0 = 5n * 10n ** 16n, A1 = 200n * 10n ** 6n
+    execFileSync('cast', ['send', P.token0, 'transfer(address,uint256)', ME, (2n * A0).toString(), '--from', P.pool, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+    execFileSync('cast', ['send', P.token1, 'transfer(address,uint256)', ME, (2n * A1).toString(), '--from', P.pool, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+    const body = { address: ME, poolId: P.poolId, amount0: A0.toString(), amount1: A1.toString(), widthBps: 1000, delaySeconds: 900, autoRebalance: true, autoCompound: false, stake: false }
+    const build = async (b = body) => { await depositAnswer(b, { readAndSimulate: read }); fresh(); return depositAnswer(b, { readAndSimulate: read }) }
+    const tank = () => BigInt(cast('call', GAS_BANK, 'tank(address)(uint256)', ME).split(' ')[0])
+    const posOf = (id) => decodePosition(cast('call', DIAMOND, 'getPosition(uint256)', String(id)))
+    fresh()
+    let a = await build()
+    check('an empty gas tank: refused, with the top-up and nothing else', a.status === 422 && a.body.transactions.length === 1 && shapeOf(a.body.transactions[0]).call === 'topUp' && shapeOf(a.body.transactions[0]).owner === ME, JSON.stringify(a.body).slice(0, 300))
+    check('the top-up succeeded', send2(ME, a.body.transactions[0]).status === '0x1')
+    check('the tank holds the top-up', tank() === TOP_UP_WEI)
+    a = await build()
+    check('then: two approvals and the deposit; the simulation waits for the approvals', a.status === 200 && a.body.transactions.length === 3 && a.body.simulation.status === 'unread', JSON.stringify(a.body).slice(0, 400))
+    responseShape(a.body.transactions, ME)
+    for (const t of a.body.transactions.slice(0, 2)) check(`an approval of exactly ${shapeOf(t).amount} succeeded`, send2(ME, t).status === '0x1')
+    a = await build()
+    // The vault refuses a two-token deposit while the pool's price is more than ten tick spacings from its
+    // five-minute average, and on this pool that is ten ticks: the market of that minute, not a fault (Checker,
+    // 2026-12-13). Nothing trades on the fork, so the average reaches the price within five real minutes: wait.
+    for (let i = 0; i < 12 && a.status === 422 && a.body.simulation?.error === 'TWAPSpotDivergence()'; i++) {
+      console.log('      the pool\'s price is away from its average (TWAPSpotDivergence, named by the build): waiting 30 s')
+      await new Promise((r) => setTimeout(r, 30_000)); a = await build()
+    }
+    if (a.status !== 200) throw new Error('the deposit build was refused: ' + a.body.error)
+    // a simulation the local fork did not answer in time says "unread": ask again, twice at most (an unread that
+    // stays is still a FAIL below)
+    for (let i = 0; i < 2 && a.status === 200 && a.body.simulation.status === 'unread' && a.body.transactions.length === 1; i++) a = await build()
+    check('asked again: the deposit alone, and its simulation says ok', a.status === 200 && a.body.transactions.length === 1 && a.body.simulation.status === 'ok', JSON.stringify(a.body.simulation) + JSON.stringify(a.body.checks))
+    const forecast = a.body.summary
+    const nextBefore = Number(cast('call', DIAMOND, 'nextPositionId()(uint256)'))
+    const before = [bal(P.token0, ME), bal(P.token1, ME)]
+    const receipt = send2(ME, a.body.transactions[0])
+    check('the deposit succeeded, within the gas estimate', receipt.status === '0x1' && BigInt(receipt.gasUsed) <= BigInt(a.body.gas.estimate), `${BigInt(receipt.gasUsed)} of ${a.body.gas.estimate}`)
+    const pos = posOf(nextBefore)
+    check('the new position: the caller owns it, in that pool, with the settings asked', pos.owner === ME && pos.poolId === P.poolId && pos.widthBps === 1000 && pos.delaySeconds === 900 && pos.autoRebalance === true && pos.autoCompound === false && pos.ranges.length === 1)
+    const took = [before[0] - bal(P.token0, ME), before[1] - bal(P.token1, ME)]
+    const fc = [BigInt(forecast.takes0), BigInt(forecast.takes1)]
+    check('the forecast of what the band takes is within 2% of what the vault took, both tokens', [0, 1].every((i) => { const d = took[i] > fc[i] ? took[i] - fc[i] : fc[i] - took[i]; return d * 50n <= took[i] }), `forecast ${fc} took ${took}`)
+    check('the vault took no more than the amounts, and something of both', took[0] > 0n && took[0] <= A0 && took[1] > 0n && took[1] <= A1, `took ${took}`)
+    check('nothing is left of the allowances the deposit used up, or only what it gave back', [P.token0, P.token1].every((tk) => BigInt(cast('call', tk, 'allowance(address,address)(uint256)', ME, DIAMOND).split(' ')[0]) === 0n))
+    check('the staking choice: off', cast('call', DIAMOND, 'stakingEnabled(uint256)(bool)', String(nextBefore)) === 'false')
+    // add funds to that position: approvals, then the call; the band takes what it forecast
+    const added = [0n, 0n]
+    {
+      const F0 = 10n ** 16n, F1 = 20n * 10n ** 6n
+      const fb = { address: ME, positionId: String(nextBefore), amount0: F0.toString(), amount1: F1.toString() }
+      const ask = async () => { await addFundsAnswer(fb, { readAndSimulate: read }); fresh(); return addFundsAnswer(fb, { readAndSimulate: read }) }
+      let f = await ask()
+      check('add funds: two exact approvals and the call; the simulation waits', f.status === 200 && f.body.transactions.length === 3 && f.body.simulation.status === 'unread', JSON.stringify(f.body).slice(0, 300))
+      if (f.status !== 200) throw new Error('the add-funds build was refused: ' + f.body.error)
+      responseShape(f.body.transactions, ME, P.poolId)
+      for (const t of f.body.transactions.slice(0, 2)) check(`an approval of exactly ${shapeOf(t).amount} succeeded`, send2(ME, t).status === '0x1')
+      f = await ask()
+      check('asked again: the call alone, and its simulation says ok', f.status === 200 && f.body.transactions.length === 1 && f.body.simulation.status === 'ok', JSON.stringify(f.body.simulation ?? f.body.error))
+      if (f.status !== 200) throw new Error('the add-funds build was refused: ' + f.body.error)
+      const liq = () => posOf(nextBefore).ranges[0]
+      const b0 = [bal(P.token0, ME), bal(P.token1, ME)], r0 = liq()
+      const rc = send2(ME, f.body.transactions[0])
+      check('the added funds went in, within the gas estimate', rc.status === '0x1' && BigInt(rc.gasUsed) <= BigInt(f.body.gas.estimate), `${BigInt(rc.gasUsed)} of ${f.body.gas.estimate}`)
+      const took2 = [b0[0] - bal(P.token0, ME), b0[1] - bal(P.token1, ME)], fc2 = [BigInt(f.body.summary.takes0), BigInt(f.body.summary.takes1)]
+      added[0] = took2[0]; added[1] = took2[1]
+      check('the vault took no more than the amounts', took2[0] <= F0 && took2[1] <= F1 && took2[0] + took2[1] > 0n, `took ${took2}`)
+      check('the forecast of what the band takes is within 2% of what the vault took', [0, 1].every((i) => { const d = took2[i] > fc2[i] ? took2[i] - fc2[i] : fc2[i] - took2[i]; return d * 50n <= took2[i] + 50n }), `forecast ${fc2} took ${took2}`)
+      check('the position is still the caller\'s, on the same band', posOf(nextBefore).owner === ME && liq().tickLower === r0.tickLower && liq().tickUpper === r0.tickUpper && f.body.summary.band.tickLower === r0.tickLower)
+      check('nothing is left of the allowances', [P.token0, P.token1].every((tk) => BigInt(cast('call', tk, 'allowance(address,address)(uint256)', ME, DIAMOND).split(' ')[0]) === 0n))
+      const str = await addFundsAnswer({ ...fb, address: '0x000000000000000000000000000000000000dEaD' }, { readAndSimulate: read })
+      check('a stranger adding to it: refused, no transaction', str.status === 422 && str.body.transactions === undefined && /another address/.test(str.body.error), str.body.error)
+    }
+    // one token: a range order, auto-rebalance off whatever was asked
+    a = await build({ ...body, amount0: '0', amount1: A1.toString() })
+    check('one token: one approval and the deposit', a.status === 200 && a.body.transactions.length === 2 && shapeOf(a.body.transactions[1]).call === 'depositOne' && a.body.summary.autoRebalance === false, JSON.stringify(a.body).slice(0, 300))
+    send2(ME, a.body.transactions[0])
+    a = await build({ ...body, amount0: '0', amount1: A1.toString() })
+    check('one token, asked again: simulation ok', a.status === 200 && a.body.transactions.length === 1 && a.body.simulation.status === 'ok', JSON.stringify(a.body.simulation))
+    if (a.status !== 200) throw new Error('the one-token deposit build was refused: ' + a.body.error)
+    check('the one-token deposit succeeded', send2(ME, a.body.transactions[0]).status === '0x1')
+    const pos2 = posOf(nextBefore + 1)
+    check('its position: the caller\'s, auto-rebalance off', pos2.owner === ME && pos2.autoRebalance === false)
+    // the guards on real state
+    a = await build({ ...body, amount0: (10n ** 30n).toString() })
+    check('more than the wallet holds: refused, no transaction', a.status === 422 && a.body.transactions === undefined && /short/.test(a.body.error), a.body.error)
+    a = await build({ ...body, amount0: '1000', amount1: '1000' })
+    check('under 25 dollars: refused', a.status === 422 && /25 dollars/.test(a.body.error), a.body.error)
+    // the settings of the first position: all four written, read back from the vault; the same again is refused
+    {
+      const rd = { readAndSimulate: read }, id = String(nextBefore), want = { widthBps: 1500, delaySeconds: 600, autoRebalance: true, autoCompound: true }
+      const ask = async (b) => { await updateParametersAnswer(b, rd); fresh(); return updateParametersAnswer(b, rd) }
+      fresh(); let u = await ask({ address: ME, positionId: id, ...want })
+      check('update parameters: one transaction, simulation ok, before and after', u.status === 200 && responseShape(u.body.transactions, ME)[0].call === 'updateParams' && u.body.simulation.status === 'ok'
+        && u.body.summary.before.widthBps === 1000 && u.body.summary.before.delaySeconds === 900 && u.body.summary.after.widthBps === 1500, JSON.stringify(u.body).slice(0, 300))
+      const rc = send2(ME, u.body.transactions[0]), p = posOf(nextBefore)
+      check('the vault holds the four settings asked, within the gas estimate', rc.status === '0x1' && BigInt(rc.gasUsed) <= BigInt(u.body.gas.estimate) && p.widthBps === 1500 && p.delaySeconds === 600 && p.autoRebalance === true && p.autoCompound === true, `${p.widthBps} ${p.delaySeconds} ${p.autoRebalance} ${p.autoCompound}`)
+      check('its band did not move', p.ranges[0].tickLower === pos.ranges[0].tickLower && p.ranges[0].tickUpper === pos.ranges[0].tickUpper)
+      fresh(); u = await ask({ address: ME, positionId: id, ...want })
+      check('the same settings again: refused, nothing to send', u.status === 422 && u.body.transactions === undefined && /already/.test(u.body.error), u.body.error)
+      fresh(); u = await ask({ address: '0x000000000000000000000000000000000000dEaD', positionId: id, ...want, widthBps: 900 })
+      check('a stranger\'s change of settings: refused', u.status === 422 && u.body.error === 'the position belongs to another address', u.body.error)
+      if (!P.rewardAdapter) { fresh(); u = await stakingAnswer({ address: ME, positionId: id, stake: true }, rd); check('staking in a pool without a gauge: refused', u.status === 422 && /no gauge/.test(u.body.error), u.body.error) }
+    }
+    // staking: a deposit with staking on into the gauged WETH / USDG pool, then out of the gauge and in again
+    let gauged = null
+    {
+      const rd = { readAndSimulate: read }
+      const GP = POOLS.find((p) => p.rewardAdapter && sym(p.token0) === 'WETH' && sym(p.token1) === 'USDG')
+      const gbody = { address: ME, poolId: GP.poolId, amount0: (15n * 10n ** 15n).toString(), amount1: (60n * 10n ** 6n).toString(), widthBps: 1000, delaySeconds: 900, autoRebalance: true, autoCompound: false, stake: true }
+      let d = await build(gbody)
+      if (d.status === 200 && d.body.transactions.length > 1) { for (const t of d.body.transactions.slice(0, -1)) send2(ME, t); d = await build(gbody) }
+      for (let i = 0; i < 12 && d.status === 422 && d.body.simulation?.error === 'TWAPSpotDivergence()'; i++) { console.log('      the gauged pool\'s price is away from its average: waiting 30 s'); await new Promise((r) => setTimeout(r, 30_000)); d = await build(gbody) }
+      for (let i = 0; i < 2 && d.status === 200 && d.body.simulation.status === 'unread' && d.body.transactions.length === 1; i++) d = await build(gbody)
+      if (d.status !== 200 || d.body.transactions.length !== 1) throw new Error('the deposit into the gauged pool was not built: ' + (d.body.error ?? 'approvals again'))
+      const gid = Number(cast('call', DIAMOND, 'nextPositionId()(uint256)'))
+      check(`a deposit with staking on into the gauged pool ${GP.pool} succeeded`, send2(ME, d.body.transactions[0]).status === '0x1' && posOf(gid).owner === ME)
+      const tid = posOf(gid).ranges[0].tokenId.toString()
+      const inGauge = () => cast('call', GP.rewardAdapter, 'isStaked(uint256)(bool)', tid) === 'true'
+      const chosen = () => cast('call', DIAMOND, 'stakingEnabled(uint256)(bool)', String(gid)) === 'true'
+      const ask = async (stake, who = ME) => { const b = { address: who, positionId: String(gid), stake }; await stakingAnswer(b, rd); fresh(); return stakingAnswer(b, rd) }
+      let k
+      if (!inGauge()) {
+        // the deposit's own stake did not take on the fork: the build offers it again
+        fresh(); k = await ask(true)
+        check('set on but not in the gauge: staking on is built, simulation ok', k.status === 200 && k.body.simulation.status === 'ok' && k.body.summary.inGaugeBefore === false, JSON.stringify(k.body).slice(0, 300))
+        send2(ME, k.body.transactions[0])
+      }
+      check('the position is in the gauge, and set to be', inGauge() && chosen())
+      fresh(); k = await ask(true)
+      check('staking on when it is staked already: refused', k.status === 422 && /already/.test(k.body.error), k.body.error)
+      fresh(); k = await ask(false, '0x000000000000000000000000000000000000dEaD')
+      check('a stranger\'s staking off: refused', k.status === 422 && k.body.error === 'the position belongs to another address', k.body.error)
+      fresh(); k = await ask(false)
+      check('staking off: one transaction, simulation ok', k.status === 200 && responseShape(k.body.transactions, ME)[0].call === 'setStaking' && k.body.simulation.status === 'ok' && k.body.summary.inGaugeBefore === true, JSON.stringify(k.body).slice(0, 300))
+      let rc = send2(ME, k.body.transactions[0])
+      check('it left the gauge and the choice is off, within the gas estimate', rc.status === '0x1' && BigInt(rc.gasUsed) <= BigInt(k.body.gas.estimate) && !inGauge() && !chosen(), `${BigInt(rc.gasUsed)} of ${k.body.gas.estimate}`)
+      fresh(); k = await ask(false)
+      check('staking off again: refused, nothing to send', k.status === 422 && /already/.test(k.body.error), k.body.error)
+      fresh(); k = await ask(true)
+      check('staking on: one transaction, simulation ok', k.status === 200 && shapeOf(k.body.transactions[0]).stake === true && k.body.simulation.status === 'ok', JSON.stringify(k.body).slice(0, 300))
+      rc = send2(ME, k.body.transactions[0])
+      check('it is in the gauge again and the choice is on, within the gas estimate', rc.status === '0x1' && BigInt(rc.gasUsed) <= BigInt(k.body.gas.estimate) && inGauge() && chosen(), `${BigInt(rc.gasUsed)} of ${k.body.gas.estimate}`)
+      gauged = { gid, tid, GP }
+    }
+    // harvest: nothing to collect on a position nobody has traded through; then a swap through its pool on the
+    // vault's own Uniswap router, and the fees it left are collected
+    {
+      const rd = { readAndSimulate: read }, id = String(nextBefore), DEAD = '0x000000000000000000000000000000000000dEaD'
+      const ask = async (f, b) => { await f(b, rd); fresh(); return f(b, rd) }
+      fresh(); let h = await ask(harvestAnswer, { address: ME, positionId: id })
+      check('harvest with no fees earned: refused by the vault\'s own name', h.status === 422 && h.body.simulation?.error === 'NoFeesToHarvest()' && h.body.transactions === undefined, h.body.error)
+      const router = cast('call', DIAMOND, 'zapRoute(address)(address,uint8)', P.positionAdapter).split('\n')[0].trim(), poolFee = cast('call', P.pool, 'fee()(uint24)').split(' ')[0]
+      const swapIn = 2n * 10n ** 16n
+      execFileSync('cast', ['send', P.token0, 'approve(address,uint256)', router, swapIn.toString(), '--from', ME, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+      execFileSync('cast', ['send', router, 'exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))', `(${P.token0},${P.token1},${poolFee},${ME},${swapIn},0,0)`, '--from', ME, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+      fresh(); h = await ask(harvestAnswer, { address: ME, positionId: id })
+      check('after a swap through the pool: harvest is one transaction, simulation ok', h.status === 200 && responseShape(h.body.transactions, ME)[0].call === 'harvest' && h.body.simulation.status === 'ok' && h.body.summary.inGauge !== true, JSON.stringify(h.body).slice(0, 300))
+      if (h.status !== 200) throw new Error('the harvest build was refused: ' + h.body.error)
+      const b0 = [bal(P.token0, ME), bal(P.token1, ME)], before = posOf(nextBefore)
+      const rc = send2(ME, h.body.transactions[0])
+      const got = [bal(P.token0, ME) - b0[0], bal(P.token1, ME) - b0[1]], after = posOf(nextBefore)
+      check('the harvest paid the swap\'s fee token to the caller and nothing was taken, within the gas estimate', rc.status === '0x1' && BigInt(rc.gasUsed) <= BigInt(h.body.gas.estimate) && got[0] > 0n && got[1] >= 0n, `paid ${got}; ${BigInt(rc.gasUsed)} of ${h.body.gas.estimate}`)
+      check('the band is where it was', after.ranges[0].tickLower === before.ranges[0].tickLower && after.ranges[0].tickUpper === before.ranges[0].tickUpper && after.ranges[0].tokenId === before.ranges[0].tokenId)
+      fresh(); h = await ask(harvestAnswer, { address: ME, positionId: id })
+      check('harvest again: refused, nothing left to collect', h.status === 422 && h.body.simulation?.error === 'NoFeesToHarvest()', h.body.error)
+      fresh(); h = await ask(harvestAnswer, { address: DEAD, positionId: id })
+      check('a stranger\'s harvest: refused', h.status === 422 && h.body.error === 'the position belongs to another address', h.body.error)
+      fresh(); h = await ask(claimAnswer, { address: ME, positionId: id })
+      check('a claim for a position that is in no gauge: refused by the vault\'s own name', h.status === 422 && h.body.transactions === undefined && /NoRewardAdapter|NotStaked|not in a gauge/.test(h.body.error), h.body.error)
+      // the staked position: its fees are the gauge's, and its rewards are claimed
+      const g = String(gauged.gid)
+      fresh(); h = await ask(harvestAnswer, { address: ME, positionId: g })
+      check('harvest for the position in its gauge: refused, pointed to the claim', h.status === 422 && /claim/.test(h.body.error) && h.body.transactions === undefined, h.body.error)
+      fresh(); h = await ask(claimAnswer, { address: DEAD, positionId: g })
+      check('a stranger\'s claim: refused', h.status === 422 && h.body.error === 'the position belongs to another address', h.body.error)
+      const pending = () => BigInt(cast('call', gauged.GP.rewardAdapter, 'pendingRewards(uint256)(uint256)', gauged.tid).split(' ')[0])
+      for (let i = 0; i < 6 && pending() === 0n; i++) { await new Promise((r) => setTimeout(r, 5000)); fresh() }
+      fresh(); h = await ask(claimAnswer, { address: ME, positionId: g })
+      if (pending() === 0n) {
+        // a run that did not send a paying claim is not a pass (Checker, 2026-12-13)
+        check('NOT RUN: the gauge reports nothing earned for the fork\'s staked position after 30 s, so a claim that pays was not sent', false)
+        check('claim with nothing earned: refused, nothing to send', h.status === 422 && /nothing to claim/.test(h.body.error), h.body.error)
+      } else {
+        check('claim for the staked position: one transaction, simulation ok, the gauge\'s figure as forecast', h.status === 200 && responseShape(h.body.transactions, ME)[0].call === 'claim' && h.body.simulation.status === 'ok' && BigInt(h.body.summary.pendingRewards) > 0n, JSON.stringify(h.body).slice(0, 300))
+        if (h.status !== 200) throw new Error('the claim build was refused: ' + h.body.error)
+        const rt = cast('call', gauged.GP.rewardAdapter, 'rewardToken()(address)')
+        check('the reward token named is the gauge\'s', h.body.summary.rewardToken === rt.toLowerCase())
+        const r0 = bal(rt, ME), rc2 = send2(ME, h.body.transactions[0]), paid = bal(rt, ME) - r0
+        check('the claim paid at least the forecast in the reward token, within the gas estimate', rc2.status === '0x1' && BigInt(rc2.gasUsed) <= BigInt(h.body.gas.estimate) && paid >= BigInt(h.body.summary.pendingRewards), `forecast ${h.body.summary.pendingRewards} paid ${paid}; ${BigInt(rc2.gasUsed)} of ${h.body.gas.estimate}`)
+        check('the position is still in its gauge', cast('call', gauged.GP.rewardAdapter, 'isStaked(uint256)(bool)', gauged.tid) === 'true')
+      }
+    }
+    // and out again through the withdraw build, a minute later
+    fresh()
+    const early = await withdrawAnswer({ address: ME, positionId: String(nextBefore + 1) }, { readAndSimulate: read })
+    check('a withdrawal in the first minute: built, and the simulation names the vault\'s refusal', early.status === 200 && early.body.simulation.status === 'reverted' && early.body.simulation.error === 'MinimumHoldTimeNotMet()', JSON.stringify(early.body.simulation))
+    // the fork's clock is the wall clock (the reader refuses a head from the future), so the minute is waited out
+    await new Promise((r) => setTimeout(r, 62_000)); fresh()
+    await withdrawAnswer({ address: ME, positionId: String(nextBefore) }, { readAndSimulate: read }); fresh()
+    const w = await withdrawAnswer({ address: ME, positionId: String(nextBefore) }, { readAndSimulate: read })
+    check('the withdraw build for the new position: simulation ok', w.status === 200 && w.body.simulation.status === 'ok', JSON.stringify(w.body.simulation))
+    const b4 = [bal(P.token0, ME), bal(P.token1, ME)]
+    check('the withdrawal succeeded', send2(ME, w.body.transactions[0]).status === '0x1')
+    const back = [bal(P.token0, ME) - b4[0], bal(P.token1, ME) - b4[1]]
+    check('it paid the forecast', back[0] >= BigInt(w.body.summary.payout0) - 10n && back[1] >= BigInt(w.body.summary.payout1) - 10n, `forecast ${w.body.summary.payout0}, ${w.body.summary.payout1}; paid ${back}`)
+    check('both fees were charged: less came back than went in, the added funds counted', back[0] < took[0] + added[0] || back[1] < took[1] + added[1], `back ${back}, in ${[took[0] + added[0], took[1] + added[1]]}`)
+    // the gas tank: a top-up of 0.002 ETH, then everything out
+    {
+      const rd = { readAndSimulate: read }, T = 2n * 10n ** 15n, t0 = tank()
+      fresh(); let g = await tankTopUpAnswer({ address: ME, amountWei: T.toString() }, rd)
+      check('tank top-up: one transaction into the caller\'s own tank, simulation ok', g.status === 200 && responseShape(g.body.transactions, ME)[0].call === 'topUp' && g.body.simulation.status === 'ok', JSON.stringify(g.body).slice(0, 300))
+      check('the top-up succeeded and the tank grew by exactly it', send2(ME, g.body.transactions[0]).status === '0x1' && tank() === t0 + T && g.body.summary.tankAfterWei === (t0 + T).toString())
+      fresh(); g = await tankWithdrawAnswer({ address: ME, amountWei: (t0 + T + 1n).toString() }, rd)
+      check('more than the tank holds: refused, no transaction', g.status === 422 && g.body.transactions === undefined, g.body.error)
+      fresh(); g = await tankWithdrawAnswer({ address: ME, amountWei: (t0 + T).toString() }, rd)
+      check('the whole tank: one transaction, simulation ok, and the answer says what it costs', g.status === 200 && responseShape(g.body.transactions, ME)[0].call === 'tankWithdraw' && g.body.simulation.status === 'ok' && g.body.summary.notes.length === 2, JSON.stringify(g.body).slice(0, 300))
+      const e0 = BigInt(cast('balance', ME))
+      const rc = send2(ME, g.body.transactions[0])
+      const paid = BigInt(cast('balance', ME)) - e0
+      check('the withdrawal succeeded: the tank is empty and the ETH came to the caller', rc.status === '0x1' && tank() === 0n && paid > t0 + T - 10n ** 15n && paid <= t0 + T, `paid ${paid} of ${t0 + T}`)
+    }
+  }
+} catch (e) { bad++; console.log('FAIL  the run itself:', String(e && e.message).replace(/https?:\/\/\S+/g, '<url>')) }
+stop()
+console.log(bad ? `${bad} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
+process.exit(bad ? 1 : 0)

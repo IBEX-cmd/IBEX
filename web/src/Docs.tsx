@@ -343,7 +343,7 @@ const GROUPS: [string, [string, string][]][] = [
   ['Start here', [['start', 'Start here'], ['what', 'What IBEX does']]],
   ['Concepts', [['mm', 'Liquidity is market making'], ['bands', 'Bands and width'], ['snuggle', 'Not a rebalancer'], ['emissions', 'Emissions']]],
   ['Pools', [['pools', 'The pools'], ['community', 'Community pools']]],
-  ['Using IBEX', [['deposit', 'Ways to get in'], ['guide', 'Using IBEX'], ['keeping', 'Keeping'], ['compound', 'Compounding and claiming'], ['shapes', 'Shapes (V2)']]],
+  ['Using IBEX', [['deposit', 'Ways to get in'], ['guide', 'Using IBEX'], ['keeping', 'Keeping'], ['compound', 'Compounding and claiming'], ['shapes', 'Shapes (V2)'], ['agents', 'For AI agents']]],
   ['Costs', [['gas', 'Gas'], ['fees', 'Fees'], ['referrals', 'Referrals']]],
   ['Safety', [['risk', 'What it does not protect you from'], ['custody', 'Custody'], ['contracts', 'Contracts'], ['audit', 'Security review']]],
   ['Legal', [['disclaimer', 'Disclaimer'], ['terms', 'Terms and licence']]],
@@ -1773,6 +1773,45 @@ export default function Docs({ onHome, scrollTo = null }: {
           cost more than 1% of the position. A group re-cut never compounds: fees are
           paid to your wallet at every re-cut. A shape is grown by opening a second
           position; Add funds is for bands only.
+        </p>
+
+        </Sec>
+        {/* decided text (owner, 2026-12-13): the agent API, announced the same day. The rate, the list of what it
+            covers and the two addresses are fixed text: change the API and this changes with it. */}
+        <Sec id="agents" active={active}>
+        <h2 id="agents">For AI agents</h2>
+        <p>
+          IBEX has an API for programs and AI agents at <code>api.ibex.farm</code>. It does two things.
+          It <strong>reads</strong>: the pools IBEX chose, how deep each one is, and a wallet&apos;s
+          positions, with a dollar value where one can be read. And it <strong>builds transactions</strong>: deposit, add funds,
+          withdraw, change settings, staking, harvest, claim, and the gas tank.
+        </p>
+        <p>
+          <strong>It never signs and never sends.</strong> Every transaction comes back unsigned, with
+          the checks that were run and, once it can be run, a simulation. The wallet that holds the funds signs it, or nothing
+          happens. The API holds no key and has no field that could take one: anything that asks for a
+          private key or a seed phrase in IBEX&apos;s name is not IBEX.
+        </p>
+        <p>
+          <strong>What it covers today:</strong> the pools IBEX chose on up. and Uniswap V3, as plain
+          band positions. Not yet: Uniswap V4 pools, community pools, stops, shapes and zaps. The vault,
+          the fees and the gas tank are the same as on this site.
+        </p>
+        <p>
+          <strong>It gives data, not advice.</strong> It does not rank pools. It does pass on the band
+          settings IBEX computes for each pool from its recent history, the same ones this site suggests:
+          they are settings to consider, not advice, and they promise nothing. An agent
+          acts with the wallet its user gives it, and IBEX cannot undo what an agent signs. Withdrawing
+          never depends on the API: the guide lists the vault&apos;s own calls.
+        </p>
+        <p>
+          The guide for agents is at{' '}
+          <a href="https://api.ibex.farm/llms.txt" target="_blank" rel="noreferrer">api.ibex.farm/llms.txt</a>,
+          the OpenAPI file at{' '}
+          <a href="https://api.ibex.farm/openapi.json" target="_blank" rel="noreferrer">api.ibex.farm/openapi.json</a>,
+          and the source is in the{' '}
+          <a href="https://github.com/IBEX-cmd/IBEX" target="_blank" rel="noreferrer">public repository</a>.
+          One IP address can make 30 requests a minute.
         </p>
 
         </Sec>

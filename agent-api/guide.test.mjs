@@ -1,0 +1,115 @@
+// The agent guide against the code: public/llms.txt and public/openapi.json name exactly the endpoints under
+// api/, every field the two answers have, and the API's own addresses. No network: part of npm run build.
+import { readFileSync, readdirSync } from 'node:fs'
+import { poolsAnswer } from './lib/pools_read.js'
+import { positionsAnswer } from './lib/positions_read.js'
+import { DIAMOND, CHAIN_ID } from './lib/addresses.js'
+import { withdrawAnswer } from './lib/withdraw_build.js'
+import { DEPOSIT_NOTES } from './lib/deposit_build.js'
+import { ADD_NOTES } from './lib/funds_build.js'
+import { TANK_NOTES } from './lib/tank_build.js'
+import { SETTINGS_NOTES, STAKING_NOTES } from './lib/settings_build.js'
+import { HARVEST_NOTES, CLAIM_NOTES } from './lib/earnings_build.js'
+let n = 0, fails = 0
+const check = (name, ok, detail = '') => { n++; if (!ok) { fails++; console.log(`FAIL  ${name} ${detail}`) } }
+const here = (p) => new URL(p, import.meta.url)
+const guide = readFileSync(here('public/llms.txt'), 'utf8'), api = JSON.parse(readFileSync(here('public/openapi.json'), 'utf8'))
+const files = readdirSync(here('api/v1/'), { recursive: true }).map(String).filter((f) => f.endsWith('.js')).map((f) => '/api/v1/' + f.slice(0, -3).split('\\').join('/')).sort()
+check('the OpenAPI file names exactly the endpoints under api/', Object.keys(api.paths).sort().join() === files.join(), Object.keys(api.paths).join())
+const GETS = ['/api/v1/pools', '/api/v1/depth']
+check('pools and depth are GET only, positions is POST only', GETS.every((g) => Object.keys(api.paths[g]).join() === 'get') && Object.keys(api.paths['/api/v1/positions']).join() === 'post')
+for (const f of files) check(`the guide describes ${f}`, guide.includes(`## ${GETS.includes(f) ? 'GET' : 'POST'} ${f}\n`))
+check('the guide and the OpenAPI file give one address for the API, api.ibex.farm', api.servers.length === 1 && api.servers[0].url === 'https://api.ibex.farm' && guide.split(api.servers[0].url + '/api/').length === 6 && !(guide + JSON.stringify(api)).includes('vercel.app'))
+check('the vault\'s address in the guide is the API\'s own', guide.split(DIAMOND).length === 3 && guide.includes(`chain id ${CHAIN_ID}`))
+check('the guide says IBEX never asks for a key', guide.includes('never asks for a private key, a seed phrase or a signature of a message'))
+check('the guide says whose limit the 30 a minute is, and the two exceptions the vault has', guide.includes('from one IP address') && guide.includes("The vault's own rules refuse a withdrawal only in the first minute after the deposit") && guide.includes('A token that its issuer has paused makes it fail until the token is unpaused') && guide.includes('whose gauge will not release it waits at least a day for IBEX to take it out, and longer if the gauge\nitself will not let go') && guide.includes('After every withdrawal, compare your token balances') && guide.includes('An answer is that one endpoint\'s word') && guide.includes('no exit fee while the vault is paused, or on a pool it has delisted') && Math.max(...guide.split('\n').map((l) => l.length)) <= 120)
+check('the guide prints the raw withdraw call', guide.includes('withdraw(uint256 positionId, bool returnNFT)'))
+check('neither file holds a long hex or markup', !/0x[0-9a-fA-F]{64}/.test(guide + JSON.stringify(api)) && !/<script|<html/i.test(guide))
+// every field of a real answer is in the OpenAPI schema and in the guide
+const stub = { now: () => 0, readAt: async () => ({ status: 'unread', reasons: [] }), readStages: async () => ({ status: 'unread', reasons: [] }), readFile: async () => ({ status: 'unread', reason: 'x' }) }
+const pools = await poolsAnswer(stub), positions = await positionsAnswer('0x' + '1'.repeat(40), stub)
+const schemaOf = (path, m) => api.paths[path][m].responses['200'].content['application/json'].schema
+const P = schemaOf('/api/v1/pools', 'get'), Q = schemaOf('/api/v1/positions', 'post')
+check('the pools answer\'s parts are the schema\'s', Object.keys(pools).sort().join() === Object.keys(P.properties).sort().join())
+check('a pool\'s fields are the schema\'s', Object.keys(pools.pools[0]).sort().join() === Object.keys(P.properties.pools.items.properties).sort().join())
+check('the positions answer\'s parts are the schema\'s', Object.keys(positions).sort().join() === Object.keys(Q.properties).sort().join())
+for (const k of [...Object.keys(pools), ...Object.keys(pools.vault), ...Object.keys(pools.pools[0]), ...Object.keys(positions)].filter((k) => k !== 'chainId'))
+  check(`the guide names the field ${k}`, guide.includes('`' + k + '`') || guide.includes('`' + k + '`:'), k)
+const posFields = Object.keys(Q.properties.positions.oneOf[0].items.properties)
+for (const k of posFields) check(`the guide names the position field ${k}`, guide.includes('`' + k + '`'), k)
+// the build answer: its parts are the schema's and the guide's, and the guide prints the table's row for it
+{
+  const w = (await withdrawAnswer({ address: '0x' + '1'.repeat(40), positionId: '53' }, { readAndSimulate: async () => ({ status: 'unread', reasons: [] }) })).body
+  const B = schemaOf('/api/v1/build/withdraw', 'post')
+  check('the withdraw build answer\'s parts are the schema\'s', Object.keys(w).sort().join() === Object.keys(B.properties).sort().join())
+  for (const k of [...Object.keys(w), ...Object.keys(B.properties.summary.properties).filter((k) => !/^token|^pool$/.test(k)), ...Object.keys(B.properties.gas.oneOf[0].properties)].filter((k) => k !== 'chainId' && k !== 'address'))
+    check(`the guide names the build field ${k}`, guide.includes('`' + k + '`'), k)
+  check('the build body allows its two fields and nothing else', api.paths['/api/v1/build/withdraw'].post.requestBody.content['application/json'].schema.additionalProperties === false)
+  check('the guide prints the table\'s row for a withdrawal, the three words and the two refusals', guide.includes('| withdraw | the vault | "0" | `withdraw(positionId, false)`')
+    && ['"ok"', '"reverted": it would have failed', '"unread"', 'null when the node gave no\n  reason'].every((x) => guide.includes(x)) && guide.includes('belongs to another\n  address') && guide.includes('no such position, or already closed'))
+  check('the guide says the API never signs or sends', guide.replace(/\s+/g, ' ').includes('It never signs and never sends') && guide.includes('signs nothing, sends nothing'))
+}
+// the deposit build: the schema's summary is named in the guide, the table's rows are printed, the notes are the code's
+{
+  const D = schemaOf('/api/v1/build/deposit', 'post')
+  for (const k of ['entryFeeBps', 'entryFeeMax0', 'entryFeeMax1', 'deadline', 'notes', 'amount0', 'amount1', 'widthBps', 'delaySeconds', 'autoRebalance', 'autoCompound', 'stake', 'poolId', 'address'])
+    check(`the guide names the deposit field ${k}`, guide.includes('`' + k + '`') && (k in D.properties.summary.properties || k === 'address'), k)
+  check('the deposit body allows its nine fields and nothing else', api.paths['/api/v1/build/deposit'].post.requestBody.content['application/json'].schema.additionalProperties === false
+    && api.paths['/api/v1/build/deposit'].post.requestBody.content['application/json'].schema.required.length === 9)
+  check('the guide prints the table\'s rows for a deposit, an approval and a top-up', ['| deposit | the vault | "0" |', '| approve | a token of that pool | "0" |', '| top-up | the gas bank | at most 0.05 ETH |'].every((x) => guide.includes(x)))
+  const flat = guide.replace(/\s+/g, ' ')
+  for (const [k, text] of Object.entries(DEPOSIT_NOTES).filter(([k]) => !['keeper', 'forecast', 'staking', 'afterStake'].includes(k))) check(`the guide carries the answer's note "${k}" word for word`, flat.includes(text))
+  check('the guide says a first deposit is two round trips, and when a deposit is refused', flat.includes('A first deposit is two round trips') && flat.includes('whenever a check fails or could not be read') && flat.includes('under 25 dollars') && flat.includes('wait until they have landed') && flat.includes('the answer names the failure'))
+  check('the guide says what is kept and what never is', flat.includes('A refusal, a top-up and an answer with approvals are never kept'))
+  for (const k of ['band', 'takes0', 'takes1']) check(`the guide names the deposit field ${k}`, guide.includes('`' + k + '`') && k in D.properties.summary.properties)
+}
+// add funds and the gas tank: the table's rows, the notes word for word, the bodies
+{
+  const flat = guide.replace(/\s+/g, ' ')
+  check('the guide prints the table\'s rows for added funds and a tank withdrawal', ['| add funds | the vault | "0" |', '| tank withdrawal | the gas bank | "0" |'].every((x) => guide.includes(x)))
+  for (const [k, text] of [...Object.entries(ADD_NOTES), ...Object.entries(TANK_NOTES)]) check(`the guide carries the note "${k}" word for word`, flat.includes(text))
+  const body = (p) => api.paths[p].post.requestBody.content['application/json'].schema
+  check('the add-funds body allows its four fields and nothing else', body('/api/v1/build/add-funds').additionalProperties === false && body('/api/v1/build/add-funds').required.join() === 'address,positionId,amount0,amount1')
+  for (const p of ['/api/v1/build/tank-top-up', '/api/v1/build/tank-withdraw']) check(`${p}: its two fields and nothing else`, body(p).additionalProperties === false && body(p).required.join() === 'address,amountWei' && guide.includes('`amountWei`'))
+  check('the guide says when added funds are refused, that there is no minimum, and that the tank answers are never kept', flat.includes('There is no minimum amount') && flat.includes('A gas tank under the minimum is a warning here, not a refusal') && flat.includes('Neither tank answer is ever kept'))
+  for (const k of ['tankWei', 'tankAfterWei']) check(`the guide names the tank field ${k}`, guide.includes('`' + k + '`'))
+}
+// update parameters and staking: the table's rows, the notes word for word, the bodies
+{
+  const flat = guide.replace(/\s+/g, ' ')
+  check('the guide prints the table\'s rows for settings and staking', ['| settings | the vault | "0" | `updateParameters(positionId, delay, width, autoRebalance, autoCompound)`', '| staking | the vault | "0" | `setStaking(positionId, stake)`'].every((x) => guide.includes(x)))
+  for (const [k, text] of [...Object.entries(SETTINGS_NOTES), ...Object.entries(STAKING_NOTES)]) check(`the guide carries the note "${k}" word for word`, flat.includes(text))
+  const body = (p) => api.paths[p].post.requestBody.content['application/json'].schema
+  check('the settings body allows its six fields and nothing else', body('/api/v1/build/update-parameters').additionalProperties === false && body('/api/v1/build/update-parameters').required.join() === 'address,positionId,widthBps,delaySeconds,autoRebalance,autoCompound')
+  check('the staking body allows its three fields and nothing else', body('/api/v1/build/staking').additionalProperties === false && body('/api/v1/build/staking').required.join() === 'address,positionId,stake')
+  check('the guide says staking off is the way out and is built while the vault is paused', flat.includes('Staking off is the way out of a gauge') && flat.includes('it is built while the vault is paused or the pool delisted'))
+  check('the guide says the same settings again are refused', flat.includes('when the four settings are the position\'s already'))
+  for (const k of ['stakingSetBefore', 'inGaugeBefore', 'before', 'after']) check(`the guide names the field ${k}`, guide.includes('`' + k + '`'))
+}
+// harvest and claim: the table's rows, the notes word for word, the bodies
+{
+  const flat = guide.replace(/\s+/g, ' ')
+  check('the guide prints the table\'s rows for a harvest and a claim', ['| harvest | the vault | "0" | `harvest(positionId)`', '| claim | the vault | "0" | `claimStakingRewards(positionId)`'].every((x) => guide.includes(x)))
+  for (const [k, text] of [...Object.entries(HARVEST_NOTES), ...Object.entries(CLAIM_NOTES)]) check(`the guide carries the note "${k}" word for word`, flat.includes(text))
+  for (const p of ['/api/v1/build/harvest', '/api/v1/build/claim']) { const b = api.paths[p].post.requestBody.content['application/json'].schema
+    check(`${p}: its two fields and nothing else`, b.additionalProperties === false && b.required.join() === 'address,positionId' && Object.keys(b.properties).sort().join() === 'address,positionId') }
+  check('the guide says how an agent learns there is nothing to harvest, and that neither waits on a pause', guide.includes('`NoFeesToHarvest()`') && flat.includes('when the gauge that holds it reports nothing earned yet') && guide.includes('`NotStaked()`, or `NoRewardAdapter()` in a pool without a gauge') && flat.includes('the vault lets both through while it is paused') && flat.includes('neither depends on this API: the calls are `harvest(positionId)` and `claimStakingRewards(positionId)` on the vault'))
+  for (const k of ['inGauge', 'pendingRewards', 'rewardToken']) check(`the guide names the field ${k}`, guide.includes('`' + k + '`'))
+}
+check('the guide and every build body say the zero address is refused', guide.includes('The zero address is refused (HTTP\n400).') && Object.entries(api.paths).filter(([k]) => k.includes('/build/')).every(([, v]) => /zero address is refused/.test(v.post.requestBody.content['application/json'].schema.properties.address.description)))
+check('the request body allows the address and nothing else', api.paths['/api/v1/positions'].post.requestBody.content['application/json'].schema.additionalProperties === false)
+{
+  // depth and the dollar value: the figures the code serves, and what they are not
+  const d = await import('./lib/depth.js')
+  const flat = guide.replace(/\s+/g, ' ')
+  const D = api.paths['/api/v1/depth'].get.responses['200'].content['application/json'].schema
+  check('the depth schema names the answer\'s parts and its three constants', D.required.join() === 'chainId,chain,moveTicks,averageSeconds,minPriceDepthUsd,tokens,pools' && D.properties.moveTicks.const === d.MOVE_TICKS && D.properties.averageSeconds.const === d.WINDOW_S && D.properties.minPriceDepthUsd.const === Number(d.MIN_REF_USD))
+  check('the guide gives the same three figures and the drift limit', guide.includes(`\`moveTicks\`: ${d.MOVE_TICKS}, a price move of 5%`) && guide.includes(`\`averageSeconds\`: ${d.WINDOW_S}`) && guide.includes(`\`minPriceDepthUsd\`: ${d.MIN_REF_USD}`) && flat.includes(`more than ${d.DRIFT_TICKS} ticks (about 2%) from its own average`) && flat.includes('at least 1,000 dollars to move 5%'))
+  check('the three reasons are the code\'s', D.properties.pools.items.properties.reason.enum.every((r) => guide.includes(`"${r}"`)) && D.properties.pools.items.properties.reason.enum.join() === 'pool unread,price unread,no price')
+  check('the guide names the hubs in the code\'s order', flat.includes('its deepest pool with USDG, WETH or UP') && flat.includes('WETH itself is priced only through USDG, and UP only through USDG or WETH.') && d.listHubs().length === 3)
+  check('the guide says what depth is not', flat.includes('These figures are data, not a valuation: do not trade, lend or settle on them.') && flat.includes('can be withdrawn in the next block') && flat.includes('Liquidity lent for one block can also decide which pool a token is priced through.') && flat.includes('Nothing here ranks pools, and no build of this API reads these figures.') && guide.includes(`kept for up to a minute`) && d.KEEP_MS === 60_000)
+  check('valueUsd and prices are in the positions schema and the guide', Q.required.includes('prices') && Q.properties.positions.oneOf[0].items.properties.valueUsd !== undefined && guide.includes('`valueUsd` on such a position') && flat.includes('is not IBEX\'s bookkeeping (`money` is) and not what a withdrawal would pay') && flat.includes('more than 200 ticks from its own five-minute average'))
+  check('the guide does not tie valueUsd to the keeper\'s line', !/valueUsd[^.]*20 dollars/.test(flat))
+}
+console.log(fails ? `${fails} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
+process.exit(fails ? 1 : 0)

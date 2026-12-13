@@ -1,0 +1,268 @@
+// The transaction builders (docs/design_agent_api.md, section 5, rules 1 to 3). Each one can emit only what
+// rule 1's table allows; nothing here takes calldata, a target or a spender from a caller. `shapeOf` is the
+// table itself as code: it decodes a transaction and THROWS on anything outside it. Every builder passes its
+// own output through it, the endpoints pass every response through `responseShape`, and build.test.mjs runs it over
+// a grid of inputs in npm run build. No chain is read here.
+//
+// Built so far (stage 4, first to third group): approve, deposit with two tokens, deposit with one token,
+// withdraw, add funds, the gas tank's top-up and withdrawal, update parameters, staking on or off, harvest and
+// claim. That is every row of the table.
+import { CHAIN_ID, DIAMOND, GAS_BANK } from './addresses.js'
+import { POOLS, TOKENS } from './pools.js'
+import { word, isAddress } from './abi.js'
+
+export const SELECTORS = {
+  approve: '0x095ea7b3',      // approve(address,uint256)
+  deposit: '0xd94369ed',      // deposit(bytes32,uint256,uint256,uint24,uint256,bool,bool,uint256,address,bool)
+  depositOne: '0x0b998254',   // depositSingleSided(bytes32,address,uint256,uint24,uint256,bool,bool,uint256,address,bool)
+  withdraw: '0x38d07436',     // withdraw(uint256,bool)
+  topUp: '0xc123cb44',        // depositGas(address)
+  addFunds: '0xe78a432f',     // increaseLiquidity(uint256,uint256,uint256,uint256)
+  tankWithdraw: '0x91657544', // withdrawGas(uint256), on the gas bank
+  updateParams: '0x3c351238', // updateParameters(uint256,uint256,uint24,bool,bool): the DELAY comes before the width
+  setStaking: '0x9c709bf7',   // setStaking(uint256,bool)
+  harvest: '0xddc63262',      // harvest(uint256)
+  claim: '0x8fad2627',        // claimStakingRewards(uint256)
+}
+export const MAX_TOP_UP_WEI = 5n * 10n ** 16n   // 0.05 ETH, the most one response tops a tank up by
+export const MIN_WIDTH_BPS = 1, MAX_WIDTH_BPS = 24000   // the vault's own limits on a band
+export const MAX_DELAY_S = 7 * 86400
+export const MAX_UINT = (1n << 256n) - 1n
+// a deadline is a time in seconds: anything past the year 2100 is not one
+const MAX_DEADLINE = 4_102_444_800n
+
+const POOL_BY_ID = new Map(POOLS.map((p) => [p.poolId.toLowerCase(), p]))
+const TOKEN_SET = new Set(Object.keys(TOKENS).map((a) => a.toLowerCase()))
+const low = (a) => a.toLowerCase()
+const addrWord = (a) => low(a).slice(2).padStart(64, '0')
+const fail = (why) => { throw new Error(why) }
+
+/** A whole number from `min` to `max`, given as a bigint, a safe integer or a string of decimal digits. */
+export function uint(v, min, max, what) {
+  let n
+  if (typeof v === 'bigint') n = v
+  else if (typeof v === 'number' && Number.isSafeInteger(v)) n = BigInt(v)
+  else if (typeof v === 'string' && /^(0|[1-9][0-9]{0,77})$/.test(v)) n = BigInt(v)
+  else fail(`${what}: not a whole number`)
+  if (n < BigInt(min) || n > BigInt(max)) fail(`${what}: out of range`)
+  return n
+}
+const flag = (v, what) => (typeof v === 'boolean' ? v : fail(`${what}: not true or false`))
+const poolOf = (poolId) => (typeof poolId === 'string' && POOL_BY_ID.get(poolId.toLowerCase())) || fail('pool: not in the list')
+const tx = (to, data) => ({ to, data, value: '0', chainId: CHAIN_ID })
+
+/** approve(the vault, amount) on a token of the list. The amount is exactly what the action takes: never 0,
+ *  never unlimited. */
+export function approveTx(token, amount) {
+  if (!isAddress(token) || !TOKEN_SET.has(low(token))) fail('token: not in the list')
+  const n = uint(amount, 1, MAX_UINT - 1n, 'amount')
+  return checked(tx(low(token), SELECTORS.approve + addrWord(DIAMOND) + word(n)))
+}
+
+function settings({ widthBps, delaySeconds, autoRebalance, autoCompound, deadline, stake }) {
+  return {
+    width: uint(widthBps, MIN_WIDTH_BPS, MAX_WIDTH_BPS, 'widthBps'), delay: uint(delaySeconds, 0, MAX_DELAY_S, 'delaySeconds'),
+    reb: flag(autoRebalance, 'autoRebalance'), comp: flag(autoCompound, 'autoCompound'),
+    deadline: uint(deadline, 1, MAX_DEADLINE, 'deadline'), stake: flag(stake, 'stake'),
+  }
+}
+const tail = (s) => word(s.width) + word(s.delay) + word(s.reb ? 1 : 0) + word(s.comp ? 1 : 0) + word(s.deadline) + word(0) + word(s.stake ? 1 : 0)
+
+/** A deposit of both tokens. The referral address is always zero. */
+export function depositTx({ poolId, amount0, amount1, ...rest }) {
+  const p = poolOf(poolId), s = settings(rest)
+  const a0 = uint(amount0, 1, MAX_UINT, 'amount0'), a1 = uint(amount1, 1, MAX_UINT, 'amount1')
+  return checked(tx(DIAMOND, SELECTORS.deposit + p.poolId.slice(2).toLowerCase() + word(a0) + word(a1) + tail(s)))
+}
+
+/** A deposit of one token of the pool. Auto-rebalance is always off, as on the site: the band is a range order,
+ *  and a keeper that re-centred it would undo it. */
+export function depositOneTx({ poolId, token, amount, ...rest }) {
+  const p = poolOf(poolId), s = settings({ ...rest, autoRebalance: false })
+  if (!isAddress(token) || (low(token) !== low(p.token0) && low(token) !== low(p.token1))) fail('token: not a token of the pool')
+  const a = uint(amount, 1, MAX_UINT, 'amount')
+  return checked(tx(DIAMOND, SELECTORS.depositOne + p.poolId.slice(2).toLowerCase() + addrWord(token) + word(a) + tail(s)))
+}
+
+/** withdraw(positionId, false): the plain exit, tokens to the position's owner, the emptied NFT burnt. */
+export function withdrawTx(positionId) {
+  return checked(tx(DIAMOND, SELECTORS.withdraw + word(uint(positionId, 1, MAX_UINT, 'positionId')) + word(0)))
+}
+
+/** depositGas(owner) on the gas bank with `wei` of ETH: the one transaction that carries a value. The ETH goes
+ *  to the owner's own tank, from which the owner can withdraw it. */
+export function topUpTx(owner, wei) {
+  if (!isAddress(owner) || /^0x0{40}$/.test(owner)) fail('owner: not an address')
+  const v = uint(wei, 1, MAX_TOP_UP_WEI, 'wei')
+  return checked({ to: GAS_BANK, data: SELECTORS.topUp + addrWord(owner), value: v.toString(), chainId: CHAIN_ID })
+}
+
+/** increaseLiquidity(positionId, amount0, amount1, deadline): more funds into a position's band as it stands.
+ *  One amount may be 0, never both. */
+export function addFundsTx({ positionId, amount0, amount1, deadline }) {
+  const id = uint(positionId, 1, MAX_UINT, 'positionId'), a0 = uint(amount0, 0, MAX_UINT, 'amount0'), a1 = uint(amount1, 0, MAX_UINT, 'amount1')
+  if (a0 === 0n && a1 === 0n) fail('amounts: both 0')
+  return checked(tx(DIAMOND, SELECTORS.addFunds + word(id) + word(a0) + word(a1) + word(uint(deadline, 1, MAX_DEADLINE, 'deadline'))))
+}
+
+/** withdrawGas(amount) on the gas bank: the caller's own tank, paid to the caller. It carries no ETH and names
+ *  no recipient: the gas bank pays whoever sends it. */
+export function tankWithdrawTx(wei) {
+  return checked(tx(GAS_BANK, SELECTORS.tankWithdraw + word(uint(wei, 1, MAX_UINT, 'wei'))))
+}
+
+/** updateParameters(positionId, delay, width, autoRebalance, autoCompound): all four settings, written every
+ *  time. On chain the delay comes BEFORE the width. */
+export function updateParametersTx({ positionId, widthBps, delaySeconds, autoRebalance, autoCompound }) {
+  const id = uint(positionId, 1, MAX_UINT, 'positionId')
+  const width = uint(widthBps, MIN_WIDTH_BPS, MAX_WIDTH_BPS, 'widthBps'), delay = uint(delaySeconds, 0, MAX_DELAY_S, 'delaySeconds')
+  return checked(tx(DIAMOND, SELECTORS.updateParams + word(id) + word(delay) + word(width) + word(flag(autoRebalance, 'autoRebalance') ? 1 : 0) + word(flag(autoCompound, 'autoCompound') ? 1 : 0)))
+}
+
+/** setStaking(positionId, stake): the position into its pool's gauge, or out of it. */
+export function setStakingTx({ positionId, stake }) {
+  return checked(tx(DIAMOND, SELECTORS.setStaking + word(uint(positionId, 1, MAX_UINT, 'positionId')) + word(flag(stake, 'stake') ? 1 : 0)))
+}
+
+/** harvest(positionId): the swap fees a position has earned, paid to its owner. */
+export function harvestTx(positionId) {
+  return checked(tx(DIAMOND, SELECTORS.harvest + word(uint(positionId, 1, MAX_UINT, 'positionId'))))
+}
+
+/** claimStakingRewards(positionId): the gauge's rewards a staked position has earned, paid to its owner. */
+export function claimTx(positionId) {
+  return checked(tx(DIAMOND, SELECTORS.claim + word(uint(positionId, 1, MAX_UINT, 'positionId'))))
+}
+
+function checked(t) { shapeOf(t); return t }
+
+/** Rule 1's table for a WHOLE response (Checker, 2026-12-13: one transaction cannot know what the action
+ *  takes, so an approval of any amount passed shapeOf). A response is one action, with before it only the
+ *  approvals that action needs: at most one a token, each on a token the action pulls and of EXACTLY the amount
+ *  it pulls. A withdrawal comes alone. A top-up comes alone too, and only into the tank of `caller`, the address
+ *  the response was built for. A withdrawal from the tank comes alone. Added funds name a position, not a pool:
+ *  the endpoint says which pool of the list the position is in (`poolId`, read from the vault), and the approvals
+ *  are held to that pool's two tokens. A change of settings, a change of staking, a harvest and a claim pull no token: each
+ *  comes alone. Anything else THROWS. Returns the decoded transactions. */
+export function responseShape(transactions, caller, poolId) {
+  if (!Array.isArray(transactions) || transactions.length < 1 || transactions.length > 3) fail('response: count')
+  const shapes = transactions.map(shapeOf), action = shapes[shapes.length - 1], approvals = shapes.slice(0, -1)
+  if (action.call === 'topUp') {
+    if (approvals.length) fail('response: a top-up comes alone')
+    if (!isAddress(caller) || action.owner !== low(caller)) fail('response: a top-up into another address\'s tank')
+    return shapes
+  }
+  if (action.call === 'tankWithdraw' && approvals.length) fail('response: a tank withdrawal comes alone')
+  if (action.call === 'approve' || approvals.some((s) => s.call !== 'approve')) fail('response: one action, last')
+  const p = action.call === 'addFunds' ? (typeof poolId === 'string' && POOL_BY_ID.get(poolId.toLowerCase())) || fail('response: added funds without the position\'s pool')
+    : action.poolId ? POOL_BY_ID.get(action.poolId) : null
+  const pulls = action.call === 'deposit' || action.call === 'addFunds' ? new Map([[low(p.token0), action.amount0], [low(p.token1), action.amount1]])
+    : action.call === 'depositOne' ? new Map([[action.token, action.amount]]) : new Map()
+  const seen = new Set()
+  for (const a of approvals) {
+    if (seen.has(a.token)) fail('response: two approvals of one token')
+    seen.add(a.token)
+    if (pulls.get(a.token) !== a.amount) fail('response: an approval that is not exactly what the action takes')
+  }
+  return shapes
+}
+
+/** Rule 1's table. Decodes one transaction and says what it is, or THROWS. It trusts nothing about where the
+ *  transaction came from: the target, the value, the selector, the length and every argument are read from
+ *  the transaction itself. */
+export function shapeOf(t) {
+  if (!t || typeof t !== 'object' || Object.keys(t).sort().join() !== 'chainId,data,to,value') fail('shape: fields')
+  if (t.chainId !== CHAIN_ID) fail('shape: chain')
+  if (typeof t.value !== 'string' || !/^(0|[1-9][0-9]{0,17})$/.test(t.value)) fail('shape: value')
+  if (!isAddress(t.to) || t.to !== low(t.to)) fail('shape: target')
+  if (typeof t.data !== 'string' || !/^0x[0-9a-f]*$/.test(t.data) || (t.data.length - 10) % 64 !== 0 || t.data.length < 10) fail('shape: data')
+  const sel = t.data.slice(0, 10), body = t.data.slice(10), n = body.length / 64
+  const w = (i) => BigInt('0x' + body.slice(i * 64, i * 64 + 64))
+  const hexw = (i) => body.slice(i * 64, i * 64 + 64)
+  const addr = (i) => (w(i) >> 160n === 0n ? '0x' + hexw(i).slice(24) : fail('shape: address'))
+  const bool = (i) => { const v = w(i); return v === 0n ? false : v === 1n ? true : fail('shape: flag') }
+
+  if (sel === SELECTORS.topUp) {
+    // the only call that carries ETH: to the gas bank, at most 0.05 ETH, into the tank of the address it names
+    if (t.to !== GAS_BANK) fail('shape: target')
+    const value = BigInt(t.value)
+    if (value === 0n || value > MAX_TOP_UP_WEI) fail('shape: value')
+    if (n !== 1) fail('shape: length')
+    const owner = addr(0)
+    if (/^0x0{40}$/.test(owner)) fail('shape: owner')
+    return { call: 'topUp', owner, value }
+  }
+  if (t.value !== '0') fail('shape: value')
+  if (sel === SELECTORS.tankWithdraw) {
+    if (t.to !== GAS_BANK) fail('shape: target')
+    if (n !== 1) fail('shape: length')
+    if (w(0) === 0n) fail('shape: amount')
+    return { call: 'tankWithdraw', amount: w(0) }
+  }
+  if (sel === SELECTORS.approve) {
+    if (!TOKEN_SET.has(t.to)) fail('shape: approve on a token outside the list')
+    if (n !== 2) fail('shape: length')
+    if (addr(0) !== DIAMOND) fail('shape: spender')
+    const amount = w(1)
+    if (amount === 0n || amount === MAX_UINT) fail('shape: approval amount')
+    return { call: 'approve', token: t.to, spender: DIAMOND, amount }
+  }
+  if (t.to !== DIAMOND) fail('shape: target')
+  const common = (i) => {
+    const width = w(i), delay = w(i + 1)
+    if (width < BigInt(MIN_WIDTH_BPS) || width > BigInt(MAX_WIDTH_BPS)) fail('shape: width')
+    if (delay > BigInt(MAX_DELAY_S)) fail('shape: delay')
+    const deadline = w(i + 4)
+    if (deadline === 0n || deadline > MAX_DEADLINE) fail('shape: deadline')
+    if (w(i + 5) !== 0n) fail('shape: referral address')
+    return { widthBps: Number(width), delaySeconds: Number(delay), autoRebalance: bool(i + 2), autoCompound: bool(i + 3), deadline, stake: bool(i + 6) }
+  }
+  if (sel === SELECTORS.deposit) {
+    if (n !== 10) fail('shape: length')
+    const p = POOL_BY_ID.get('0x' + hexw(0)) ?? fail('shape: pool')
+    const amount0 = w(1), amount1 = w(2)
+    if (amount0 === 0n || amount1 === 0n) fail('shape: amounts')
+    return { call: 'deposit', poolId: p.poolId, amount0, amount1, ...common(3) }
+  }
+  if (sel === SELECTORS.depositOne) {
+    if (n !== 10) fail('shape: length')
+    const p = POOL_BY_ID.get('0x' + hexw(0)) ?? fail('shape: pool')
+    const token = addr(1), amount = w(2)
+    if (token !== low(p.token0) && token !== low(p.token1)) fail('shape: token')
+    if (amount === 0n) fail('shape: amounts')
+    const c = common(3)
+    if (c.autoRebalance) fail('shape: auto-rebalance on a one-token deposit')
+    return { call: 'depositOne', poolId: p.poolId, token, amount, ...c }
+  }
+  if (sel === SELECTORS.addFunds) {
+    if (n !== 4) fail('shape: length')
+    if (w(0) === 0n) fail('shape: position')
+    if (w(1) === 0n && w(2) === 0n) fail('shape: amounts')
+    if (w(3) === 0n || w(3) > MAX_DEADLINE) fail('shape: deadline')
+    return { call: 'addFunds', positionId: w(0), amount0: w(1), amount1: w(2), deadline: w(3) }
+  }
+  if (sel === SELECTORS.updateParams) {
+    if (n !== 5) fail('shape: length')
+    if (w(0) === 0n) fail('shape: position')
+    if (w(1) > BigInt(MAX_DELAY_S)) fail('shape: delay')
+    if (w(2) < BigInt(MIN_WIDTH_BPS) || w(2) > BigInt(MAX_WIDTH_BPS)) fail('shape: width')
+    return { call: 'updateParams', positionId: w(0), delaySeconds: Number(w(1)), widthBps: Number(w(2)), autoRebalance: bool(3), autoCompound: bool(4) }
+  }
+  if (sel === SELECTORS.setStaking) {
+    if (n !== 2) fail('shape: length')
+    if (w(0) === 0n) fail('shape: position')
+    return { call: 'setStaking', positionId: w(0), stake: bool(1) }
+  }
+  if (sel === SELECTORS.harvest || sel === SELECTORS.claim) {
+    if (n !== 1) fail('shape: length')
+    if (w(0) === 0n) fail('shape: position')
+    return { call: sel === SELECTORS.harvest ? 'harvest' : 'claim', positionId: w(0) }
+  }
+  if (sel === SELECTORS.withdraw) {
+    if (n !== 2) fail('shape: length')
+    if (w(0) === 0n) fail('shape: position')
+    if (w(1) !== 0n) fail('shape: returnNFT')
+    return { call: 'withdraw', positionId: w(0), returnNFT: false }
+  }
+  fail('shape: call')
+}

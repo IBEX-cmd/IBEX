@@ -1,0 +1,4261 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "IBEX agent API",
+  "version": "0.1.0",
+  "description": "Reads the IBEX vault on Robinhood Chain (chain id 4663): its curated pools, a wallet's positions and its gas tank. It builds no transaction, holds no key and never asks for one. A value that could not be read is the word \"unread\", never a zero. See /llms.txt."
+ },
+ "servers": [
+  {
+   "url": "https://api.ibex.farm"
+  }
+ ],
+ "paths": {
+  "/api/v1/pools": {
+   "get": {
+    "operationId": "getPools",
+    "summary": "The vault's curated pools, each as the chain has it at one block, with IBEX's band settings.",
+    "responses": {
+     "200": {
+      "description": "The pools.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "chain",
+          "vault",
+          "recommendations",
+          "pools"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "vault": {
+           "type": "object",
+           "properties": {
+            "address": {
+             "type": "string"
+            },
+            "paused": {
+             "oneOf": [
+              {
+               "type": "boolean"
+              },
+              {
+               "type": "string",
+               "const": "unread"
+              }
+             ]
+            },
+            "entryFeeBps": {
+             "oneOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "string",
+               "const": "unread"
+              }
+             ]
+            },
+            "exitFeeBps": {
+             "oneOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "string",
+               "const": "unread"
+              }
+             ]
+            }
+           }
+          },
+          "recommendations": {
+           "type": "object",
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "unread"
+             ]
+            },
+            "generated": {
+             "type": "integer",
+             "description": "Seconds."
+            },
+            "reason": {
+             "type": "string"
+            }
+           }
+          },
+          "pools": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "poolId": {
+              "type": "string"
+             },
+             "venue": {
+              "type": "string",
+              "enum": [
+               "up",
+               "uni"
+              ]
+             },
+             "pool": {
+              "type": "string"
+             },
+             "token0": {
+              "type": "object",
+              "required": [
+               "address",
+               "symbol",
+               "decimals"
+              ],
+              "properties": {
+               "address": {
+                "type": "string"
+               },
+               "symbol": {
+                "type": "string"
+               },
+               "decimals": {
+                "type": "integer"
+               }
+              }
+             },
+             "token1": {
+              "type": "object",
+              "required": [
+               "address",
+               "symbol",
+               "decimals"
+              ],
+              "properties": {
+               "address": {
+                "type": "string"
+               },
+               "symbol": {
+                "type": "string"
+               },
+               "decimals": {
+                "type": "integer"
+               }
+              }
+             },
+             "tickSpacing": {
+              "type": "integer"
+             },
+             "gauged": {
+              "type": "boolean"
+             },
+             "listed": {
+              "oneOf": [
+               {
+                "type": "boolean"
+               },
+               {
+                "type": "string",
+                "const": "unread"
+               }
+              ]
+             },
+             "feeHundredthsOfBip": {
+              "oneOf": [
+               {
+                "type": "integer",
+                "description": "500 is 0.05%."
+               },
+               {
+                "type": "string",
+                "const": "unread"
+               }
+              ]
+             },
+             "sqrtPriceX96": {
+              "type": "string",
+              "description": "Decimal string, or \"unread\"."
+             },
+             "tick": {
+              "oneOf": [
+               {
+                "type": "integer"
+               },
+               {
+                "type": "string",
+                "const": "unread"
+               }
+              ]
+             },
+             "liquidity": {
+              "type": "string",
+              "description": "Decimal string, or \"unread\"."
+             },
+             "recommendation": {
+              "description": "Settings computed from the pool's recent history. Not advice. null when there is none; \"unread\" when the file could not be read.",
+              "oneOf": [
+               {
+                "type": "object",
+                "properties": {
+                 "conservative": {
+                  "type": "object",
+                  "required": [
+                   "widthBps",
+                   "delaySeconds"
+                  ],
+                  "properties": {
+                   "widthBps": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24000
+                   },
+                   "delaySeconds": {
+                    "type": "integer",
+                    "enum": [
+                     300,
+                     900,
+                     3600
+                    ]
+                   }
+                  }
+                 },
+                 "balanced": {
+                  "type": "object",
+                  "required": [
+                   "widthBps",
+                   "delaySeconds"
+                  ],
+                  "properties": {
+                   "widthBps": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24000
+                   },
+                   "delaySeconds": {
+                    "type": "integer",
+                    "enum": [
+                     300,
+                     900,
+                     3600
+                    ]
+                   }
+                  }
+                 },
+                 "aggressive": {
+                  "type": "object",
+                  "required": [
+                   "widthBps",
+                   "delaySeconds"
+                  ],
+                  "properties": {
+                   "widthBps": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24000
+                   },
+                   "delaySeconds": {
+                    "type": "integer",
+                    "enum": [
+                     300,
+                     900,
+                     3600
+                    ]
+                   }
+                  }
+                 }
+                },
+                "additionalProperties": false
+               },
+               {
+                "type": "null"
+               },
+               {
+                "type": "string",
+                "const": "unread"
+               }
+              ]
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "405": {
+      "description": "Refused.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "Refused.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/positions": {
+   "post": {
+    "operationId": "getPositions",
+    "summary": "One wallet's open positions, its gas tank and IBEX's bookkeeping rows.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "address"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The wallet's positions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "gasTankWei",
+          "positionCount",
+          "moreIds",
+          "positions",
+          "money",
+          "closed",
+          "gasTankMinWei",
+          "parkedList",
+          "prices"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "gasTankWei": {
+           "type": "string",
+           "description": "Wei, as a decimal string, or \"unread\"."
+          },
+          "positionCount": {
+           "oneOf": [
+            {
+             "type": "integer"
+            },
+            {
+             "type": "string",
+             "const": "unread"
+            }
+           ]
+          },
+          "moreIds": {
+           "oneOf": [
+            {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            },
+            {
+             "type": "string",
+             "const": "unread"
+            }
+           ]
+          },
+          "positions": {
+           "oneOf": [
+            {
+             "type": "array",
+             "maxItems": 50,
+             "items": {
+              "type": "object",
+              "required": [
+               "id",
+               "status",
+               "parked",
+               "money"
+              ],
+              "properties": {
+               "id": {
+                "type": "integer"
+               },
+               "status": {
+                "type": "string",
+                "enum": [
+                 "ok",
+                 "unread"
+                ]
+               },
+               "parked": {
+                "oneOf": [
+                 {
+                  "type": "boolean"
+                 },
+                 {
+                  "type": "string",
+                  "const": "unread"
+                 }
+                ]
+               },
+               "money": {
+                "oneOf": [
+                 {
+                  "type": "object",
+                  "properties": {
+                   "asOfBlock": {
+                    "type": "integer"
+                   },
+                   "priced": {
+                    "type": "boolean"
+                   },
+                   "depositUsd": {
+                    "type": [
+                     "number",
+                     "null"
+                    ]
+                   },
+                   "paidOutUsd": {
+                    "type": [
+                     "number",
+                     "null"
+                    ]
+                   },
+                   "gasUsd": {
+                    "type": [
+                     "number",
+                     "null"
+                    ]
+                   },
+                   "readsUsd": {
+                    "type": [
+                     "number",
+                     "null"
+                    ]
+                   }
+                  }
+                 },
+                 {
+                  "type": "null"
+                 },
+                 {
+                  "type": "string",
+                  "const": "unread"
+                 }
+                ]
+               },
+               "poolId": {
+                "type": "string"
+               },
+               "pool": {
+                "description": "null for a pool outside this API.",
+                "oneOf": [
+                 {
+                  "type": "object",
+                  "properties": {
+                   "pool": {
+                    "type": "string"
+                   },
+                   "venue": {
+                    "type": "string",
+                    "enum": [
+                     "up",
+                     "uni"
+                    ]
+                   },
+                   "token0": {
+                    "type": "object",
+                    "required": [
+                     "address",
+                     "symbol",
+                     "decimals"
+                    ],
+                    "properties": {
+                     "address": {
+                      "type": "string"
+                     },
+                     "symbol": {
+                      "type": "string"
+                     },
+                     "decimals": {
+                      "type": "integer"
+                     }
+                    }
+                   },
+                   "token1": {
+                    "type": "object",
+                    "required": [
+                     "address",
+                     "symbol",
+                     "decimals"
+                    ],
+                    "properties": {
+                     "address": {
+                      "type": "string"
+                     },
+                     "symbol": {
+                      "type": "string"
+                     },
+                     "decimals": {
+                      "type": "integer"
+                     }
+                    }
+                   },
+                   "tickSpacing": {
+                    "type": "integer"
+                   }
+                  }
+                 },
+                 {
+                  "type": "null"
+                 }
+                ]
+               },
+               "strategy": {
+                "type": "string",
+                "enum": [
+                 "spot",
+                 "curve",
+                 "bidAsk",
+                 "limit"
+                ]
+               },
+               "widthBps": {
+                "type": "integer"
+               },
+               "delaySeconds": {
+                "type": "integer"
+               },
+               "autoRebalance": {
+                "type": "boolean"
+               },
+               "autoCompound": {
+                "type": "boolean"
+               },
+               "staking": {
+                "oneOf": [
+                 {
+                  "type": "boolean"
+                 },
+                 {
+                  "type": "string",
+                  "const": "unread"
+                 }
+                ]
+               },
+               "stopSet": {
+                "oneOf": [
+                 {
+                  "type": "boolean"
+                 },
+                 {
+                  "type": "string",
+                  "const": "unread"
+                 }
+                ]
+               },
+               "depositTime": {
+                "type": "integer"
+               },
+               "rebalances": {
+                "type": "integer"
+               },
+               "lastRebalanceTime": {
+                "type": "integer"
+               },
+               "rangeCount": {
+                "type": "integer"
+               },
+               "tick": {
+                "oneOf": [
+                 {
+                  "type": "integer"
+                 },
+                 {
+                  "type": "string",
+                  "const": "unread"
+                 }
+                ]
+               },
+               "ranges": {
+                "oneOf": [
+                 {
+                  "type": "array",
+                  "items": {
+                   "type": "object",
+                   "properties": {
+                    "tokenId": {
+                     "type": "string"
+                    },
+                    "tickLower": {
+                     "type": "integer"
+                    },
+                    "tickUpper": {
+                     "type": "integer"
+                    },
+                    "liquidity": {
+                     "type": "string"
+                    },
+                    "amount0": {
+                     "type": "string"
+                    },
+                    "amount1": {
+                     "type": "string"
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "type": "string",
+                  "const": "unread"
+                 }
+                ]
+               },
+               "amount0": {
+                "type": "string",
+                "description": "Smallest unit of token0, before the exit fee; \"unread\" unless every range was read."
+               },
+               "amount1": {
+                "type": "string"
+               },
+               "valueUsd": {
+                "oneOf": [
+                 {
+                  "type": "number"
+                 },
+                 {
+                  "type": "string",
+                  "const": "unread"
+                 }
+                ],
+                "description": "amount0 and amount1 at the dollar prices of the depth answer, before the exit fee, without uncollected fees and rewards. Only for a position in a pool of this API. Not a valuation and not what a withdrawal pays."
+               }
+              }
+             }
+            },
+            {
+             "type": "string",
+             "const": "unread"
+            }
+           ]
+          },
+          "money": {
+           "type": "object",
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "unread"
+             ]
+            },
+            "generated": {
+             "type": "integer"
+            },
+            "reason": {
+             "type": "string"
+            }
+           }
+          },
+          "closed": {
+           "oneOf": [
+            {
+             "type": "array",
+             "items": {
+              "type": "object",
+              "properties": {
+               "id": {
+                "type": "integer"
+               },
+               "poolId": {
+                "type": "string"
+               },
+               "how": {
+                "type": "string"
+               },
+               "opened": {
+                "type": "integer"
+               },
+               "closed": {
+                "type": "integer"
+               },
+               "priced": {
+                "type": "boolean"
+               },
+               "depositUsd": {
+                "type": [
+                 "number",
+                 "null"
+                ]
+               },
+               "receivedUsd": {
+                "type": [
+                 "number",
+                 "null"
+                ]
+               },
+               "gasUsd": {
+                "type": [
+                 "number",
+                 "null"
+                ]
+               },
+               "readsUsd": {
+                "type": [
+                 "number",
+                 "null"
+                ]
+               },
+               "resultUsd": {
+                "type": [
+                 "number",
+                 "null"
+                ]
+               }
+              }
+             }
+            },
+            {
+             "type": "string",
+             "const": "unread"
+            }
+           ]
+          },
+          "gasTankMinWei": {
+           "type": "string",
+           "description": "Wei, as a decimal string, or \"unread\". With a tank under it the keeper does nothing for the wallet's positions."
+          },
+          "parkedList": {
+           "type": "object",
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "unread"
+             ]
+            },
+            "generated": {
+             "type": "integer",
+             "description": "Seconds."
+            },
+            "reason": {
+             "type": "string"
+            }
+           }
+          },
+          "prices": {
+           "description": "The depth read valueUsd took its dollar prices from: another block than chain, up to a minute older.",
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              }
+             }
+            }
+           ]
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Refused.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "405": {
+      "description": "Refused.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "Refused.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/depth": {
+   "get": {
+    "operationId": "getDepth",
+    "summary": "Every pool's depth in dollars (what moves its price 5%) and which tokens have a dollar price here. Data, not a valuation.",
+    "responses": {
+     "200": {
+      "description": "The depth of every pool, at one block of its own, kept for up to a minute.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "chain",
+          "moveTicks",
+          "averageSeconds",
+          "minPriceDepthUsd",
+          "tokens",
+          "pools"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "moveTicks": {
+           "type": "integer",
+           "const": 488,
+           "description": "The price move the depth is counted over: 488 ticks, 5%."
+          },
+          "averageSeconds": {
+           "type": "integer",
+           "const": 300
+          },
+          "minPriceDepthUsd": {
+           "type": "integer",
+           "const": 1000,
+           "description": "A token is priced only through a pool that takes this many dollars to move 5%."
+          },
+          "tokens": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "address",
+             "symbol",
+             "decimals",
+             "priced"
+            ],
+            "properties": {
+             "address": {
+              "type": "string"
+             },
+             "symbol": {
+              "type": "string"
+             },
+             "decimals": {
+              "type": "integer"
+             },
+             "priced": {
+              "oneOf": [
+               {
+                "type": "boolean"
+               },
+               {
+                "type": "string",
+                "const": "unread"
+               }
+              ],
+              "description": "false: no pool of the token takes 1,000 dollars to move 5%."
+             },
+             "pricedThrough": {
+              "type": [
+               "string",
+               "null"
+              ],
+              "description": "The pool the dollar price is read through, at its five-minute average; null for USDG. Only when priced is true."
+             }
+            }
+           }
+          },
+          "pools": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "poolId",
+             "pool",
+             "depthUsd",
+             "spotTick",
+             "averageTick",
+             "spotMinusAverageTicks"
+            ],
+            "properties": {
+             "poolId": {
+              "type": "string"
+             },
+             "pool": {
+              "type": "string"
+             },
+             "depthUsd": {
+              "oneOf": [
+               {
+                "type": "number"
+               },
+               {
+                "type": "string",
+                "const": "unread"
+               }
+              ],
+              "description": "Dollars a trade must bring to move the pool's price 5% from its spot, the lesser of up and down, through the liquidity in the pool at that block. Not a valuation."
+             },
+             "reason": {
+              "type": "string",
+              "enum": [
+               "pool unread",
+               "price unread",
+               "no price"
+              ],
+              "description": "Only when depthUsd is unread."
+             },
+             "spotTick": {
+              "oneOf": [
+               {
+                "type": "integer"
+               },
+               {
+                "type": "string",
+                "const": "unread"
+               }
+              ]
+             },
+             "averageTick": {
+              "oneOf": [
+               {
+                "type": "integer"
+               },
+               {
+                "type": "string",
+                "const": "unread"
+               }
+              ]
+             },
+             "spotMinusAverageTicks": {
+              "oneOf": [
+               {
+                "type": "integer"
+               },
+               {
+                "type": "string",
+                "const": "unread"
+               }
+              ]
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/build/withdraw": {
+   "post": {
+    "operationId": "buildWithdraw",
+    "summary": "The unsigned transaction that closes a position, with a forecast, a simulation and the checks. Nothing is signed or sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "address",
+         "positionId"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "positionId": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,77}$"
+           },
+           {
+            "type": "integer",
+            "minimum": 1
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transaction.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "positionId",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "positionId": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "const": "0"
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "forecast",
+            "note"
+           ],
+           "properties": {
+            "forecast": {
+             "type": "string",
+             "enum": [
+              "estimate",
+              "none"
+             ]
+            },
+            "note": {
+             "type": "string"
+            },
+            "pool": {
+             "type": "string"
+            },
+            "token0": {
+             "type": "object"
+            },
+            "token1": {
+             "type": "object"
+            },
+            "principal0": {
+             "type": "string"
+            },
+            "principal1": {
+             "type": "string"
+            },
+            "exitFeeBps": {
+             "type": "integer"
+            },
+            "exitFee0": {
+             "type": "string"
+            },
+            "exitFee1": {
+             "type": "string"
+            },
+            "payout0": {
+             "type": "string"
+            },
+            "payout1": {
+             "type": "string"
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string"
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the two fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: the position belongs to another address, or it has no owner. No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/deposit": {
+   "post": {
+    "operationId": "buildDeposit",
+    "summary": "The unsigned transactions that open a position: the approvals still lacking, each of exactly what the deposit takes, then the deposit. Nothing is signed or sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "poolId",
+         "amount0",
+         "amount1",
+         "widthBps",
+         "delaySeconds",
+         "autoRebalance",
+         "autoCompound",
+         "stake"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "poolId": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{64}$"
+         },
+         "amount0": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "amount1": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "widthBps": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "delaySeconds": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "autoRebalance": {
+          "type": "boolean"
+         },
+         "autoCompound": {
+          "type": "boolean"
+         },
+         "stake": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 3,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,17})$"
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "forecast",
+            "poolId",
+            "pool",
+            "token0",
+            "token1",
+            "amount0",
+            "amount1",
+            "entryFeeBps",
+            "entryFeeMax0",
+            "entryFeeMax1",
+            "widthBps",
+            "delaySeconds",
+            "autoRebalance",
+            "autoCompound",
+            "stake",
+            "deadline",
+            "notes",
+            "band",
+            "takes0",
+            "takes1"
+           ],
+           "properties": {
+            "forecast": {
+             "const": "estimate"
+            },
+            "poolId": {
+             "type": "string"
+            },
+            "pool": {
+             "type": "string"
+            },
+            "token0": {
+             "type": "object"
+            },
+            "token1": {
+             "type": "object"
+            },
+            "amount0": {
+             "type": "string"
+            },
+            "amount1": {
+             "type": "string"
+            },
+            "entryFeeBps": {
+             "type": "integer"
+            },
+            "entryFeeMax0": {
+             "type": "string"
+            },
+            "entryFeeMax1": {
+             "type": "string"
+            },
+            "widthBps": {
+             "type": "integer"
+            },
+            "delaySeconds": {
+             "type": "integer"
+            },
+            "autoRebalance": {
+             "type": "boolean"
+            },
+            "autoCompound": {
+             "type": "boolean"
+            },
+            "stake": {
+             "type": "boolean"
+            },
+            "deadline": {
+             "type": "integer"
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            },
+            "band": {
+             "type": [
+              "object",
+              "null"
+             ],
+             "description": "The ticks the vault would lay at this block's price; null for a deposit of one token.",
+             "properties": {
+              "tickLower": {
+               "type": "integer"
+              },
+              "tickUpper": {
+               "type": "integer"
+              },
+              "tickSpacing": {
+               "type": "integer"
+              }
+             }
+            },
+            "takes0": {
+             "type": "string"
+            },
+            "takes1": {
+             "type": "string"
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string"
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the nine fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: a check failed or could not be read, or the simulation shows the deposit would fail (`simulation.error` names it). No deposit transaction. With a gas tank under the minimum, `transactions` holds the top-up alone."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/add-funds": {
+   "post": {
+    "operationId": "buildAddFunds",
+    "summary": "The unsigned transactions that add funds to a position's band as it stands: the approvals still lacking, each of exactly the amount, then the call. Nothing is signed or sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "positionId",
+         "amount0",
+         "amount1"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "positionId": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "amount0": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "amount1": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 3,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,17})$"
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "forecast",
+            "poolId",
+            "pool",
+            "token0",
+            "token1",
+            "amount0",
+            "amount1",
+            "entryFeeBps",
+            "entryFeeMax0",
+            "entryFeeMax1",
+            "band",
+            "takes0",
+            "takes1",
+            "deadline",
+            "notes"
+           ],
+           "properties": {
+            "forecast": {
+             "enum": [
+              "estimate",
+              "none"
+             ]
+            },
+            "poolId": {
+             "type": "string"
+            },
+            "pool": {
+             "type": "string"
+            },
+            "token0": {
+             "type": "object"
+            },
+            "token1": {
+             "type": "object"
+            },
+            "amount0": {
+             "type": "string"
+            },
+            "amount1": {
+             "type": "string"
+            },
+            "entryFeeBps": {
+             "type": "integer"
+            },
+            "entryFeeMax0": {
+             "type": "string"
+            },
+            "entryFeeMax1": {
+             "type": "string"
+            },
+            "band": {
+             "type": "object",
+             "properties": {
+              "tickLower": {
+               "type": "integer"
+              },
+              "tickUpper": {
+               "type": "integer"
+              },
+              "tickSpacing": {
+               "type": "integer"
+              }
+             }
+            },
+            "takes0": {
+             "type": "string"
+            },
+            "takes1": {
+             "type": "string"
+            },
+            "deadline": {
+             "type": "integer"
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string"
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "positionId": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the named fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: a check failed or could not be read, or the simulation shows the call would fail (`simulation.error` names it). No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/update-parameters": {
+   "post": {
+    "operationId": "buildUpdateParameters",
+    "summary": "The one unsigned transaction that writes a position's four settings. All four must be named: the builder fills nothing in. Nothing is signed or sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "positionId",
+         "widthBps",
+         "delaySeconds",
+         "autoRebalance",
+         "autoCompound"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "positionId": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "widthBps": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "delaySeconds": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "autoRebalance": {
+          "type": "boolean"
+         },
+         "autoCompound": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "enum": [
+               "0"
+              ]
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "poolId",
+            "pool",
+            "tickSpacing",
+            "before",
+            "after",
+            "notes"
+           ],
+           "properties": {
+            "poolId": {
+             "type": "string"
+            },
+            "pool": {
+             "type": "string"
+            },
+            "tickSpacing": {
+             "type": "integer"
+            },
+            "before": {
+             "type": "object",
+             "required": [
+              "widthBps",
+              "delaySeconds",
+              "autoRebalance",
+              "autoCompound"
+             ],
+             "properties": {
+              "widthBps": {
+               "type": "integer"
+              },
+              "delaySeconds": {
+               "type": "integer"
+              },
+              "autoRebalance": {
+               "type": "boolean"
+              },
+              "autoCompound": {
+               "type": "boolean"
+              }
+             }
+            },
+            "after": {
+             "type": "object",
+             "required": [
+              "widthBps",
+              "delaySeconds",
+              "autoRebalance",
+              "autoCompound"
+             ],
+             "properties": {
+              "widthBps": {
+               "type": "integer"
+              },
+              "delaySeconds": {
+               "type": "integer"
+              },
+              "autoRebalance": {
+               "type": "boolean"
+              },
+              "autoCompound": {
+               "type": "boolean"
+              }
+             }
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string"
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "positionId": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the named fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: the position could not be read, is not the caller's own plain band position in a pool of the list, the settings are the position's already, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/staking": {
+   "post": {
+    "operationId": "buildStaking",
+    "summary": "The one unsigned transaction that puts a position into its pool's gauge (`stake` true) or takes it out (`stake` false). Nothing is signed or sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "positionId",
+         "stake"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "positionId": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "stake": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "enum": [
+               "0"
+              ]
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "poolId",
+            "pool",
+            "stake",
+            "stakingSetBefore",
+            "inGaugeBefore",
+            "notes"
+           ],
+           "properties": {
+            "poolId": {
+             "type": "string"
+            },
+            "pool": {
+             "type": "string"
+            },
+            "stake": {
+             "type": "boolean"
+            },
+            "stakingSetBefore": {
+             "oneOf": [
+              {
+               "type": "boolean"
+              },
+              {
+               "enum": [
+                "unread"
+               ]
+              }
+             ]
+            },
+            "inGaugeBefore": {
+             "oneOf": [
+              {
+               "type": "boolean"
+              },
+              {
+               "enum": [
+                "unread"
+               ]
+              }
+             ]
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string"
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "positionId": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the named fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: the position could not be read, is not the caller's own plain band position in a gauged pool of the list, a check of staking on failed or could not be read, there is nothing to change, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/harvest": {
+   "post": {
+    "operationId": "buildHarvest",
+    "summary": "The one unsigned transaction that collects the swap fees a position has earned, for a position that is not in a gauge. Nothing is signed or sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "positionId"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "positionId": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "enum": [
+               "0"
+              ]
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "poolId",
+            "pool",
+            "token0",
+            "token1",
+            "inGauge",
+            "notes"
+           ],
+           "properties": {
+            "poolId": {
+             "type": "string"
+            },
+            "pool": {
+             "type": "string"
+            },
+            "token0": {
+             "type": "object",
+             "properties": {
+              "address": {
+               "type": "string"
+              }
+             }
+            },
+            "token1": {
+             "type": "object",
+             "properties": {
+              "address": {
+               "type": "string"
+              }
+             }
+            },
+            "inGauge": {
+             "oneOf": [
+              {
+               "type": "boolean"
+              },
+              {
+               "enum": [
+                "unread"
+               ]
+              }
+             ]
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string"
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "positionId": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the named fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: the position could not be read, is not the caller's own plain band position in a pool of the list, is in its gauge, the simulation shows the call would fail (`simulation.error` names it, `NoFeesToHarvest()` when there is nothing to collect), or the ETH does not cover the gas. No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/claim": {
+   "post": {
+    "operationId": "buildClaim",
+    "summary": "The one unsigned transaction that collects the rewards a position has earned in its gauge. Nothing is signed or sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "positionId"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "positionId": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "enum": [
+               "0"
+              ]
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "poolId",
+            "pool",
+            "inGauge",
+            "pendingRewards",
+            "rewardToken",
+            "notes"
+           ],
+           "properties": {
+            "poolId": {
+             "type": "string"
+            },
+            "pool": {
+             "type": "string"
+            },
+            "inGauge": {
+             "oneOf": [
+              {
+               "type": "boolean"
+              },
+              {
+               "enum": [
+                "unread"
+               ]
+              }
+             ]
+            },
+            "pendingRewards": {
+             "type": "string"
+            },
+            "rewardToken": {
+             "type": "string"
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string"
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "positionId": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the named fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: the position could not be read, is not the caller's own plain band position in a pool of the list, is not in a gauge, the gauge reports nothing earned, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/tank-top-up": {
+   "post": {
+    "operationId": "buildTankTopUp",
+    "summary": "The one unsigned transaction that tops up the caller's own gas tank, with at most 0.05 ETH. Never kept.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "amountWei"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "amountWei": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,17})$"
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "amountWei",
+            "tankWei",
+            "tankAfterWei",
+            "gasTankMinWei",
+            "notes"
+           ],
+           "properties": {
+            "amountWei": {
+             "type": "string"
+            },
+            "tankWei": {
+             "type": "string"
+            },
+            "tankAfterWei": {
+             "type": "string"
+            },
+            "gasTankMinWei": {
+             "type": "string"
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string"
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the named fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: the amount is outside 1 to 0.05 ETH, the chain or your ETH could not be read, your ETH does not cover the top-up and its gas, or the simulation shows it would fail. No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/tank-withdraw": {
+   "post": {
+    "operationId": "buildTankWithdraw",
+    "summary": "The one unsigned transaction that withdraws from the caller's own gas tank, at most what it holds. Never kept.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "amountWei"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "amountWei": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,17})$"
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "amountWei",
+            "tankWei",
+            "tankAfterWei",
+            "gasTankMinWei",
+            "notes"
+           ],
+           "properties": {
+            "amountWei": {
+             "type": "string"
+            },
+            "tankWei": {
+             "type": "string"
+            },
+            "tankAfterWei": {
+             "type": "string"
+            },
+            "gasTankMinWei": {
+             "type": "string"
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string"
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the named fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: your gas tank could not be read or holds less than the amount, the simulation shows it would fail, or your ETH does not cover the gas. No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  }
+ }
+}

@@ -5,7 +5,7 @@ price band, and a keeper moves the band when the price leaves it. Positions stay
 opened them. The app is at [ibex.farm](https://ibex.farm); its Docs page explains the product, the fees
 and the risks.
 
-This repository holds the smart contracts and the web app.
+This repository holds the smart contracts, the web app and the agent API.
 
 ## Layout
 
@@ -15,6 +15,12 @@ This repository holds the smart contracts and the web app.
   one priced token), the pool facades and their factories, the curated price reference, the price observer,
   its caps and its read tank. `src/` outside `v2/` and `v4/` is the first version, which is closed.
 - `web/` — the app served at ibex.farm (React, Vite, viem), and two small serverless functions in `web/api/`.
+- `agent-api/` — the API for programs and AI agents served at api.ibex.farm. It reads the vault's pools and a
+  wallet's positions and builds unsigned transactions (deposit, add funds, withdraw, settings, staking,
+  harvest, claim, gas tank). It holds no key and sends nothing. The guide it serves is
+  [`agent-api/public/llms.txt`](agent-api/public/llms.txt); `npm run build` in `agent-api/` runs its tests.
+  Two of the scripts in `agent-api/tools/` (`gen_pools.py`, `depth_check.py`) compare it with the keeper,
+  which is not in this repository, and do not run here.
 
 ## Deployed contracts (Robinhood Chain)
 

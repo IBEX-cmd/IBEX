@@ -1,0 +1,162 @@
+// The agent API's addresses and pool list against the site's (docs/design_agent_api.md, section 6: "one test,
+// run on the Mac and by the Checker"). The API imports nothing from web/: this reads the site's two files as
+// TEXT. Not part of npm run build: Vercel builds this project from agent-api/ alone.
+//   node agent-api/crosscheck.mjs      (from the repository's root; needs Foundry's cast for the pool ids)
+import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { POOLS, TOKENS } from './lib/pools.js'
+import { DIAMOND, GAS_BANK, OUT_OF_SCOPE } from './lib/addresses.js'
+
+const root = new URL('../web/src/', import.meta.url)
+const net = readFileSync(new URL('net.ts', root), 'utf8'), vd = readFileSync(new URL('vaultdata.ts', root), 'utf8')
+let n = 0, fails = 0
+const check = (name, ok, detail = '') => { n++; if (!ok) { fails++; console.log(`FAIL  ${name} ${detail}`) } }
+const low = (a) => a.toLowerCase()
+const one = (re, text, what) => { const m = text.match(re); if (!m) throw new Error(`the site's file no longer has ${what}`); return m[1] }
+
+check('the vault is the site\'s', low(DIAMOND) === low(one(/MAINNET_V2 = \{\s*vault2: '(0x[0-9a-fA-F]{40})'/, net, 'MAINNET_V2.vault2')))
+check('the gas bank is the site\'s', low(GAS_BANK) === low(one(/gasBank2: '(0x[0-9a-fA-F]{40})' as/, net, 'MAINNET_V2.gasBank2')))
+for (const k of ['v4Adapter', 'v4HookAdapter', 'v4ObservedAdapter']) {
+  const a = one(new RegExp(`${k}: '(0x[0-9a-fA-F]{40})'`), net, k)
+  check(`the site's ${k} is listed as out of scope`, OUT_OF_SCOPE.map(low).includes(low(a)), a)
+}
+// every curated entry of the site that carries its pool as a literal: venue, then pool, on following lines
+const site = [...vd.matchAll(/venue: '(\w+)',?[^\n]*\n\s*pool: '(0x[0-9a-fA-F]{40})'/g)].map((m) => ({ venue: m[1], pool: low(m[2]) }))
+check('the site\'s list was found', site.length >= 70, String(site.length))
+const mine = new Map(POOLS.map((p) => [low(p.pool), p.venue]))
+const siteIn = site.filter((s) => s.venue === 'up' || s.venue === 'uni')
+for (const s of siteIn) check('a site up. or V3 pool is in the API\'s list with the same venue', mine.get(s.pool) === s.venue, s.pool)
+for (const [pool, venue] of mine) check('an API pool is one of the site\'s, same venue', siteIn.some((s) => s.pool === pool && s.venue === venue), pool)
+for (const s of site.filter((s) => s.venue !== 'up' && s.venue !== 'uni')) check(`a site ${s.venue} pool is NOT in the API's list`, !mine.has(s.pool), s.pool)
+check('the same number of up. and V3 pools', siteIn.length === POOLS.length, `${siteIn.length} vs ${POOLS.length}`)
+
+// each pool in full: its two tokens (address, symbol, decimals), its tick spacing, whether it has a gauge,
+// and its id, which the site computes from a label and the API carries as read from the vault
+const consts = Object.fromEntries([...vd.matchAll(/^const (\w+) = '(0x[0-9a-fA-F]{40})'/gm)].map((m) => [m[1], m[2]]))
+consts.WETH = one(/\n  weth: '(0x[0-9a-fA-F]{40})' as/, net, 'the mainnet weth')
+consts.USDG = one(/\n  usdg: '(0x[0-9a-fA-F]{40})' as/, net, 'the mainnet usdg')
+const FULL = /poolId: pid\('([^']+)'\),\s*\n\s*label: [^\n]*venue: '(\w+)',?[^\n]*\n\s*pool: '(0x[0-9a-fA-F]{40})',\s*\n\s*token0: \{ symbol: '([^']+)', decimals: (\d+), addr: (\w+) \}, token1: \{ symbol: '([^']+)', decimals: (\d+), addr: (\w+) \},\s*\n\s*tickSpacing: (\d+), gauged: (true|false)/g
+const full = new Map([...vd.matchAll(FULL)].map((m) => [low(m[3]), m]))
+// keccak256 of a label, by Foundry's cast (on the Mac; a missing cast stops this script, it does not skip the check)
+const hashOf = (label) => execFileSync('cast', ['keccak', label], { encoding: 'utf8' }).trim()
+for (const p of POOLS) {
+  const m = full.get(low(p.pool))
+  check('the site\'s entry was read in full', !!m, p.pool)
+  if (!m) continue
+  const [, label, , , s0, d0, c0, s1, d1, c1, spacing, gauged] = m
+  check('token0 is the site\'s', !!consts[c0] && low(consts[c0]) === low(p.token0), `${p.pool} ${c0}`)
+  check('token1 is the site\'s', !!consts[c1] && low(consts[c1]) === low(p.token1), `${p.pool} ${c1}`)
+  check('token0\'s symbol and decimals are the site\'s', TOKENS[p.token0].symbol === s0 && TOKENS[p.token0].decimals === Number(d0), `${p.pool} ${s0}`)
+  check('token1\'s symbol and decimals are the site\'s', TOKENS[p.token1].symbol === s1 && TOKENS[p.token1].decimals === Number(d1), `${p.pool} ${s1}`)
+  check('the tick spacing is the site\'s', p.tickSpacing === Number(spacing), p.pool)
+  check('a gauge on the site is a reward adapter here, and no gauge is none', (p.rewardAdapter !== null) === (gauged === 'true'), p.pool)
+  check('the pool id is the hash of the site\'s label', p.poolId === hashOf(label), `${p.pool} ${label}`)
+}
+
+// the selectors the read part sends, each against cast's own hash of its signature
+const { SELECTORS } = await import('./lib/pools_read.js')
+const SIGS = { paused: 'paused()', entryFeeBps: 'entryFeeBps()', exitFeeBps: 'exitFeeBps()', approvedPools: 'approvedPools(bytes32)', fee: 'fee()', slot0: 'slot0()', liquidity: 'liquidity()' }
+check('every selector has its signature here', Object.keys(SELECTORS).sort().join() === Object.keys(SIGS).sort().join())
+for (const [k, sig] of Object.entries(SIGS)) check(`the selector of ${sig}`, SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
+
+// the positions read: its selectors against cast, and each venue's position manager against the site
+const pr = await import('./lib/positions_read.js')
+const PSIGS = { userPositions: 'userPositions(address)', tank: 'tank(address)', minTank: 'MIN_TANK_WEI()', getPosition: 'getPosition(uint256)', stakingEnabled: 'stakingEnabled(uint256)',
+  getStop: 'getStop(uint256)', positions: 'positions(uint256)', slot0: 'slot0()', observe: 'observe(uint32[])' }
+check('every positions selector has its signature here', Object.keys(pr.SELECTORS).sort().join() === Object.keys(PSIGS).sort().join())
+for (const [k, sig] of Object.entries(PSIGS)) check(`the selector of ${sig}`, pr.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
+{
+  const d = await import('./lib/depth.js')
+  const SIGS = { slot0: 'slot0()', liquidity: 'liquidity()', observe: 'observe(uint32[])', tickBitmap: 'tickBitmap(int16)', ticks: 'ticks(int24)' }
+  check('every depth selector has its signature here', Object.keys(d.SELECTORS).sort().join() === Object.keys(SIGS).sort().join())
+  for (const [k, sig] of Object.entries(SIGS)) check(`depth: the selector of ${sig}`, d.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
+}
+const { POSITION_MANAGERS } = await import('./lib/addresses.js')
+for (const [venue, name] of [['up', 'upNfpm'], ['uni', 'uniNfpm']]) {
+  const m = net.match(new RegExp(name + ":\\s*'(0x[0-9a-fA-F]{40})'"))
+  check(`the ${venue} position manager is the site's ${name}`, !!m && m[1] === POSITION_MANAGERS[venue])
+}
+check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).sort().join() === 'uni,up')
+// the builders: each selector against cast's own hash, and whole encodings against cast's calldata
+{
+  const b = await import('./lib/build.js')
+  const BSIGS = { approve: 'approve(address,uint256)', deposit: 'deposit(bytes32,uint256,uint256,uint24,uint256,bool,bool,uint256,address,bool)',
+    depositOne: 'depositSingleSided(bytes32,address,uint256,uint24,uint256,bool,bool,uint256,address,bool)', withdraw: 'withdraw(uint256,bool)', topUp: 'depositGas(address)', addFunds: 'increaseLiquidity(uint256,uint256,uint256,uint256)', tankWithdraw: 'withdrawGas(uint256)',
+    updateParams: 'updateParameters(uint256,uint256,uint24,bool,bool)', setStaking: 'setStaking(uint256,bool)',
+    harvest: 'harvest(uint256)', claim: 'claimStakingRewards(uint256)' }
+  check('every builder selector has its signature here', Object.keys(b.SELECTORS).sort().join() === Object.keys(BSIGS).sort().join())
+  for (const [k, sig] of Object.entries(BSIGS)) check(`the selector of ${sig}`, b.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
+  const cd = (sig, ...args) => execFileSync('cast', ['calldata', sig, ...args.map(String)], { encoding: 'utf8' }).trim()
+  const ZERO = '0x' + '0'.repeat(40), BIG = (2n ** 256n - 1n).toString()
+  for (const [i, p] of [POOLS[0], POOLS[17], POOLS[POOLS.length - 1]].entries()) {
+    const s = { widthBps: [1, 750, 24000][i], delaySeconds: [0, 900, 604800][i], autoRebalance: i !== 1, autoCompound: i === 1, deadline: 1797000600 + i, stake: i !== 2 }
+    const a0 = ['1', '25000000', BIG][i], a1 = [BIG, '7', '123456789012345678901'][i]
+    check(`deposit into ${p.pool} equals cast's calldata`, b.depositTx({ poolId: p.poolId, amount0: a0, amount1: a1, ...s }).data
+      === cd(BSIGS.deposit, p.poolId, a0, a1, s.widthBps, s.delaySeconds, s.autoRebalance, s.autoCompound, s.deadline, ZERO, s.stake))
+    const tok = i % 2 ? p.token0 : p.token1
+    check(`one-token deposit into ${p.pool} equals cast's calldata`, b.depositOneTx({ poolId: p.poolId, token: tok, amount: a0, ...s }).data
+      === cd(BSIGS.depositOne, p.poolId, tok, a0, s.widthBps, s.delaySeconds, false, s.autoCompound, s.deadline, ZERO, s.stake))
+    const amt = a1 === BIG ? '5' : a1
+    check(`approve on ${p.token0} equals cast's calldata`, b.approveTx(p.token0, amt).data === cd(BSIGS.approve, DIAMOND, amt))
+  }
+  check("added funds equal cast's calldata, on the vault", b.addFundsTx({ positionId: '53', amount0: '7', amount1: BIG, deadline: 1797001500 }).data === cd(BSIGS.addFunds, '53', '7', BIG, '1797001500') && b.addFundsTx({ positionId: 1, amount0: 0, amount1: 1, deadline: 9 }).to === DIAMOND)
+  check("a tank withdrawal equals cast's calldata, on the gas bank", b.tankWithdrawTx(BIG).data === cd(BSIGS.tankWithdraw, BIG) && b.tankWithdrawTx(1).to === GAS_BANK)
+  {
+    const f = await import('./lib/funds_build.js'), tk = await import('./lib/tank_build.js')
+    const SIGS = { getPosition: 'getPosition(uint256)', paused: 'paused()', entryFeeBps: 'entryFeeBps()', approvedPools: 'approvedPools(bytes32)', tank: 'tank(address)', minTank: 'MIN_TANK_WEI()',
+      getEthBalance: 'getEthBalance(address)', slot0: 'slot0()', balanceOf: 'balanceOf(address)', allowance: 'allowance(address,address)',
+      twapInterval: 'twapInterval()', observe: 'observe(uint32[])' }
+    check('every add-funds and tank selector has its signature here', Object.keys(f.SELECTORS).sort().join() === Object.keys(SIGS).sort().join() && Object.keys(tk.SELECTORS).every((k) => k in SIGS))
+    for (const [k, sig] of Object.entries(SIGS)) check(`add funds and tank: the selector of ${sig}`, f.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim() && (!(k in tk.SELECTORS) || tk.SELECTORS[k] === f.SELECTORS[k]))
+  }
+  check("a change of settings equals cast's calldata (the delay before the width), on the vault", b.updateParametersTx({ positionId: '53', widthBps: 1200, delaySeconds: 300, autoRebalance: true, autoCompound: false }).data === cd(BSIGS.updateParams, '53', '300', '1200', 'true', 'false')
+    && b.updateParametersTx({ positionId: 1, widthBps: 5, delaySeconds: 0, autoRebalance: false, autoCompound: true }).to === DIAMOND)
+  check("a change of staking equals cast's calldata, on the vault", b.setStakingTx({ positionId: BIG, stake: true }).data === cd(BSIGS.setStaking, BIG, 'true') && b.setStakingTx({ positionId: 7, stake: false }).data === cd(BSIGS.setStaking, '7', 'false'))
+  {
+    const st = await import('./lib/settings_build.js')
+    const SIGS = { getPosition: 'getPosition(uint256)', paused: 'paused()', approvedPools: 'approvedPools(bytes32)', stakingEnabled: 'stakingEnabled(uint256)', isStaked: 'isStaked(uint256)',
+      tank: 'tank(address)', minTank: 'MIN_TANK_WEI()', getEthBalance: 'getEthBalance(address)' }
+    check('every settings and staking selector has its signature here', Object.keys(st.SELECTORS).sort().join() === Object.keys(SIGS).sort().join())
+    for (const [k, sig] of Object.entries(SIGS)) check(`settings and staking: the selector of ${sig}`, st.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
+  }
+  check("a harvest and a claim equal cast's calldata, on the vault", b.harvestTx('53').data === cd(BSIGS.harvest, '53') && b.claimTx(BIG).data === cd(BSIGS.claim, BIG) && b.harvestTx(1).to === DIAMOND && b.claimTx(1).to === DIAMOND)
+  {
+    const e = await import('./lib/earnings_build.js')
+    const SIGS = { getPosition: 'getPosition(uint256)', getEthBalance: 'getEthBalance(address)', isStaked: 'isStaked(uint256)', pendingRewards: 'pendingRewards(uint256)', rewardToken: 'rewardToken()' }
+    check('every harvest and claim selector has its signature here', Object.keys(e.SELECTORS).sort().join() === Object.keys(SIGS).sort().join())
+    for (const [k, sig] of Object.entries(SIGS)) check(`harvest and claim: the selector of ${sig}`, e.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
+  }
+  check("a top-up equals cast's calldata, on the gas bank", b.topUpTx(DIAMOND, '5').data === cd(BSIGS.topUp, DIAMOND) && b.topUpTx(DIAMOND, '5').to === GAS_BANK)
+  const dep = await import('./lib/deposit_build.js'), price = await import('./lib/price.js')
+  const DSIGS = { paused: 'paused()', entryFeeBps: 'entryFeeBps()', approvedPools: 'approvedPools(bytes32)', tank: 'tank(address)', minTank: 'MIN_TANK_WEI()', balanceOf: 'balanceOf(address)',
+    allowance: 'allowance(address,address)', getEthBalance: 'getEthBalance(address)', slot0: 'slot0()', twapInterval: 'twapInterval()', observe: 'observe(uint32[])' }
+  check('every deposit-build selector has its signature here', Object.keys(dep.SELECTORS).sort().join() === Object.keys(DSIGS).sort().join())
+  for (const [k, sig] of Object.entries(DSIGS)) check(`the selector of ${sig}`, dep.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
+  {
+    // the average tick the deposit build computes equals the adapter's own getTWAPTick, live, on one pool of each venue
+    const { averageTick } = await import('./lib/ticks.js')
+    const R = 'https://robinhood-rpc.publicnode.com', call = (...a) => execFileSync('cast', ['call', ...a, '--rpc-url', R], { encoding: 'utf8' }).trim()
+    check('the vault averages over 300 seconds, as the build assumes', call(DIAMOND, 'twapInterval()(uint32)') === String(dep.TWAP_S))
+    for (const p of [POOLS.find((x) => x.venue === 'up'), POOLS.find((x) => x.venue !== 'up')]) {
+      const block = execFileSync('cast', ['block-number', '--rpc-url', R], { encoding: 'utf8' }).trim()
+      const cum = call(p.pool, 'observe(uint32[])(int56[],uint160[])', '[300,0]', '--block', block).split('\n')[0].replace(/[\[\]\s]|e\d+/g, '').split(',').map((x) => BigInt(x.match(/-?\d+/)[0]))
+      const theirs = Number(call(p.positionAdapter, 'getTWAPTick(address,uint32)(int24)', p.pool, '300', '--block', block).split(' ')[0])
+      check(`the average tick equals the ${p.venue} adapter's getTWAPTick at one block`, averageTick(cum[0], cum[1], 300) === theirs, `${averageTick(cum[0], cum[1], 300)} ${theirs}`)
+    }
+  }
+  check('the price reads are slot0() and liquidity()', price.SLOT0 === execFileSync('cast', ['sig', 'slot0()'], { encoding: 'utf8' }).trim() && price.LIQUIDITY === execFileSync('cast', ['sig', 'liquidity()'], { encoding: 'utf8' }).trim())
+  for (const id of ['1', '53', BIG]) check(`withdraw ${id.slice(0, 8)} equals cast's calldata`, b.withdrawTx(id).data === cd(BSIGS.withdraw, id, false))
+}
+// the withdraw build: its selectors and every error name of the table against cast
+{
+  const w = await import('./lib/withdraw_build.js'), { ERRORS } = await import('./lib/errors.js')
+  const WSIGS = { getPosition: 'getPosition(uint256)', paused: 'paused()', exitFeeBps: 'exitFeeBps()', approvedPools: 'approvedPools(bytes32)', slot0: 'slot0()',
+    positions: 'positions(uint256)', getEthBalance: 'getEthBalance(address)' }
+  check('every withdraw-build selector has its signature here', Object.keys(w.SELECTORS).sort().join() === Object.keys(WSIGS).sort().join())
+  for (const [k, sig] of Object.entries(WSIGS)) check(`the selector of ${sig}`, w.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
+  let wrong = 0
+  for (const [sel, sig] of Object.entries(ERRORS)) if (execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim() !== sel) wrong++
+  check(`all ${Object.keys(ERRORS).length} error names hash to their selectors`, wrong === 0 && Object.keys(ERRORS).length >= 80, String(wrong))
+}
+console.log(fails ? `${fails} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
+process.exit(fails ? 1 : 0)
