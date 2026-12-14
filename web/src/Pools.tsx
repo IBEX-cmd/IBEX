@@ -31,6 +31,8 @@ const TABS: { id: Filter; label: string; mark?: string }[] = [
 /** Set when the accounts go live; each link hides until its URL is real. */
 const X_URL: string | null = 'https://x.com/IBEX_Robinhood'
 const TG_URL: string | null = 'https://t.me/IBEX_Portal'
+/** an invite that does not expire (read from Discord, 2026-12-14); a replaced invite must not expire either */
+const DISCORD_URL: string | null = 'https://discord.com/invite/jbxqczaDVw'
 
 /** Below this, a deposit of ordinary size IS the book. Said out loud. */
 const THIN_USD = 1000
@@ -156,6 +158,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
           <a href="#/docs">Docs</a>
           {X_URL && <a href={X_URL} target="_blank" rel="noreferrer">X</a>}
           {TG_URL && <a href={TG_URL} target="_blank" rel="noreferrer">Telegram</a>}
+          {DISCORD_URL && <a href={DISCORD_URL} target="_blank" rel="noreferrer">Discord</a>}
           <a href="#/docs/contracts">Contracts</a>
           {recs && (
             <span className="recstamp">
