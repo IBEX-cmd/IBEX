@@ -19,11 +19,13 @@ const VENUES: { id: Venue; label: string; mark: string }[] = [
   { id: 'uni', label: 'Uniswap V3', mark: uniMark },
   { id: 'v4', label: 'Uniswap V4', mark: uniMark },
 ]
-/** The board's filter tabs: every venue. */
-type Filter = Venue | 'all'
+/** The board's filter tabs: every venue, and the community pools alone (owner, 2026-12-14: they sat
+ *  under the whole table of IBEX's pools, a long scroll down). */
+type Filter = Venue | 'all' | 'community'
 const TABS: { id: Filter; label: string; mark?: string }[] = [
   { id: 'all', label: 'All' },
   ...VENUES,
+  { id: 'community', label: 'Community pools' },
 ]
 
 /** Set when the accounts go live; each link hides until its URL is real. */
@@ -96,6 +98,8 @@ export default function Pools({ onOpen, onHome, pickSim }: {
   const matches = (p: VaultPool) => !q || [p.label, p.token0.symbol, p.token1.symbol, p.pool, p.token0.addr, p.token1.addr, p.poolId]
     .some((s) => s.toLowerCase().includes(q))
   const lane = (q || venue === 'all' ? VAULT_POOLS : VAULT_POOLS.filter((p) => p.venue === venue)).filter(matches)
+  // the Community pools tab shows that section alone; a search still looks through every pool
+  const communityOnly = venue === 'community' && !q
   // `|| 0`: two unmeasured pools are both -Infinity, and -Infinity minus
   // -Infinity is NaN, which a sort comparator must never return (the order of
   // such pairs became engine-dependent)
@@ -139,7 +143,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
   // pool, and one whose token would not say its decimals, is not offered (a position in one is
   // still on the dashboard).
   const community = usePools().filter((p) => p.community && p.active !== false && !p.unread
-    && (q || venue === 'all' || p.venue === venue) && matches(p))
+    && (q || venue === 'all' || venue === 'community' || p.venue === venue) && matches(p))
 
   return (
     <div className="ibex">
@@ -185,6 +189,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
           {/* the listing form while the vault says listing is open; the suggestion form otherwise. Read once, at load: should listing close afterwards, the listing page says so and links on to the suggestion form */}
           {listingOpen ? <a className="addpool" href="#/list">List a pool</a> : <a className="addpool" href="#/suggest">Suggest a pool</a>}
         </div>
+        {!communityOnly && <>
         <div className="pfilters">
           <label>Capacity
             <select value={minCap} onChange={(e) => setMinCap(Number(e.target.value))}>
@@ -242,6 +247,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
           </div>
         )}
         {shown.map(row)}
+        </>}
       </div>
 
       <div className="pooltable pcommunity">
@@ -253,7 +259,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
             any name, so check its address before you deposit.
           </p>
         </div>
-        {community.length === 0 && <div className="pempty dim">{q ? 'No community pool matches' : venue !== 'all' ? 'No community pools on this exchange' : 'No community pools yet'}</div>}
+        {community.length === 0 && <div className="pempty dim">{q ? 'No community pool matches' : venue !== 'all' && venue !== 'community' ? 'No community pools on this exchange' : 'No community pools yet'}</div>}
         {community.map(row)}
       </div>
     </div>
