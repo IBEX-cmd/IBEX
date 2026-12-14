@@ -255,7 +255,8 @@ export default function Pools({ onOpen, onHome, pickSim }: {
 
       <div className="pooltable pcommunity">
         <div className="pchead">
-          {listingOpen && <a className="addpool" href="#/list">List a pool</a>}
+          {/* on the Community pools tab the board's own row above already carries this link (Verify, 2026-12-14) */}
+          {listingOpen && !communityOnly && <a className="addpool" href="#/list">List a pool</a>}
           <h2>Community pools</h2>
           <p className="dim">
             Listed by users, not by IBEX. Nobody at IBEX checked these pools or their tokens: a token can carry

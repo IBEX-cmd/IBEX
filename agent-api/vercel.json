@@ -3,12 +3,5 @@
     "api/**/*.js": {
       "maxDuration": 30
     }
-  },
-  "redirects": [
-    {
-      "source": "/",
-      "destination": "/llms.txt",
-      "permanent": false
-    }
-  ]
+  }
 }

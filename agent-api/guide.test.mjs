@@ -112,10 +112,18 @@ check('the request body allows the address and nothing else', api.paths['/api/v1
   check('the guide does not tie valueUsd to the keeper\'s line', !/valueUsd[^.]*20 dollars/.test(flat))
 }
 {
-  // the bare address answers with the guide (a temporary redirect), and nothing else is redirected or rewritten
+  // the bare address is a static front page (owner, 2026-12-14); nothing is redirected or rewritten
   const v = JSON.parse(readFileSync(here('vercel.json'), 'utf8'))
-  check('vercel.json: the bare address goes to the guide, and only that', JSON.stringify(v.redirects) === JSON.stringify([{ source: '/', destination: '/llms.txt', permanent: false }]) && v.rewrites === undefined && v.routes === undefined && v.headers === undefined)
-  check('vercel.json: the functions keep their 30-second limit', JSON.stringify(v.functions) === JSON.stringify({ 'api/**/*.js': { maxDuration: 30 } }) && Object.keys(v).sort().join() === 'functions,redirects')
+  check('vercel.json: no redirect, rewrite, route or header', v.redirects === undefined && v.rewrites === undefined && v.routes === undefined && v.headers === undefined)
+  check('vercel.json: the functions keep their 30-second limit', JSON.stringify(v.functions) === JSON.stringify({ 'api/**/*.js': { maxDuration: 30 } }) && Object.keys(v).join() === 'functions')
+  // the front page: static, no script, nothing loaded from elsewhere, links to the guide, the OpenAPI file, the Docs and the source
+  const front = readFileSync(here('public/index.html'), 'utf8')
+  const hrefs = [...front.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1])
+  check('front page: no script, no frame, no form, no inline handler', !/<script|<iframe|<form|<object|<embed|\son[a-z]+=/i.test(front))
+  check('front page: every link is our own', hrefs.every((h) => h.startsWith('/') || h.startsWith('https://ibex.farm') || h.startsWith('https://github.com/IBEX-cmd/IBEX')))
+  check('front page: nothing is loaded from another host', !/@import|url\(|<link[^>]+href="https?:/i.test(front))
+  check('front page: links the guide, the OpenAPI file, the Docs and the source', ['/llms.txt', '/openapi.json', 'https://ibex.farm/#/docs/agents', 'https://github.com/IBEX-cmd/IBEX/tree/main/agent-api'].every((h) => hrefs.includes(h)))
+  check('front page: states the rate and that it never signs', front.includes('One IP address can make 30 requests a minute.') && front.includes('It never signs and never sends.') && front.includes('holds no key'))
 }
 console.log(fails ? `${fails} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
 process.exit(fails ? 1 : 0)
