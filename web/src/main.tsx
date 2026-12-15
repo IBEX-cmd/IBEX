@@ -7,10 +7,13 @@ import Pools from './Pools'
 import Suggest from './Suggest'
 import ListPool from './ListPool'
 import { captureRef } from './referral'
+import { appViewKey, parseDepositLink, parseWatchLink } from './agentlink'
 import './index.css'
 
 /** Hash routing, no dependency: #/ landing · #/pools board · #/app dashboard
  *  (optionally #/app/<poolId> focused on one pool) · #/positions the wallet's positions · #/docs.
+ *  Two links an agent can hand to its user (docs/design_agent_links.md): #/app/<poolId>/deposit?… opens that
+ *  pool's deposit form with values typed in, #/positions/<address> shows one address read-only.
  *  IA decision 2026-08-31: Launch App opens the pool board; picking a pool
  *  opens the dashboard focused on it. #/app alone stays the full dashboard. */
 function Router() {
@@ -27,18 +30,24 @@ function Router() {
     // link doesn't resolve, instead of a near-miss silently opening a
     // different screen (audit 2026-09-01).
     const focus = hash.match(/^#\/app\/([^/?#]+)/)?.[1] ?? null
-    // keyed on the focus so a jump from one pool link to another remounts
+    // keyed on the focus (lower case: appViewKey) so a jump from one pool link to another remounts
     // (per-pool UI state — open chart, forms — starts clean for the new pool)
     // '#/app/<poolId>/simulate' opens that pool with the simulator open (from the board's Simulator link)
     const simulate = /^#\/app\/[^/?#]+\/simulate$/.test(hash)
     // '#/app/<poolId>/replay/<positionId>': that pool's chart replays the position (docs/design_position_replay.md)
     const rm = hash.match(/^#\/app\/[^/?#]+\/replay\/([0-9]{1,9})$/)
     const replayId = rm ? Number(rm[1]) : null
-    return <Ibex key={focus ?? 'all'} onHome={() => go('#/')} focusPoolId={focus} simulate={simulate} onBoard={() => go('#/pools')} replayId={replayId} />
+    // a filled-in link is handed over as its own text: the dashboard reads it once, and takes it out of the
+    // address bar when its values are used (the key stays the pool, so that change does not remount the form)
+    const link = parseDepositLink(hash) ? hash : null
+    return <Ibex key={appViewKey(hash)} onHome={() => go('#/')} focusPoolId={focus} simulate={simulate} onBoard={() => go('#/pools')} replayId={replayId} link={link} />
   }
   if (hash.startsWith('#/positions')) {
     // the wallet's open and closed positions, one total, a CSV (docs/design_my_positions.md): a view of the dashboard
-    return <Ibex key="positions" onHome={() => go('#/')} focusPoolId={null} simulate={false} onBoard={() => go('#/pools')} view="positions" />
+    // '#/positions/<address>': that address, read-only and not remembered. It is part of the key, so going
+    // on to '#/positions' is a new mount that shows what this browser had before
+    const watch = parseWatchLink(hash)
+    return <Ibex key={`positions:${watch ?? ''}`} onHome={() => go('#/')} focusPoolId={null} simulate={false} onBoard={() => go('#/pools')} view="positions" watch={watch} />
   }
   if (hash.startsWith('#/pools')) {
     // '#/pools/simulate': the board in "pick a pool to simulate" state (owner, 2026-12-06)

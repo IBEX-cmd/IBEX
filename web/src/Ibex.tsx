@@ -10,7 +10,7 @@ import {
   STRATEGY_BIDASK, STRATEGY_CURVE, STRATEGY_LIMIT, STRATEGY_SPOT, fetchReplay, type ReplayRead,
   ZAP, ZAP_ABI, ZAP_ROUTER, priceChecked, slotAbi,
   type BandProfile, type BandRecs, type PnlBase, type PoolRecs, type RealPnlInputs,
-  type VaultPool, type VaultPosition,
+  type VaultPool, type VaultPosition, VAULT_POOLS,
   fetchAccounting, fetchExitWaived, fetchFlowFees, type ClosedPosition, type FlowFees,
   fetchObservedRoom, fetchPoolListed, fetchPriceRequest, OBSERVED_ADAPTER_ABI, V4_OBSERVED_ADAPTER, type ObservedRoom, type PoolListing,
   fetchPaidUntil, fetchParked, fetchReadTank, READ_TANK, READ_TANK_ABI,
@@ -30,6 +30,7 @@ const Simulator = lazy(() => import('./Simulator'))
 import { ago, Brand, since } from './ui'
 import { isoDay, isStale, openResult, toCsv, type CsvRow, type OpenFigures } from './positions'
 import { bandAt, TF_STEP_S } from './replay'
+import { amountFits, carriesOn, isRemembered, parseDepositLink, usedLinkHash, walletStep, widthText, type DepositLink, type LinkValues } from './agentlink'
 import type { SimBand } from './Simulator'
 
 /** What the form's swap line and buttons work from. On a Uniswap V4 pool the swap runs in a
@@ -649,7 +650,7 @@ function ReferralCard({ owner, isOwner }: { owner: `0x${string}`; isOwner: boole
   )
 }
 
-function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, status, onDone, onPreview, tank2, priceInfo }: {
+function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, run, busy, status, onDone, onPreview, tank2, priceInfo, link, onLinkUsed }: {
   vp: VaultPool; account: `0x${string}`; balances: Balances | null
   recs: PoolRecs | null; recAge: string; expert: boolean; onExpert: (b: boolean) => void
   run: Runner; busy: string; status: string; onDone: () => void
@@ -659,9 +660,18 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   tank2?: { balance: bigint; floor: bigint; active: boolean } | null
   /** for the cost line: token1 per token0, dollars per token1 (null = unpriced), dollars per ETH, the chain's basefee */
   priceInfo?: { price: number; usd1: number | null; ethUsd: number | null; baseFee: bigint | null }
+  /** values a filled-in link types into this form as it opens (docs/design_agent_links.md, section 4). A link
+   *  only types: it ticks nothing, presses nothing, and every check below runs on what it typed */
+  link?: LinkValues | null
+  /** told once, as the form that shows a link's values mounts: the values are used up */
+  onLinkUsed?: () => void
 }) {
-  const [v0, setV0] = useState('')
-  const [v1, setV1] = useState('')
+  // what the link typed, kept to say so above the form while those values still stand
+  const [linked] = useState<LinkValues | null>(link ?? null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (linked) onLinkUsed?.() }, [])
+  const [v0, setV0] = useState(linked?.a0 ?? '')
+  const [v1, setV1] = useState(linked?.a1 ?? '')
   // a community pool takes no deposit from this form until the visitor has ticked, once per pool
   // and browser, that nobody at IBEX reviewed it
   const ackKey = `ibex.community.ack.${vp.poolId.toLowerCase()}`
@@ -670,9 +680,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // prices a pool only against itself, so a pool created at a made-up price would sell the
   // deposit to its creator at that price (Auditor pass 2). Re-read every half minute.
   const [priceCheck] = usePriceCheck(vp)
-  const [widthPct, setWidthPct] = useState('2')
-  const [own, setOwn] = useState(false)   // simple mode: a typed width instead of a profile card (user, 2026-09-29)
-  const [delay, setDelay] = useState(900)
+  // a link's width arrives as a typed width does: the visitor's own, with no profile card chosen
+  const [widthPct, setWidthPct] = useState(linked?.w !== undefined ? widthText(linked.w) : '2')
+  const [own, setOwn] = useState(linked?.w !== undefined)   // simple mode: a typed width instead of a profile card (user, 2026-09-29)
+  const [delay, setDelay] = useState(linked?.d ?? 900)
   const [auto, setAuto] = useState(true)
   const [comp, setComp] = useState(true)
   // the emissions-or-fees choice on a gauged pool (V2, 2026-09-16): staked = UP emissions,
@@ -768,8 +779,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // design_v4_price_observer.md section 6). A site rule: nothing on chain refuses them
   useEffect(() => { if (vp.observed) setShape(STRATEGY_SPOT) }, [vp])
 
-  // expert mode fills in its default band once (below)
-  const seeded = useRef(false)
+  // expert mode fills in its default band once (below); a link's band counts as that once, so a link asking
+  // for exactly 2% and 15 minutes keeps them when the recommendations arrive
+  const seeded = useRef(linked?.w !== undefined)
 
   // the zap needs the live tick to size its swap, the shape preview to place
   // its ranges; refresh it per pool
@@ -1100,6 +1112,16 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
    *  the inputs, so changing them starts over honestly. */
   const zapped = useRef<{ key: string; d0: bigint; d1: bigint } | null>(null)
   const planKey = `${vp.poolId}:${a0}:${a1}:${effWidth}`
+  // the wallet cannot pay what is typed: no button until it can. Before, the form went on to ask for an approval
+  // (gas) for a deposit that could only be refused (Verify, 2026-12-15: 30 USDG typed over a balance of 0; a
+  // filled-in link makes that easy to meet). No verdict while the balances are unread, for a side whose own
+  // balance could not be read (its figure is a stand-in 0, as in Add funds), or while the amounts in the form
+  // are the ones its own swap just produced: the balances on the page are still those from before the swap
+  // (Checker, 2026-12-15).
+  const shortTok = !balances || zapped.current?.key === planKey ? null
+    : !balances.unread0 && a0 > spendable0 ? vp.token0
+    : !balances.unread1 && a1 > spendable1 ? vp.token1
+    : null
 
   /** Sell the slice the band doesn't need, and report what came back. The zap
    *  is handed only that slice — never the whole deposit — so the approval it
@@ -1218,8 +1240,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         // the form now shows the post-swap legs, so a retry after a failed
         // deposit (or a press of max) re-plans from what the wallet holds
         // and never sells a second slice (audit 2026-09-07)
-        setV0(formatUnits(d0, vp.token0.decimals)); setV1(formatUnits(d1, vp.token1.decimals))
         zapped.current = { key: `${vp.poolId}:${d0}:${d1}:${effWidth}`, d0, d1 }
+        setV0(formatUnits(d0, vp.token0.decimals)); setV1(formatUnits(d1, vp.token1.decimals))
       } else if ((a0 === 0n) !== (a1 === 0n)) {
         // the on-screen quote promised a swap and a centred band; the live
         // re-price could not size one (impact wider than the band, or a
@@ -1392,8 +1414,13 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     )
   }
 
+  const linkStands = !!linked && (linked.a0 === undefined || v0 === linked.a0) && (linked.a1 === undefined || v1 === linked.a1)
+    && (linked.w === undefined || (widthPct === widthText(linked.w) && delay === linked.d))
   return (
     <div className="depform">
+      {linkStands && (
+        <span className="recnote warn">Filled in from a link, in {expert ? 'expert' : 'simple'} mode. Check the pool, the band and the amounts before you sign.</span>
+      )}
       <div className="formhead">
         {/* name the mode you are IN, then the switch; a bare "simple mode" link
             next to the expert form read as the current mode (user, 2026-09-07) */}
@@ -1850,6 +1877,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {tooSmall && (
         <div className="wrapnote">A new position must be worth at least {MIN_NEW_POSITION_USD} dollars. This one comes to about {Math.floor(newUsd as number) === 1 ? '1 dollar' : `${Math.floor(newUsd as number)} dollars`}.</div>
       )}
+      {/* the WETH side has its own line above ("… WETH short", with the wrap) */}
+      {shortTok && shortTok !== wethTok && (
+        <div className="wrapnote">You have {fmt((shortTok === vp.token0 ? balances?.t0 : balances?.t1) ?? 0n, shortTok.decimals, 6)} {shortTok.symbol}. Lower the amount or add {shortTok.symbol} to your wallet.</div>
+      )}
       {readsUnfunded && (
         <div className="wrapnote">The price reads need about {fmtEthCost(Number(readAdd) / 1e18)} ETH in your read tank first, and your wallet holds {fmtEthCost(Number(balances!.eth) / 1e18)} ETH. Add ETH to your wallet{readsCanLower ? ' or lower the days' : ''}.</div>
       )}
@@ -1858,7 +1889,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       )}
       {shape !== STRATEGY_SPOT ? (
         <div className="deprow">
-          <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || capWrong !== null || !!busy} onClick={submitShape}>
+          <button className="act primaryact" disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || !!busy} onClick={submitShape}>
             {shape === STRATEGY_LIMIT ? `Place ${sell ? 'sell' : 'buy'} order` : `Deposit ${shapeName(shape).toLowerCase()}`}
           </button>
           <span className="dim depnote">
@@ -1873,7 +1904,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <div className="deprow onesided">
           <div className="depchoice">
             {plan && (
-              <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || capWrong !== null || !!busy} onClick={() => submit('zap')}>
+              <button className="act primaryact" disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || !!busy} onClick={() => submit('zap')}>
                 Balance &amp; deposit{panicOn ? ' + panic sell' : ''}
               </button>
             )}
@@ -1888,7 +1919,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             </span>
           </div>
           <div className="depchoice">
-            <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || tooSmall || readsUnfunded || capWrong !== null || !!busy} onClick={() => submit('single')}>
+            <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || !!busy} onClick={() => submit('single')}>
               Deposit one-sided{panicOn ? ' + panic sell' : ''}
             </button>
             <span className="dim depnote">
@@ -1906,7 +1937,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </div>
       ) : (
         <div className="deprow">
-          <button className="act primaryact" disabled={bad || tooSmall || readsUnfunded || capWrong !== null || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
+          <button className="act primaryact" disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
             {zapping ? 'Balance & deposit' : 'Deposit both tokens'}{panicOn ? ' + panic sell' : ''}
           </button>
           <span className="dim depnote">
@@ -3235,8 +3266,10 @@ function MyPositions({ addr, positions, listed, poolState, upPrice, ethUsd, netO
 /** An address being watched read-only, handed from the dashboard to a pool's page and back: the two are separate
  *  mounts, and on a mount the connected wallet takes the address box. Set by the links between them, used once. */
 let carriedAddr: string | null = null
+/** that carried address came from a watch link (#/positions/<address>): the next mount does not remember it either */
+let carriedIsLink = false
 
-export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, replayId }: {
+export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, replayId, link, watch }: {
   onHome: () => void
   /** #/positions: the wallet's open and closed positions instead of the pool cards */
   view?: 'positions'
@@ -3248,6 +3281,10 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
   /** From #/app/<poolId>/replay/<positionId>: that pool's chart replays the position (followed on change:
    *  Ibex is keyed on the pool, so the hash changing to another replay does not remount it) */
   replayId?: number | null
+  /** From #/app/<poolId>/deposit?…: the hash of a filled-in link (docs/design_agent_links.md, section 4) */
+  link?: string | null
+  /** From #/positions/<address>: an address to show read-only, never remembered (section 3) */
+  watch?: string | null
 }) {
   const listed = usePools()
   const poolsSettled = usePoolsSettled()
@@ -3262,10 +3299,18 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
   // an address typed or pasted with a wrong upper/lower-case pattern is still that address: it is
   // rewritten in its checksum form, so the reads do not reject it (Verify, 2026-11-29: the page
   // showed "invalid" beside another wallet's gas tank and this wallet's closed positions)
-  const [addr, setAddrRaw] = useState(() => normAddr(carriedAddr || params.get('a') || lsGet('ibex.addr') || ''))
+  const [addr, setAddrRaw] = useState(() => normAddr(watch || carriedAddr || params.get('a') || lsGet('ibex.addr') || ''))
   /** the account that was connected when a watched address was handed to this mount (see carriedAddr) */
   const carriedFor = useRef(carriedAddr ? account : null)
-  const setAddr = (v: string) => setAddrRaw(normAddr(v))
+  /** an address a watch link put in the box, or one carried on from such a mount (lower case): it is never
+   *  written to this browser's memory. Only an address the visitor typed, or the wallet gave, is remembered */
+  const unremembered = useRef<string | null>((watch || (carriedIsLink ? carriedAddr : null))?.toLowerCase() ?? null)
+  /** a watch link's address stays in the box through the wallet's reconnection after a fresh load: the first
+   *  account this mount sees does not take the box; a later switch of wallet, or the visitor's typing, does */
+  const linkHold = useRef(!!watch)
+  // typing (or the wallet) also drops an address still waiting to be carried: a click that stayed on the same
+  // view never used it up, and it must not come back over what the visitor typed since (Checker, 2026-12-15)
+  const setAddr = (v: string) => { unremembered.current = null; linkHold.current = false; carriedAddr = null; carriedIsLink = false; setAddrRaw(normAddr(v)) }
   const [positions, setPositions] = useState<VaultPosition[]>([])
   /** the address whose positions were last read successfully (lower case); the positions page counts until it is this one */
   const [posReadFor, setPosReadFor] = useState<string | null>(null)
@@ -3322,7 +3367,9 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
    *  click: with a modifier key the link opens in another tab and this one stays where it is */
   const carry = (e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-    carriedAddr = account && valid && !isOwner ? addr : null
+    const linked = unremembered.current === addr.toLowerCase()
+    carriedAddr = carriesOn({ connected: !!account, valid, isOwner, linked }) ? addr : null
+    carriedIsLink = carriedAddr !== null && linked
   }
   // the viewed wallet's fees: the exit fee on its close buttons, and whether referrals still pay
   const [ownerFees, rereadOwnerFees] = useFlowFees(valid ? addr as `0x${string}` : null)
@@ -3508,11 +3555,21 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
     } else if (!account && fresh()) setWalletBal(null)
 
     if (fresh()) {
-      if (firstErr) { setStatus(errText(firstErr)); statusOwner.current = 'refresh' }
-      else if (statusOwner.current !== 'run') { setStatus(''); statusOwner.current = null }
+      // a status that belongs to a run() is the visitor's last action speaking: a refresh neither clears it nor
+      // writes its own error over it (Checker, 2026-12-15: "User rejected the request." became "HTTP request
+      // failed." a second later, then nothing)
+      if (statusOwner.current !== 'run') {
+        if (firstErr) { setStatus(errText(firstErr)); statusOwner.current = 'refresh' }
+        else { setStatus(''); statusOwner.current = null }
+      }
       setLoading(false)
     }
   }, [addr, valid, account, focusPool])
+  // the refresh of the LATEST render, for run(): the one run() was built with belongs to the wallet and address
+  // of the click, and after a switch of account it would write that wallet's positions and balances over the
+  // new one's (Checker, 2026-12-15)
+  const refreshRef = useRef(refresh)
+  useEffect(() => { refreshRef.current = refresh }, [refresh])
 
   useEffect(() => {
     // 300ms debounce: typing an address re-creates refresh per keystroke, and
@@ -3522,25 +3579,58 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
     return () => { clearTimeout(t); clearInterval(iv) }
   }, [refresh])
 
-  useEffect(() => { if (valid) lsSet('ibex.addr', addr) }, [addr, valid])
+  useEffect(() => { if (valid && isRemembered(addr, unremembered.current)) lsSet('ibex.addr', addr) }, [addr, valid])
   // a run()'s error outlives the background refresh now; a different address is a different story
   useEffect(() => { statusOwner.current = null; setStatus('') }, [addr])
   // the connected wallet takes the address box when this page is mounted and when it connects or switches,
   // except on a mount that a link between the dashboard and a pool's page handed a watched address to: that
   // address stays until the wallet changes (Checker, 2026-12-03)
   useEffect(() => {
-    carriedAddr = null
-    if (!account) { carriedFor.current = null; return }
-    if (account === carriedFor.current) return
-    setAddr(account)
+    carriedAddr = null; carriedIsLink = false
+    const step = walletStep(account ?? null, { linkHold: linkHold.current, carriedFor: carriedFor.current })
+    linkHold.current = step.linkHold; carriedFor.current = step.carriedFor as typeof carriedFor.current
+    if (step.take && account) setAddr(account)
   }, [account])
+
+  // ---- a filled-in link (docs/design_agent_links.md, section 4) ----
+  // read once from the hash this mount was given; a later link for the same pool is read when it arrives
+  const [linkRead, setLinkRead] = useState<DepositLink>(() => parseDepositLink(link ?? ''))
+  const lastLink = useRef(link ?? null)
+  useEffect(() => {
+    if ((link ?? null) === lastLink.current) return
+    lastLink.current = link ?? null
+    if (link) setLinkRead(parseDepositLink(link))
+  }, [link])
+  // "curated" is decided from the built-in list alone, before the community list is read: a link never fills
+  // in a community pool (a stranger's pool at a made-up price must not arrive with amounts typed in), nor the
+  // observed pool (its deposit also asks for days of price reads)
+  const linkPool = linkRead && linkRead !== 'bad' ? VAULT_POOLS.find((p) => p.poolId.toLowerCase() === linkRead.poolId) ?? null : null
+  const linkState: 'none' | 'bad' | 'closed' | 'ready' = !linkRead ? 'none'
+    : linkRead === 'bad' ? 'bad'
+    : linkPool && !linkPool.observed
+      ? (amountFits(linkRead.values.a0, linkPool.token0.decimals) && amountFits(linkRead.values.a1, linkPool.token1.decimals) ? 'ready' : 'bad')
+    : linkPool || focusPool ? 'closed' : 'none'
+  /** a link's values on their way into the form: handed to the first form that opens, which uses them up */
+  const [formLink, setFormLink] = useState<LinkValues | null>(null)
+  /** counts the links handed over: part of the form's key, so a link arriving over an open form rebuilds it */
+  const [linkSeq, setLinkSeq] = useState(0)
+  // the values wait, in this mount's memory only, until the visitor's own wallet is in the box. Then the link
+  // opens the form (the one press it makes) and leaves the address bar, so a reload fills nothing again
+  useEffect(() => {
+    if (linkState !== 'ready' || !isOwner || !linkRead || linkRead === 'bad' || !linkPool) return
+    setFormLink(linkRead.values); setLinkSeq((n) => n + 1); setOpenForm(linkPool.poolId); setLinkRead(null)
+    location.replace(location.pathname + location.search + usedLinkHash(linkPool.poolId))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkState, isOwner])
 
   /** All writes funnel through here: one action at a time, errors surfaced,
    *  state refreshed after a confirmed transaction. */
   const run: Runner = async (label, fn) => {
     setBusy(label); setStatus(''); statusOwner.current = null; setStatusAt(label)
-    try { await fn((l) => setBusy(l)); await refresh(); return true }
-    catch (e) { setStatus(errText(e)); statusOwner.current = 'run'; return false }
+    try { await fn((l) => setBusy(l)); await refreshRef.current(); return true }
+    // a failed run may have changed the wallet on its way (the form's swap landed, the deposit was refused): the
+    // balances are read again, not awaited, so what the forms compare with is not from before it (Checker, 2026-12-15)
+    catch (e) { setStatus(errText(e)); statusOwner.current = 'run'; void refreshRef.current().catch(() => {}); return false }
     finally { setBusy('') }
   }
 
@@ -3649,8 +3739,13 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
         </div>
       )}
       {valid && !isOwner && account && (
-        <div className="hint">Viewing {short(addr)} read-only. Actions appear on your own address.</div>
+        <div className="hint">Viewing {short(addr)} read-only. Actions appear on your own address.{' '}
+          <button className="linkbtn" onClick={() => setAddr(account)}>Show my wallet</button></div>
       )}
+
+      {linkState === 'bad' && <div className="hint">This link could not be read. Nothing was filled in.</div>}
+      {linkState === 'closed' && <div className="hint">A link cannot fill in this pool. Enter your own values.</div>}
+      {linkState === 'ready' && !isOwner && <div className="hint">A link has values for this pool. Connect your wallet to see them in the form.</div>}
 
       <div className="poollist">
         {unknownFocus && (
@@ -3857,7 +3952,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
 
               {/* a form left open when the pool turned removed or unreadable closes with the button */}
               {isOwner && openForm === vp.poolId && account && !(vp.community && (vp.active === false || vp.unread)) && (
-                <DepositForm key={`${vp.poolId}:${account}`} vp={vp} account={account} balances={balFor(vp)}
+                <DepositForm key={`${vp.poolId}:${account}:${linkSeq}`} vp={vp} account={account} balances={balFor(vp)}
+                  link={formLink} onLinkUsed={() => setFormLink(null)}
                   recs={recs?.pools[vp.pool] ?? null} recAge={recAge}
                   expert={expert} onExpert={setExpert} onPreview={setPreview} tank2={tank2}
                   priceInfo={st ? { price, usd1: quoteUsd(vp, price, upPrice, ethUsd), ethUsd, baseFee } : undefined}
