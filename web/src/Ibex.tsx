@@ -1520,7 +1520,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             Pay with ETH
           </label>
           <span className="dim">
-            {autoWrap
+            {autoWrap && !wethUnjudged
               ? <>Wraps {fmt(wethGap, 18, 6)} ETH → WETH first, so the deposit has what it needs. One extra signature.</>
               : payEthOn
               ? <>Your ETH counts toward the WETH side; whatever the deposit needs beyond your WETH is wrapped first.</>
@@ -1531,13 +1531,14 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {wethGap > 0n && wethTok && !autoWrap && !wethUnjudged && (
         <div className="wrapnote">
           {/* not coverable: say what the wallet holds, not the gap, which read as "0.05 more needed" over a wallet
-              whose ETH counts toward it (Verify, 2026-12-15; the owner's wording) */}
+              whose ETH counts toward it (Verify, 2026-12-15; the owner's wording). The ETH is what can be spent,
+              the balance line's own figure and format: the whole balance read as more than the form would take */}
           {canWrap
             ? <>{fmt(wethGap, 18, 6)} WETH short.{' '}<button className="linkbtn" disabled={!!busy}
                 onClick={() => run('Wrapping ETH', () => sendTx({
                   address: wethTok.addr, abi: ERC20_ABI, functionName: 'deposit', value: wethGap,
                 }))}>Wrap from ETH</button></>
-            : <>You have {fmt(wethBal, 18, 6)} WETH and {fmt(balances?.eth ?? 0n, 18, 6)} ETH. Lower the amount or add WETH or ETH to your wallet.</>}
+            : <>You have {fmt(wethBal, 18, 6)} WETH and {fmt(ethSpendable, 18, 4)} ETH. Lower the amount or add WETH or ETH to your wallet.</>}
         </div>
       )}
       {(a0 < 0n || a1 < 0n) && (
@@ -4307,7 +4308,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                                     ? run(`Withdrawing #${p.id}`, async (step) => {
                                         // the withdraw may have landed before a refusal: refresh either way, so the closed card goes (Checker nit on 90d8c08)
                                         try { await closeIntoOne({ vp, positionId: p.id, owner: p.owner, buy: end, withdraw: withdrawTx, step }) }
-                                        finally { await refresh().catch(() => {}) }
+                                        finally { await refreshRef.current().catch(() => {}) }
                                       })
                                     : run(`Withdrawing #${p.id}`, () => withdrawTx())).then(() => setConfirmW(null))}>{(isLimit ? 'Confirm cancel — settles what it holds to your wallet' : 'Confirm withdraw — closes position') + (end ? ` into ${end.symbol}` : '') + closeNote(vp.poolId)}</button>
                               </>
