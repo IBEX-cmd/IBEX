@@ -32,12 +32,12 @@ export const STAKING_NOTES = {
 }
 
 /** Rule 1 for a call that names a position: null, or why it is refused. */
-export function notYours(pos, who, what, plain = 'this API changes a plain band position only') {
+export function notYours(pos, who, what, plain = 'this API changes a plain band position only', kinds = ['spot']) {
   if (pos === UNREAD) return `the position could not be read: ${what} from an unread answer`
   if (pos.owner === ZERO) return 'no such position, or already closed'
   if (pos.owner !== who) return 'the position belongs to another address'
   if (!BY_ID.get(pos.poolId)) return 'the position is in a pool outside this API\'s list'
-  if (pos.strategy !== 'spot' || pos.ranges.length !== 1) return plain
+  if (!kinds.includes(pos.strategy) || pos.ranges.length !== 1) return plain
   return null
 }
 export const whyCheck = (why) => [{ check: /belongs|no such/.test(why) ? 'owner' : 'position', result: 'refused', detail: why }]
@@ -77,7 +77,7 @@ export async function updateParametersAnswer(req, { readAndSimulate }) {
   const stage = () => [{ to: DIAMOND, data: SEL.getPosition + word(id) }, { to: GAS_BANK, data: SEL.tank + word(BigInt(who)) }, { to: GAS_BANK, data: SEL.minTank },
     { to: MULTICALL3, data: SEL.getEthBalance + word(BigInt(who)) }]
   const sims = ([a]) => {
-    pos = get(a[0], decodePosition); why = notYours(pos, who, 'no setting is changed')
+    pos = get(a[0], decodePosition); why = notYours(pos, who, 'no setting is changed', pos !== UNREAD && pos.strategy === 'limit' ? 'an order\'s settings cannot be changed: withdraw it and place a new one' : undefined)
     same = !why && pos.widthBps === widthBps && pos.delaySeconds === delaySeconds && pos.autoRebalance === after.autoRebalance && pos.autoCompound === after.autoCompound
     return why || same ? [] : simsOf(who, tx)
   }
@@ -113,7 +113,7 @@ export async function stakingAnswer(req, { readAndSimulate }) {
     { to: GAS_BANK, data: SEL.tank + word(BigInt(who)) }, { to: GAS_BANK, data: SEL.minTank }, { to: MULTICALL3, data: SEL.getEthBalance + word(BigInt(who)) }]
   const stageB = ([a]) => {
     pos = get(a[0], decodePosition); pool = null
-    why = notYours(pos, who, 'staking is not changed')
+    why = notYours(pos, who, 'staking is not changed', 'this API changes the staking of a plain band or a limit order only', ['spot', 'limit'])
     // a pool the list shows without a gauge refuses staking ON only. OFF stays the way out for a position still
     // in a gauge the pool no longer names (RewardsFacet.setStaking pays it through the adapter that held it;
     // Checker, 2026-12-13): there the gauge cannot be asked, and only the vault's own choice is read

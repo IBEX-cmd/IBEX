@@ -7,6 +7,7 @@ import { DIAMOND, GAS_BANK, POSITION_MANAGERS } from './lib/addresses.js'
 import { word, uintArray } from './lib/abi.js'
 import { sqrtRatioAtTick, amountsFor } from './lib/ticks.js'
 import { toUsdg, dollars } from './lib/depth.js'
+import { quoteIs0 } from './lib/orient.js'
 
 let n = 0, fails = 0
 const check = (name, ok, detail = '') => { n++; if (!ok) { fails++; console.log(`FAIL  ${name} ${detail}`) } }
@@ -18,8 +19,8 @@ const neg = (v) => (v < 0 ? (1n << 256n) + BigInt(v) : BigInt(v))
 const WHO = '0x2222222222222222222222222222222222222222', OTHER = '0x1111111111111111111111111111111111111111'
 const P = POOLS.find((p) => p.venue === 'up'), U = POOLS.find((p) => p.token1 !== P.token1 && p.token0 !== P.token0)
 // getPosition's answer as the vault encodes it
-const position = ({ owner = WHO, poolId = P.poolId, strategy = 0, width = 4200, delay = 3600, ranges = [{ id: 385994, lower: 93800, upper: 98000, manager: POSITION_MANAGERS.up }] } = {}) =>
-  W(0x20, BigInt(owner), BigInt(poolId), strategy, width, delay, 1, 0, 0, 0, 0, 1_796_984_202, 7, 1_797_000_000, 0, 0, 0, 0, 19 * 32, 0,
+const position = ({ owner = WHO, poolId = P.poolId, strategy = 0, closeOnFill = 0, expiry = 0, sellSide = 0, width = 4200, delay = 3600, ranges = [{ id: 385994, lower: 93800, upper: 98000, manager: POSITION_MANAGERS.up }] } = {}) =>
+  W(0x20, BigInt(owner), BigInt(poolId), strategy, width, delay, 1, 0, closeOnFill, expiry, 0, 1_796_984_202, 7, 1_797_000_000, 0, 0, 0, sellSide, 19 * 32, 0,
     ranges.length, ...ranges.flatMap((r) => [r.id, neg(r.lower), neg(r.upper), 10000, BigInt(r.manager)]))
 const nft = (pool, lower, upper, liq) => W(0, 0, BigInt(pool.token0), BigInt(pool.token1), pool.tickSpacing, neg(lower), neg(upper), liq, 0, 0, 0, 0)
 const SQRT = sqrtRatioAtTick(95249), L = 10816440088556765105n
@@ -93,6 +94,17 @@ const ask = (chain = {}, f = files(), readDepth = depthOf()) => positionsAnswer(
     check('the stored side names the other token', (await at(99000, 300, 0)).sells.address === P.token1)
     check('no stop: null', await at(0, 0, 0) === null)
     check('a limit order sells what it holds, whatever the stop\'s flag', (await at(93000, 300, 1, { strategy: 3 })).sells.address === P.token1)
+  }
+  {
+    // an order's side is the SHOWN one: the vault's own sell (side 1) holds token0, the base token here and the
+    // quote token in a pool quoted the other way round
+    const at = async (p) => (await ask({ b: [position({ strategy: 3, ...p }), W(1), W(0, 0, 0)] })).positions[0].order
+    const inv = POOLS.find(quoteIs0), both = async (poolId) => JSON.stringify([await at({ poolId, sellSide: 1, closeOnFill: 1 }), await at({ poolId, sellSide: 0, expiry: 1_797_009_000 })])
+    const want = (a, b) => `[{"side":"${a}","closeOnFill":true,"expiry":null},{"side":"${b}","closeOnFill":false,"expiry":1797009000}]`
+    check('an order: its side, its settlement, its expiry, where the quote is token1', !quoteIs0(P) && await both(P.poolId) === want('sell', 'buy'), await both(P.poolId))
+    check('and where it is token0', quoteIs0(inv) && await both(inv.poolId) === want('buy', 'sell'), await both(inv.poolId))
+    check('an expiry of the largest uint64: still read, as text', (await at({ expiry: (1n << 64n) - 1n })).expiry === '18446744073709551615')
+    check('a band, a curve and a bid-ask carry no order', (await at({ strategy: 0 })) === undefined && (await at({ strategy: 1 })) === undefined && (await at({ strategy: 2 })) === undefined)
   }
   check('a stop answer of two words: unread', a.positions[0].stopSet === UNREAD)
   const OUT = '0x' + 'ab'.repeat(32)

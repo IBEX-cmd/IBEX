@@ -11,6 +11,7 @@ import { CHAIN_ID, DIAMOND, GAS_BANK } from './addresses.js'
 import { POOLS, TOKENS } from './pools.js'
 import { word, isAddress } from './abi.js'
 import { MIN_TICK, MAX_TICK } from './ticks.js'
+import { roles } from './orient.js'
 
 export const SELECTORS = {
   approve: '0x095ea7b3',      // approve(address,uint256)
@@ -25,6 +26,7 @@ export const SELECTORS = {
   harvest: '0xddc63262',      // harvest(uint256)
   claim: '0x8fad2627',        // claimStakingRewards(uint256)
   setStop: '0x40442617',      // setStop(uint256,int24,uint16)
+  depositShape: '0x8224f9b6', // depositShape(ShapeParams,bool,int24,uint16): the params are 14 plain words
 }
 export const MAX_TOP_UP_WEI = 5n * 10n ** 16n   // 0.05 ETH, the most one response tops a tank up by
 export const MIN_WIDTH_BPS = 1, MAX_WIDTH_BPS = 24000   // the vault's own limits on a band
@@ -33,6 +35,9 @@ export const MIN_STOP_BPS = 10, MAX_STOP_BPS = 1000      // the vault's own limi
 export const MAX_UINT = (1n << 256n) - 1n
 // a deadline is a time in seconds: anything past the year 2100 is not one
 const MAX_DEADLINE = 4_102_444_800n
+// an order's expiry is after its deadline and at most a year and a day past it
+const MAX_EXPIRY_PAST_DEADLINE_S = 366n * 86_400n
+const LIMIT = 3n             // the vault's Strategy.Limit; a curve (1) and a bid-ask (2) are not built yet
 
 const POOL_BY_ID = new Map(POOLS.map((p) => [p.poolId.toLowerCase(), p]))
 const low = (a) => a.toLowerCase()
@@ -149,6 +154,20 @@ export function clearStopTx(positionId) {
   return checked(tx(DIAMOND, SELECTORS.setStop + word(uint(positionId, 1, MAX_UINT, 'positionId')) + word(0) + word(0)))
 }
 
+/** depositShape for a limit order: one token of the pool, on the side of the price that token belongs on (the
+ *  vault's Sell for token0, Buy for token1). Never moved, never compounded, no referral address. A stop only on an
+ *  order that holds the base token; `stopSlippageBps` 0 = none. */
+export function limitOrderTx({ poolId, token, amount, widthSpacings, closeOnFill, expiry, deadline, stake, stopTick = 0, stopSlippageBps = 0 }) {
+  const p = poolOf(poolId)
+  if (!isAddress(token) || (low(token) !== low(p.token0) && low(token) !== low(p.token1))) fail('token: not a token of the pool')
+  const sells0 = low(token) === low(p.token0), a = uint(amount, 1, MAX_UINT, 'amount')
+  if (!Number.isInteger(stopTick)) fail('stopTick: out of range')
+  return checked(tx(DIAMOND, SELECTORS.depositShape + p.poolId.slice(2).toLowerCase() + word(LIMIT) + word(sells0 ? a : 0n) + word(sells0 ? 0n : a)
+    + word(uint(widthSpacings, 1, MAX_WIDTH_BPS, 'widthSpacings')) + word(0) + word(sells0 ? 1 : 0) + word(0) + word(0) + word(0) + word(flag(closeOnFill, 'closeOnFill') ? 1 : 0)
+    + word(uint(expiry, 0, MAX_DEADLINE + MAX_EXPIRY_PAST_DEADLINE_S, 'expiry')) + word(uint(deadline, 1, MAX_DEADLINE, 'deadline')) + word(0)
+    + word(flag(stake, 'stake') ? 1 : 0) + word(BigInt.asUintN(256, BigInt(stopTick))) + word(uint(stopSlippageBps, 0, MAX_STOP_BPS, 'stopSlippageBps'))))
+}
+
 function checked(t) { shapeOf(t); return t }
 
 /** Rule 1's table for a WHOLE response (Checker, 2026-12-13: one transaction cannot know what the action
@@ -172,7 +191,7 @@ export function responseShape(transactions, caller, poolId) {
   const p = action.call === 'addFunds' ? (typeof poolId === 'string' && POOL_BY_ID.get(poolId.toLowerCase())) || fail('response: added funds without the position\'s pool')
     : action.poolId ? POOL_BY_ID.get(action.poolId) : null
   const pulls = action.call === 'deposit' || action.call === 'addFunds' ? new Map([[low(p.token0), action.amount0], [low(p.token1), action.amount1]])
-    : action.call === 'depositOne' ? new Map([[action.token, action.amount]]) : new Map()
+    : action.call === 'depositOne' || action.call === 'limitOrder' ? new Map([[action.token, action.amount]]) : new Map()
   const seen = new Set()
   for (const a of approvals) {
     if (seen.has(a.token)) fail('response: two approvals of one token')
@@ -279,6 +298,32 @@ export function shapeOf(t) {
     if (tick < BigInt(MIN_TICK) || tick > BigInt(MAX_TICK)) fail('shape: tick')
     if (w(2) < BigInt(MIN_STOP_BPS) || w(2) > BigInt(MAX_STOP_BPS)) fail('shape: allowance')
     return { call: 'setStop', positionId: w(0), stopTick: Number(tick), slippageBps: Number(w(2)) }
+  }
+  if (sel === SELECTORS.depositShape) {
+    if (n !== 17) fail('shape: length')
+    const p = POOL_BY_ID.get('0x' + hexw(0)) ?? fail('shape: pool')
+    if (w(1) !== LIMIT) fail('shape: strategy')
+    // the vault's side: 1 = Sell holds token0, 0 = Buy holds token1. Exactly that one amount.
+    const sells0 = bool(6), amount = sells0 ? w(2) : w(3), token = low(sells0 ? p.token0 : p.token1)
+    if (amount === 0n || (sells0 ? w(3) : w(2)) !== 0n) fail('shape: amounts')
+    if (w(4) === 0n || w(4) * BigInt(p.tickSpacing) > BigInt(MAX_WIDTH_BPS)) fail('shape: width')
+    if (w(5) !== 0n) fail('shape: shells')
+    if (w(7) !== 0n) fail('shape: delay')
+    if (bool(8)) fail('shape: auto-rebalance on an order')
+    if (bool(9)) fail('shape: auto-compound on an order')
+    const expiry = w(11), deadline = w(12)
+    if (deadline === 0n || deadline > MAX_DEADLINE) fail('shape: deadline')
+    if (expiry !== 0n && (expiry <= deadline || expiry > deadline + MAX_EXPIRY_PAST_DEADLINE_S)) fail('shape: expiry')
+    if (w(13) !== 0n) fail('shape: referral address')
+    let stop = null
+    if (w(15) !== 0n || w(16) !== 0n) {
+      const tick = BigInt.asIntN(256, w(15))
+      if (tick < BigInt(MIN_TICK) || tick > BigInt(MAX_TICK)) fail('shape: tick')
+      if (w(16) < BigInt(MIN_STOP_BPS) || w(16) > BigInt(MAX_STOP_BPS)) fail('shape: allowance')
+      if (token !== low(roles(p).base)) fail('shape: a stop on an order that buys')
+      stop = { tick: Number(tick), slippageBps: Number(w(16)) }
+    }
+    return { call: 'limitOrder', poolId: p.poolId, token, amount, widthSpacings: Number(w(4)), closeOnFill: bool(10), expiry, deadline, stake: bool(14), stop }
   }
   if (sel === SELECTORS.harvest || sel === SELECTORS.claim) {
     if (n !== 1) fail('shape: length')

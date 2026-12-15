@@ -76,6 +76,35 @@ export function saleRoom({ spot, liquidity, nets, own, ownLower, ownUpper, start
   return sum
 }
 
+/** The depth walk's first stage: the bitmap words from the spot to the end of the sale's room. null = not walked. */
+export function depthPlan(pool, { spot, start, room, sell0 }) {
+  if (room < 1) return null
+  const end = sell0 ? Math.max(start - room, MIN_TICK) : Math.min(start + room, MAX_TICK)
+  const lo = Math.floor(Math.min(spot, end) / pool.tickSpacing), hi = Math.floor(Math.max(spot, end) / pool.tickSpacing), words = []
+  for (let w = lo >> 8; w <= hi >> 8; w++) words.push(w)
+  return words.length > MAX_WORDS ? null : { room, lo, hi, words, at: null }
+}
+export const depthWords = (pool, walk) => walk.words.map((w) => ({ to: pool.pool, data: SEL.tickBitmap + signed(w) }))
+/** Its second stage: the ticks set in those words. walk.at stays null when a word is unread or they are too many. */
+export function depthTicks(pool, walk, words) {
+  const at = []
+  walk.at = null
+  for (const [k, w] of walk.words.entries()) {
+    const bits = get(words[k], one)
+    if (bits === UNREAD) return []
+    for (let i = 0; i < 256; i++) { const t = w * 256 + i; if (t >= walk.lo && t <= walk.hi && (bits >> BigInt(i)) & 1n) at.push(t * pool.tickSpacing) }
+  }
+  if (at.length > MAX_TICKS_READ) return []
+  walk.at = at
+  return at.map((t) => ({ to: pool.pool, data: SEL.ticks + signed(t) }))
+}
+/** Map tick -> liquidityNet from the second stage's answers, or null when one is unread. */
+export function depthNets(walk, d) {
+  const nets = new Map()
+  walk.at.forEach((t, k) => nets.set(t, get(d[k], (x) => { if (x.length < 2 + 2 * 64) throw new Error('short'); const v = intAt(x, 1); if (v >= 1n << 127n || v < -(1n << 127n)) throw new Error('not a net'); return v })))
+  return [...nets.values()].includes(UNREAD) ? null : nets
+}
+
 export async function stopSetAnswer(req, { readAndSimulate, readFile, now = Date.now }) {
   const who = req.address.toLowerCase(), id = BigInt(req.positionId), stopTick = Number(req.stopTick), bps = Number(req.slippageBps)
   if (id === 0n) return refuse(400, 'positionId: not a position')
@@ -125,23 +154,10 @@ export async function stopSetAnswer(req, { readAndSimulate, readFile, now = Date
     f.gap = Math.abs(ref - f.start)
     const room = Math.floor((bps * 100 - f.fee) / 100) - f.gap
     if (room < 1) { f.noRoom = true; f.feeAlone = Math.floor((bps * 100 - f.fee) / 100) < 1; return [] }
-    const end = f.sell0 ? Math.max(f.start - room, MIN_TICK) : Math.min(f.start + room, MAX_TICK)
-    const lo = Math.floor(Math.min(f.spot, end) / pool.tickSpacing), hi = Math.floor(Math.max(f.spot, end) / pool.tickSpacing), words = []
-    for (let w = lo >> 8; w <= hi >> 8; w++) words.push(w)
-    if (words.length > MAX_WORDS) return []
-    walk = { room, lo, hi, words, at: [], whole: true }
-    return words.map((w) => ({ to: pool.pool, data: SEL.tickBitmap + signed(w) }))
+    walk = depthPlan(pool, { spot: f.spot, start: f.start, room, sell0: f.sell0 })
+    return walk ? depthWords(pool, walk) : []
   }
-  const stageD = ([, , c]) => {
-    if (!walk) return []
-    walk.words.forEach((w, k) => {
-      const bits = get(c[k], one)
-      if (bits === UNREAD) { walk.whole = false; return }
-      for (let i = 0; i < 256; i++) { const t = w * 256 + i; if (t >= walk.lo && t <= walk.hi && (bits >> BigInt(i)) & 1n) walk.at.push(t * pool.tickSpacing) }
-    })
-    if (!walk.whole || walk.at.length > MAX_TICKS_READ) { walk = null; return [] }
-    return walk.at.map((t) => ({ to: pool.pool, data: SEL.ticks + signed(t) }))
-  }
+  const stageD = ([, , c]) => (walk ? depthTicks(pool, walk, c) : [])
   const sims = ([, , , d]) => {
     stop = null; checks = []
     if (why) return []
@@ -191,10 +207,9 @@ export async function stopSetAnswer(req, { readAndSimulate, readFile, now = Date
       } catch { f.sale = UNREAD }
     }
     let room = UNREAD
-    if (walk && f.sale !== UNREAD) {
-      const nets = new Map()
-      walk.at.forEach((t, k) => nets.set(t, get(d[k], (x) => { if (x.length < 2 + 2 * 64) throw new Error('short'); const v = intAt(x, 1); if (v >= 1n << 127n || v < -(1n << 127n)) throw new Error('not a net'); return v })))
-      if (![...nets.values()].includes(UNREAD)) { try { room = saleRoom({ spot: f.spot, liquidity: f.liquidity, nets, own: f.own, ownLower: r.tickLower, ownUpper: r.tickUpper, start: f.start, room: walk.room, sellToken0: f.sell0 }) } catch { room = UNREAD } }
+    if (walk && walk.at && f.sale !== UNREAD) {
+      const nets = depthNets(walk, d)
+      if (nets) { try { room = saleRoom({ spot: f.spot, liquidity: f.liquidity, nets, own: f.own, ownLower: r.tickLower, ownUpper: r.tickUpper, start: f.start, room: walk.room, sellToken0: f.sell0 }) } catch { room = UNREAD } }
     }
     if (f.noRoom) warn('depth', false, '', !f.feeAlone ? 'the pool\'s live price has run ahead of its five-minute average by more than the allowance leaves over the swap fee: the sale waits until the average catches up, or the allowance is wider' : 'the allowance leaves no room over the pool\'s swap fee: the sale may never go through')
     else if (room === UNREAD) warn('depth', false, '', 'whether the pool can take this sale within the allowance could not be read')

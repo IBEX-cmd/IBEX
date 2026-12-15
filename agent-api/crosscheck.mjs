@@ -91,7 +91,8 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
   const BSIGS = { approve: 'approve(address,uint256)', deposit: 'deposit(bytes32,uint256,uint256,uint24,uint256,bool,bool,uint256,address,bool)',
     depositOne: 'depositSingleSided(bytes32,address,uint256,uint24,uint256,bool,bool,uint256,address,bool)', withdraw: 'withdraw(uint256,bool)', topUp: 'depositGas(address)', addFunds: 'increaseLiquidity(uint256,uint256,uint256,uint256)', tankWithdraw: 'withdrawGas(uint256)',
     updateParams: 'updateParameters(uint256,uint256,uint24,bool,bool)', setStaking: 'setStaking(uint256,bool)',
-    harvest: 'harvest(uint256)', claim: 'claimStakingRewards(uint256)', setStop: 'setStop(uint256,int24,uint16)' }
+    harvest: 'harvest(uint256)', claim: 'claimStakingRewards(uint256)', setStop: 'setStop(uint256,int24,uint16)',
+    depositShape: 'depositShape((bytes32,uint8,uint256,uint256,int24,uint8,uint8,uint256,bool,bool,bool,uint64,uint256,address),bool,int24,uint16)' }
   check('every builder selector has its signature here', Object.keys(b.SELECTORS).sort().join() === Object.keys(BSIGS).sort().join())
   for (const [k, sig] of Object.entries(BSIGS)) check(`the selector of ${sig}`, b.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
   const cd = (sig, ...args) => execFileSync('cast', ['calldata', sig, ...args.map(String)], { encoding: 'utf8' }).trim()
@@ -182,6 +183,28 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
   const rank = (a) => (low(a) === low(consts.USDG) ? 2 : low(a) === low(consts.WETH) ? 1 : 0)
   const wrong = POOLS.filter((p) => o.quoteIs0(p) !== rank(p.token0) > rank(p.token1))
   check('every pool reads the same way round as on the site', wrong.length === 0 && POOLS.some(o.quoteIs0) && !POOLS.every(o.quoteIs0), wrong.map((p) => p.pool).join())
+}
+// the limit order build: its selectors and calldata against cast, the order's range against the vault's own lines
+// and the site's, the width rounding against the site's
+{
+  const t = await import('./lib/limit_build.js'), b = await import('./lib/build.js'), { orderRange } = await import('./lib/ticks.js')
+  const SIGS = { paused: 'paused()', entryFeeBps: 'entryFeeBps()', exitFeeBps: 'exitFeeBps()', approvedPools: 'approvedPools(bytes32)', tank: 'tank(address)', minTank: 'MIN_TANK_WEI()', balanceOf: 'balanceOf(address)', allowance: 'allowance(address,address)', getEthBalance: 'getEthBalance(address)',
+    slot0: 'slot0()', twapInterval: 'twapInterval()', observe: 'observe(uint32[])', stopConfig: 'stopConfig()', zapRoute: 'zapRoute(address)', fee: 'fee()', liquidity: 'liquidity()' }
+  check('every order selector has its signature here', Object.keys(t.SELECTORS).sort().join() === Object.keys(SIGS).sort().join())
+  for (const [k, sig] of Object.entries(SIGS)) check(`order: the selector of ${sig}`, t.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
+  const SHAPE = 'depositShape((bytes32,uint8,uint256,uint256,int24,uint8,uint8,uint256,bool,bool,bool,uint64,uint256,address),bool,int24,uint16)', Z = '0x' + '0'.repeat(40), P = POOLS[0]
+  for (const [zero, tick, bps, expiry, stake] of [[true, 0, 0, 0, false], [false, 0, 0, 1_797_009_000, true], [true, -230000, 300, 1_797_009_000, false]]) {
+    const o = await import('./lib/orient.js'); if (tick && o.quoteIs0(P) === zero) continue
+    const mine = b.limitOrderTx({ poolId: P.poolId, token: zero ? P.token0 : P.token1, amount: 123456789n, widthSpacings: 3, closeOnFill: stake, expiry, deadline: 1_797_000_600, stake, stopTick: tick, stopSlippageBps: bps }).data
+    check(`depositShape equals cast's calldata (${[zero, tick, expiry]})`, mine === execFileSync('cast', ['calldata', '--', SHAPE, `(${P.poolId},3,${zero ? 123456789 : 0},${zero ? 0 : 123456789},3,0,${zero ? 1 : 0},0,false,false,${stake},${expiry},1797000600,${Z})`, String(stake), String(tick), String(bps)], { encoding: 'utf8' }).trim())
+  }
+  const here2 = (p) => new URL('../' + p, import.meta.url)
+  const shapes = readFileSync(here2('web/src/shapes.tsx'), 'utf8'), lib = readFileSync(here2('contracts/src/v2/libraries/LibShapes.sol'), 'utf8'), form = readFileSync(here2('web/src/Ibex.tsx'), 'utf8')
+  const sq = (x) => x.replace(/\s+/g, ' ')
+  check('the vault lays an order as this API says', sq(lib).includes('? _clamp(base + spacing, base + spacing + widthSpacings * spacing, spacing) : _clamp(base - widthSpacings * spacing, base, spacing);') && sq(lib).includes('int24 base = TickMath.roundDownToSpacing(tick, spacing); r = new Range[](1);'))
+  check('so does the site', sq(shapes).includes('? clamp(base + spacing, base + spacing + widthSpacings * spacing, spacing) : clamp(base - widthSpacings * spacing, base, spacing)') && orderRange(-201003, 10, 3, true).join() === '-201000,-200970' && orderRange(-201003, 10, 3, false).join() === '-201040,-201010')
+  check('the width is rounded as on the site', form.includes('const widthSpacings = Math.max(1, Math.round(effWidth / vp.tickSpacing))') && readFileSync(new URL('./lib/limit_build.js', import.meta.url), 'utf8').includes('Math.max(1, Math.round(widthBps / pool.tickSpacing))'))
+  check('an expiry of a year at most, as on the site', form.includes('Number(expiryH) <= 24 * 365') && t.MAX_EXPIRY_S === 365 * 86_400)
 }
 // --- the four values of a closed position's `how` are the ones the box's job can write (scripts/closed_positions.py)
 {

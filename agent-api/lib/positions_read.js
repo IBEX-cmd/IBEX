@@ -13,7 +13,7 @@ import { POOLS, TOKENS } from './pools.js'
 import { DIAMOND, GAS_BANK, CHAIN_ID, POSITION_MANAGERS } from './addresses.js'
 import { wordAt, intAt, boolAt, addressAt, uintArray, word } from './abi.js'
 import { amountsFor, averageTick, MIN_TICK, MAX_TICK } from './ticks.js'
-import { pricesAt } from './orient.js'
+import { quoteIs0, pricesAt } from './orient.js'
 import { toUsdg, dollars, DRIFT_TICKS, WINDOW_S } from './depth.js'
 
 export const UNREAD = 'unread'
@@ -32,6 +32,8 @@ const BY_ID = new Map(POOLS.map((p) => [p.poolId.toLowerCase(), p]))
 const arg = (v) => word(v)
 const get = (r, f) => { try { return r && r.success ? f(r.data) : UNREAD } catch { return UNREAD } }
 const num = (d, i, max) => { const v = wordAt(d, i); if (v > max) throw new Error('out of range'); return Number(v) }
+// the vault takes any uint64 as an expiry: one past what a JSON number holds exactly is given as text
+const timeAt = (d, i) => { const v = wordAt(d, i); if (v >> 64n) throw new Error('out of range'); return v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v.toString() }
 const tickAt = (d, i) => { const v = intAt(d, i); if (v < BigInt(MIN_TICK) || v > BigInt(MAX_TICK)) throw new Error('not a tick'); return Number(v) }
 
 /** getPosition's answer, strictly: the one layout the vault gives, and nothing after it. */
@@ -50,6 +52,7 @@ export function decodePosition(data) {
     delaySeconds: num(data, w(4), 1n << 40n),
     autoRebalance: boolAt(data, w(5)),
     autoCompound: boolAt(data, w(6)),
+    closeOnFill: boolAt(data, w(7)), expiry: timeAt(data, w(8)),     // a limit order's: 0 = no expiry
     depositTime: num(data, w(10), 1n << 40n),
     rebalances: num(data, w(11), (1n << 32n) - 1n),
     lastRebalanceTime: num(data, w(12), (1n << 32n) - 1n),
@@ -165,6 +168,8 @@ export async function positionsAnswer(who, { readStages, readFile, readDepth, no
       staking: d.staking, stopSet: d.stop === UNREAD ? UNREAD : d.stop !== null, depositTime: p.depositTime, rebalances: p.rebalances, lastRebalanceTime: p.lastRebalanceTime,
       rangeCount: p.ranges.length }
     if (!pool) return out
+    // what an order is: its side in the shown price, and how the keeper settles it (expiry null = none)
+    if (p.strategy === 'limit') out.order = { side: p.sellSide === quoteIs0(pool) ? 'buy' : 'sell', closeOnFill: p.closeOnFill, expiry: p.expiry === 0 ? null : p.expiry }
     // the stop itself: null when none is set
     out.stop = d.stop === UNREAD || d.stop === null ? d.stop : stopOut(pool, d.stop, p)
     if (d.slot0At === undefined) return { ...out, tick: UNREAD, ranges: UNREAD, amount0: UNREAD, amount1: UNREAD, valueUsd: UNREAD }

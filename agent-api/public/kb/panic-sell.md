@@ -3,8 +3,9 @@
 A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
 
 A plain band can carry a panic sell: a price below the band at which the keeper closes the position and sells
-what it holds back to the quote token, the one the pool's price is given in (USDG, else WETH). IBEX does not
-swap when it moves a band; this sale, and the stop on a sell order (see `limit-orders`), are the exceptions.
+what it holds back to the quote token, the one the pool's price is given in (USDG, else WETH, else the pool's
+second token). IBEX does not swap when it moves a band; this sale, and the stop on a sell order (see
+`limit-orders`), are the exceptions.
 
 - Below its band a position holds only one token, the one that fell. The panic sell sells all of it for the
   pool's quote token and pays the owner. The position is closed.
@@ -24,7 +25,8 @@ swap when it moves a band; this sale, and the stop on a sell order (see `limit-o
   a day, once a daily ceiling has been reached (see `rebalance`) or after the keeper's attempts have failed. The
   owner can always withdraw the position themselves (see `withdraw`).
 - It is set with the deposit, or later, and can be changed or removed at any time. It cannot be set where the
-  price already is.
+  price already is. Through the API it must also be at least 1% below the price and its average, and the
+  allowance more than the pool's swap fee.
 - A Uniswap V4 pool has no panic sell.
 - The API builds the transaction that sets or changes one (`POST /api/v1/build/stop-set`) and the one that
   removes it (`POST /api/v1/build/stop-clear`). It can also be done on ibex.farm. The API cannot set one in the

@@ -108,7 +108,7 @@ for (const k of posFields) check(`the guide names the position field ${k}`, guid
 check('the guide says to send more gas than the estimate, and so does every build answer\'s schema', guide.replace(/\s+/g, ' ').includes('Send about 30% more gas than `estimate`') && guide.replace(/\s+/g, ' ').includes('hold 1.3 times `needWei` to be sure') && Object.entries(api.paths).filter(([k]) => k.includes('/build/')).every(([, v]) => JSON.stringify(v.post.responses['200']).includes('Send about 30% more.')))
 {
   const front = readFileSync(here('public/index.html'), 'utf8').replace(/\s+/g, ' ')
-  check('the front page names the panic sell as covered', front.includes('set a panic sell, staking') && front.includes('as plain band positions, with a panic sell. Not yet: Uniswap V4 pools, community pools, placing limit orders, shapes and zaps.'))
+  check('the front page names the panic sell and limit orders as covered', front.includes('set a panic sell, place a limit order, staking') && front.includes('as plain band positions, with a panic sell, and limit orders. Not yet: Uniswap V4 pools, community pools, the curve and bid-ask shapes, and zaps.'))
 }
 // the stop: the table's row, the notes word for word, the bodies, and the fields of a real answer
 {
@@ -124,6 +124,20 @@ check('the guide says to send more gas than the estimate, and so does every buil
   const s = schemaOf('/api/v1/build/stop-set', 'post').properties.summary.properties
   const code = readFileSync(here('lib/stop_build.js'), 'utf8').match(/summary: \{ poolId: pool\.poolId[\s\S]*?, notes \},/)[0]
   for (const k of Object.keys(s)) check(`the stop answer and the guide have the field ${k}`, new RegExp(`\\b${k}\\b`).test(code) && (['poolId', 'pool'].includes(k) || guide.includes('`' + k + '`')), k)
+}
+// the limit order: the table's row, the notes word for word, the body, and the fields of a real answer
+{
+  const { ORDER_NOTES, MIN_EXPIRY_S, MAX_EXPIRY_S } = await import('./lib/limit_build.js'), EP = '/api/v1/build/limit-order'
+  const flat = guide.replace(/\s+/g, ' '), b = api.paths[EP].post.requestBody.content['application/json'].schema
+  check('the guide prints the table\'s row for an order', guide.includes('| limit order | the vault | "0" | `depositShape(...)`'))
+  for (const [k, text] of Object.entries(ORDER_NOTES)) check(`the guide carries the order's note "${k}" word for word`, flat.includes(text))
+  const F = (await import('node:fs')).readFileSync(here('api/v1/build/limit-order.js'), 'utf8')
+  check('the order body: eight fields, two more that come together, nothing else', b.additionalProperties === false && b.required.join() === 'address,poolId,side,amount,widthBps,closeOnFill,expirySeconds,stake' && Object.keys(b.properties).join() === b.required.join() + ',stopTick,stopSlippageBps' && b.dependentRequired.stopTick.join() === 'stopSlippageBps' && b.dependentRequired.stopSlippageBps.join() === 'stopTick' && Object.keys(b.properties).every((k) => F.includes(k)))
+  check('the guide gives the expiry\'s limits', flat.includes(`(0 for none, else ${MIN_EXPIRY_S} to ${MAX_EXPIRY_S}, counted from the block's time)`) && b.properties.expirySeconds.oneOf[0].maximum === MAX_EXPIRY_S)
+  check('the guide says a narrow order can pay less than the price now, by the arithmetic of the two fees', flat.includes('any width under about 400 (4%)') && 0.99 * 0.99 * 1.0001 ** 190 < 1 && 0.99 * 0.99 * 1.0001 ** 205 > 1)
+  check('the guide says the price is not chosen, and what becomes of an order nobody settles', flat.includes('You do not choose the price. The vault starts the range at the first whole tick spacing past both the pool\'s price and its five-minute average') && 1.0001 ** 2000 > 1.2 && /eight fields/.test(api.paths[EP].post.responses['400'].description) && flat.includes('an order with `closeOnFill` false and `expirySeconds` 0, which nothing settles when it fills'))
+  const s = schemaOf(EP, 'post').properties.summary.properties, code = readFileSync(here('lib/limit_build.js'), 'utf8').match(/summary: \{ forecast[\s\S]*?, notes \},/)[0]
+  for (const k of Object.keys(s)) check(`the order's answer and the guide have the field ${k}`, new RegExp(`\\b${k}\\b`).test(code) && (['forecast', 'poolId', 'pool'].includes(k) || guide.includes('`' + k + '`')), k)
 }
 check('the guide and every build body say the zero address is refused', guide.includes('The zero address is refused (HTTP\n400).') && Object.entries(api.paths).filter(([k]) => k.includes('/build/')).every(([, v]) => /zero address is refused/.test(v.post.requestBody.content['application/json'].schema.properties.address.description)))
 check('the request body allows the address and nothing else', api.paths['/api/v1/positions'].post.requestBody.content['application/json'].schema.additionalProperties === false)

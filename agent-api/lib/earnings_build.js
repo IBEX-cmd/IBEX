@@ -18,7 +18,7 @@ const get = (r, f) => { try { return r && r.success ? f(r.data) : UNREAD } catch
 const one = (d) => { if (d.length !== 66) throw new Error('unexpected length'); return wordAt(d, 0) }
 const flag = (d) => { if (d.length !== 66) throw new Error('unexpected length'); return boolAt(d, 0) }
 const addr = (d) => { if (d.length !== 66) throw new Error('unexpected length'); return addressAt(d, 0) }
-const PLAIN = 'this API collects for a plain band position only'
+const PLAIN = 'this API collects for a plain band or a limit order only'
 
 // The notes of the two answers. The owner approves this wording.
 const SKIPPED = 'If a token refuses the transfer to you at that moment, that token stays in the vault and the call still succeeds. Compare your balances afterwards.'
@@ -41,7 +41,7 @@ async function earningsAnswer(req, { readAndSimulate }, claim) {
   const stageA = () => [{ to: DIAMOND, data: SEL.getPosition + word(id) }, { to: MULTICALL3, data: SEL.getEthBalance + word(BigInt(who)) }]
   const stageB = ([a]) => {
     pos = get(a[0], decodePosition); pool = null
-    why = notYours(pos, who, what, PLAIN)
+    why = notYours(pos, who, what, PLAIN, ['spot', 'limit'])
     if (why) return []
     pool = BY_ID.get(pos.poolId)
     // a pool the list shows without a gauge: no gauge can be asked, and the simulation alone decides

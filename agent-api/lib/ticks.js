@@ -63,3 +63,14 @@ export function amountsFor(liquidity, tickLower, tickUpper, sqrtPriceX96) {
   if (sqrtPriceX96 < b) return [amount0(sqrtPriceX96, b), amount1(a, sqrtPriceX96)]
   return [0n, amount1(a, b)]
 }
+
+/** The one range of a limit order, as LibShapes.limit: `spacings` whole tick spacings entirely over the spacing that
+ *  holds `tick` (above, in ticks), or entirely under it. [tickLower, tickUpper]. */
+export function orderRange(tick, spacing, spacings, above) {
+  if (![tick, spacing, spacings].every(Number.isInteger) || spacing < 1 || spacings < 1) throw new Error('not a range')
+  const base = Math.floor(tick / spacing) * spacing
+  const lower = Math.max(Math.trunc(MIN_TICK / spacing) * spacing, above ? base + spacing : base - spacings * spacing)
+  const upper = Math.min(Math.trunc(MAX_TICK / spacing) * spacing, above ? base + spacing + spacings * spacing : base)
+  if (!(lower < upper)) throw new Error('not a range')
+  return [lower, upper]
+}

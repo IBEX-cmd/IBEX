@@ -108,18 +108,20 @@ const FIELD = {
   int: (v) => (typeof v === 'string' && /^(0|-?[1-9][0-9]{0,6})$/.test(v)) || (typeof v === 'number' && Number.isSafeInteger(v) && !Object.is(v, -0)),
   bool: (v) => typeof v === 'boolean',
   poolId: (v) => typeof v === 'string' && /^0x[0-9a-fA-F]{64}$/.test(v),
+  side: (v) => v === 'sell' || v === 'buy',
 }
 /** Does `body` hold EXACTLY the fields named in `fields`, each of its type? The build shell's own rule, and
- *  the MCP link tool's. */
-export function fieldsOk(fields, body) {
-  const names = Object.keys(fields).sort()
-  return !!body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).sort().join() === names.join() && names.every((n) => FIELD[fields[n]](body[n]))
+ *  the MCP link tool's. `together` names fields that may be left out, all of them or none. */
+export function fieldsOk(fields, body, together = {}) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false
+  const all = Object.keys(together).some((n) => Object.hasOwn(body, n)) ? { ...fields, ...together } : fields, names = Object.keys(all).sort()
+  return Object.keys(body).sort().join() === names.join() && names.every((n) => FIELD[all[n]](body[n]))
 }
-export function buildHandler({ fields, answer, now = Date.now, keep = true }) {
+export function buildHandler({ fields, together = {}, answer, now = Date.now, keep = true }) {
   const kept = new Map()      // the body's own values -> {at, status, text}
   const running = new Map()
-  const names = Object.keys(fields).sort()
-  const shape = 'the body must be JSON of at most 512 bytes with exactly these fields: ' + names.map((n) => `${n} (${fields[n]})`).join(', ')
+  const extra = Object.keys(together).sort(), names = [...Object.keys(fields).sort(), ...extra]
+  const shape = 'the body must be JSON of at most 512 bytes with exactly these fields: ' + Object.keys(fields).sort().map((n) => `${n} (${fields[n]})`).join(', ') + (extra.length ? '; and all or none of: ' + extra.map((n) => `${n} (${together[n]})`).join(', ') : '')
   return async function handler(req, res) {
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -128,7 +130,7 @@ export function buildHandler({ fields, answer, now = Date.now, keep = true }) {
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return send(405, { error: 'POST only' }) }
     let body
     try { body = await readBody(req) } catch { return send(400, { error: shape }) }
-    if (!fieldsOk(fields, body)) return send(400, { error: shape })
+    if (!fieldsOk(fields, body, together)) return send(400, { error: shape })
     const key = names.map((n) => String(body[n]).toLowerCase()).join('|')
     try {
       const hit = kept.get(key)

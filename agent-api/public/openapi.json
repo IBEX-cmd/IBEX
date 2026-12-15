@@ -883,6 +883,42 @@
                  }
                 ],
                 "description": "amount0 and amount1 at the dollar prices of the depth answer, before the exit fee, without uncollected fees and rewards. Only for a position in a pool of this API. Not a valuation and not what a withdrawal pays."
+               },
+               "order": {
+                "type": "object",
+                "description": "Only for a limit order (strategy \"limit\").",
+                "required": [
+                 "side",
+                 "closeOnFill",
+                 "expiry"
+                ],
+                "properties": {
+                 "side": {
+                  "type": "string",
+                  "enum": [
+                   "sell",
+                   "buy"
+                  ]
+                 },
+                 "closeOnFill": {
+                  "type": "boolean"
+                 },
+                 "expiry": {
+                  "oneOf": [
+                   {
+                    "type": "integer",
+                    "description": "Seconds."
+                   },
+                   {
+                    "type": "string",
+                    "description": "Seconds, as text: a value too large for a JSON number."
+                   },
+                   {
+                    "type": "null"
+                   }
+                  ]
+                 }
+                }
                }
               }
              }
@@ -3141,7 +3177,7 @@
       "description": "POST only."
      },
      "422": {
-      "description": "Refused: the position could not be read, is not the caller's own plain band position in a gauged pool of the list, a check of staking on failed or could not be read, there is nothing to change, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
+      "description": "Refused: the position could not be read, is not the caller's own plain band or limit order in a gauged pool of the list, a check of staking on failed or could not be read, there is nothing to change, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
      },
      "429": {
       "description": "More than 30 requests a minute from one IP address."
@@ -3464,7 +3500,7 @@
       "description": "POST only."
      },
      "422": {
-      "description": "Refused: the position could not be read, is not the caller's own plain band position in a pool of the list, is in its gauge, the simulation shows the call would fail (`simulation.error` names it, `NoFeesToHarvest()` when there is nothing to collect), or the ETH does not cover the gas. No transaction."
+      "description": "Refused: the position could not be read, is not the caller's own plain band or limit order in a pool of the list, is in its gauge, the simulation shows the call would fail (`simulation.error` names it, `NoFeesToHarvest()` when there is nothing to collect), or the ETH does not cover the gas. No transaction."
      },
      "429": {
       "description": "More than 30 requests a minute from one IP address."
@@ -3777,7 +3813,7 @@
       "description": "POST only."
      },
      "422": {
-      "description": "Refused: the position could not be read, is not the caller's own plain band position in a pool of the list, is not in a gauge, the gauge reports nothing earned, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
+      "description": "Refused: the position could not be read, is not the caller's own plain band or limit order in a pool of the list, is not in a gauge, the gauge reports nothing earned, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
      },
      "429": {
       "description": "More than 30 requests a minute from one IP address."
@@ -4702,6 +4738,676 @@
      },
      "422": {
       "description": "Refused: the position belongs to another address, it has no owner, or it has no stop. No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/limit-order": {
+   "post": {
+    "operationId": "buildLimitOrder",
+    "summary": "The unsigned transactions that place a limit order: the approval still lacking, then the order. Nothing is signed or sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "poolId",
+         "side",
+         "amount",
+         "widthBps",
+         "closeOnFill",
+         "expirySeconds",
+         "stake"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "poolId": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{64}$"
+         },
+         "side": {
+          "type": "string",
+          "enum": [
+           "sell",
+           "buy"
+          ],
+          "description": "Of the base token. A sell lies above the pool's price and holds the base token; a buy lies below it and holds the quote token."
+         },
+         "amount": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ],
+          "description": "The one token the order holds, in its smallest unit: the base token for a sell, the quote token for a buy."
+         },
+         "widthBps": {
+          "oneOf": [
+           {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24000
+           },
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           }
+          ],
+          "description": "The width of the range; built as a whole number of the pool's tick spacings."
+         },
+         "closeOnFill": {
+          "type": "boolean",
+          "description": "Whether the keeper closes the order once the price is past its whole range."
+         },
+         "expirySeconds": {
+          "oneOf": [
+           {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 31536000
+           },
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           }
+          ],
+          "description": "0 for none, else at least 3600, from the block's time."
+         },
+         "stake": {
+          "type": "boolean"
+         },
+         "stopTick": {
+          "oneOf": [
+           {
+            "type": "integer",
+            "minimum": -887272,
+            "maximum": 887272
+           },
+           {
+            "type": "string",
+            "pattern": "^(0|-?[1-9][0-9]{0,6})$"
+           }
+          ],
+          "description": "For a sell only, with stopSlippageBps: a tick below the order in the price of the base token."
+         },
+         "stopSlippageBps": {
+          "oneOf": [
+           {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 1000
+           },
+           {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{1,3}$"
+           }
+          ],
+          "description": "For a sell only, with stopTick: the allowance of the stop."
+         }
+        },
+        "dependentRequired": {
+         "stopTick": [
+          "stopSlippageBps"
+         ],
+         "stopSlippageBps": [
+          "stopTick"
+         ]
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 2,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,17})$"
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "forecast",
+            "poolId",
+            "pool",
+            "baseToken",
+            "quoteToken",
+            "side",
+            "holds",
+            "becomes",
+            "amount",
+            "entryFeeBps",
+            "entryFeeMax",
+            "exitFeeBps",
+            "live",
+            "average",
+            "order",
+            "closeOnFill",
+            "expiry",
+            "stake",
+            "stop",
+            "deadline",
+            "notes"
+           ],
+           "properties": {
+            "forecast": {
+             "const": "estimate"
+            },
+            "poolId": {
+             "type": "string"
+            },
+            "pool": {
+             "type": "string"
+            },
+            "baseToken": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "quoteToken": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "side": {
+             "type": "string",
+             "enum": [
+              "sell",
+              "buy"
+             ]
+            },
+            "holds": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "becomes": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "amount": {
+             "type": "string"
+            },
+            "entryFeeBps": {
+             "type": "integer"
+            },
+            "entryFeeMax": {
+             "type": "string"
+            },
+            "exitFeeBps": {
+             "type": "integer"
+            },
+            "live": {
+             "type": "object",
+             "required": [
+              "tick",
+              "quotePerBase",
+              "basePerQuote"
+             ],
+             "properties": {
+              "tick": {
+               "type": "integer"
+              },
+              "quotePerBase": {
+               "type": "string"
+              },
+              "basePerQuote": {
+               "type": "string"
+              }
+             }
+            },
+            "average": {
+             "type": "object",
+             "required": [
+              "tick",
+              "quotePerBase",
+              "basePerQuote"
+             ],
+             "properties": {
+              "tick": {
+               "type": "integer"
+              },
+              "quotePerBase": {
+               "type": "string"
+              },
+              "basePerQuote": {
+               "type": "string"
+              }
+             }
+            },
+            "order": {
+             "type": "object",
+             "required": [
+              "tickLower",
+              "tickUpper",
+              "tickSpacing",
+              "widthBps",
+              "startsAt",
+              "filledAt",
+              "holdsAtStart",
+              "holdsWhenFilled",
+              "percentFromPrice",
+              "filledPercentOfPrice"
+             ],
+             "properties": {
+              "tickLower": {
+               "type": "integer"
+              },
+              "tickUpper": {
+               "type": "integer"
+              },
+              "tickSpacing": {
+               "type": "integer"
+              },
+              "widthBps": {
+               "type": "integer"
+              },
+              "startsAt": {
+               "type": "object",
+               "required": [
+                "tick",
+                "quotePerBase",
+                "basePerQuote"
+               ],
+               "properties": {
+                "tick": {
+                 "type": "integer"
+                },
+                "quotePerBase": {
+                 "type": "string"
+                },
+                "basePerQuote": {
+                 "type": "string"
+                }
+               }
+              },
+              "filledAt": {
+               "type": "object",
+               "required": [
+                "tick",
+                "quotePerBase",
+                "basePerQuote"
+               ],
+               "properties": {
+                "tick": {
+                 "type": "integer"
+                },
+                "quotePerBase": {
+                 "type": "string"
+                },
+                "basePerQuote": {
+                 "type": "string"
+                }
+               }
+              },
+              "holdsAtStart": {
+               "type": "string"
+              },
+              "holdsWhenFilled": {
+               "type": "string"
+              },
+              "percentFromPrice": {
+               "type": "number",
+               "description": "How far from the pool's live price filling starts, in percent of the shown price: above it for a sell, below it for a buy."
+              },
+              "filledPercentOfPrice": {
+               "type": "number",
+               "description": "What a complete fill would pay after both fees, in percent of what the amount is worth at the pool's price at this block. Without swap fees or rewards. Under 100 is less than the price now."
+              }
+             }
+            },
+            "closeOnFill": {
+             "type": "boolean"
+            },
+            "expiry": {
+             "oneOf": [
+              {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "stake": {
+             "type": "boolean"
+            },
+            "stop": {
+             "oneOf": [
+              {
+               "type": "null"
+              },
+              {
+               "type": "object",
+               "required": [
+                "tick",
+                "quotePerBase",
+                "basePerQuote",
+                "slippageBps",
+                "poolFeeBps",
+                "percentBelowPrice"
+               ],
+               "properties": {
+                "tick": {
+                 "type": "integer"
+                },
+                "quotePerBase": {
+                 "type": "string"
+                },
+                "basePerQuote": {
+                 "type": "string"
+                },
+                "slippageBps": {
+                 "type": "integer"
+                },
+                "poolFeeBps": {
+                 "type": "number"
+                },
+                "percentBelowPrice": {
+                 "type": "number"
+                }
+               }
+              }
+             ]
+            },
+            "deadline": {
+             "type": "integer"
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the eight fields, or those eight with both `stopTick` and `stopSlippageBps`."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: a check failed or could not be read (the pool is in the list and listed; the vault is not paused; the fees, the balance, the allowance and the price; at least 25 dollars; the price within the vault's limit of its average; the gas tank; a stop's side, distance, allowance and route), the ETH does not cover the gas, or the simulation shows the order would fail (`simulation.error` names it). No order transaction; with a gas tank under the minimum the answer holds the top-up alone."
      },
      "429": {
       "description": "More than 30 requests a minute from one IP address."

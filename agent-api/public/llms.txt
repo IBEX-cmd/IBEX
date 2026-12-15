@@ -3,8 +3,8 @@
 IBEX is a liquidity vault on Robinhood Chain (chain id 4663). This API lets a program read the vault's pools, a
 wallet's positions and its gas tank, and builds the unsigned transactions that open a position and close one. It
 never signs and never sends: you do, from your own address. It also builds the transactions that add funds to a
-position, that change a position's settings or its staking, that set or take off its panic sell, that collect
-what a position has earned, and that top up or withdraw from your gas tank.
+position, that change a position's settings or its staking, that set or take off its panic sell, that place a
+limit order, that collect what a position has earned, and that top up or withdraw from your gas tank.
 
 ## Before anything else
 
@@ -81,6 +81,8 @@ Body: `{"address": "0x…"}`, the wallet to read, and no other field. Answers:
   `strategy` ("spot", "curve", "bidAsk" or "limit"), `widthBps`, `delaySeconds`, `autoRebalance`,
   `autoCompound`, `stopSet`, `depositTime`, `rebalances`, `lastRebalanceTime`, `rangeCount`.
   - `staking`: the owner's choice to stake. It earns rewards only in a pool that is `gauged`.
+  - `order`, on a limit order only: `side` ("sell" or "buy", of the base token), `closeOnFill` and `expiry` (a
+    time in seconds, as text when it is too large for a JSON number, or null).
   - `stopSet`: whether a panic sell or a stop is set. `stop`, for a position in a pool of this API: null, or
     `{stopTick, slippageBps, price, sells}`: the tick, the allowance, the price there both ways and the token
     it would sell.
@@ -155,12 +157,14 @@ it does not follow IBEX's rules: do not send it.
 | staking | the vault | "0" | `setStaking(positionId, stake)` for your own position, alone in the answer |
 | harvest | the vault | "0" | `harvest(positionId)` for your own position, alone in the answer |
 | claim | the vault | "0" | `claimStakingRewards(positionId)` for your own position, alone in the answer |
+| limit order | the vault | "0" | `depositShape(...)`: one order, no referral address, last in the answer |
 | stop | the vault | "0" | `setStop(positionId, stopTick, slippageBps)`, or with two zeros to take it off, alone |
 | approve | a token of that pool | "0" | `approve(the vault, amount)`, before the action, at most once a token |
 | top-up | the gas bank | at most 0.05 ETH | `depositGas(your address)`: your own gas tank, alone in the answer |
 | tank withdrawal | the gas bank | "0" | `withdrawGas(amount)`: at most what your tank holds, alone in the answer |
 
-An approval's amount is exactly what the deposit or the added funds in the same answer take of that token. A
+An approval's amount is exactly what the deposit, the order or the added funds in the same answer take of that
+token. A
 tank withdrawal names no recipient: the gas bank pays the address that sends it. The gas bank is where
 the positions answer reads your tank from; its top-up is the only transaction that carries ETH. No answer
 holds an unlimited approval, an approval to any address but the vault, or a transfer.
@@ -316,10 +320,10 @@ is a warning here, not a refusal.
 
 ## POST /api/v1/build/staking
 
-Body, exactly these three fields: `address` (your wallet), `positionId` and `stake` (true or false). Answers
-one transaction. Refused (HTTP 422, no transaction) when the position could not be read, is not yours, is in a
-pool outside the pools answer or is not a plain band position; when the
-simulation shows the call would fail (the answer names the failure); or when your ETH does not cover the gas.
+Body, exactly these three fields: `address` (your wallet), `positionId` and `stake` (true or false). Answers one
+transaction. Refused (HTTP 422, no transaction) when the position could not be read, is not yours, is in a pool
+outside the pools answer or is neither a plain band nor a limit order; when the simulation shows the call would
+fail (the answer names the failure); or when your ETH does not cover the gas.
 
 Staking on is refused whenever a check fails or could not be read: the pool has no gauge, the vault is paused,
 the pool is delisted, the vault names another gauge for the pool, or the position is in the gauge already.
@@ -340,10 +344,10 @@ already.
 
 Body, exactly these two fields: `address` (your wallet) and `positionId`. Answers one transaction that collects
 the swap fees of a position that is not in a gauge. Refused (HTTP 422, no transaction) when the position could
-not be read, is not yours, is in a pool outside the pools answer or is not a plain band position; when the
-position is in its gauge (its earnings are the gauge's rewards: use the claim); when the simulation shows the
-call would fail, which is also how you learn there are no fees to collect yet (`NoFeesToHarvest()`); or when
-your ETH does not cover the gas.
+not be read, is not yours, is in a pool outside the pools answer or is neither a plain band nor a limit order;
+when the position is in its gauge (its earnings are the gauge's rewards: use the claim); when the simulation
+shows the call would fail, which is also how you learn there are no fees to collect yet (`NoFeesToHarvest()`);
+or when your ETH does not cover the gas.
 
 - `summary`: the pool, its two tokens, `inGauge` and `notes`.
 - This collects the swap fees the position has earned so far and pays them to you. The band and what you
@@ -357,10 +361,10 @@ your ETH does not cover the gas.
 
 Body, exactly these two fields: `address` (your wallet) and `positionId`. Answers one transaction that collects
 the rewards of a position that is in its gauge. Refused (HTTP 422, no transaction) when the position could not
-be read, is not yours, is in a pool outside the pools answer or is not a plain band position; when the gauge
-that holds it reports nothing earned yet; when the simulation shows the call would fail, which is also how you
-learn that no gauge holds the position (`NotStaked()`, or `NoRewardAdapter()` in a pool without a gauge: its
-swap fees are collected with a harvest); or when your ETH does not cover the gas.
+be read, is not yours, is in a pool outside the pools answer or is neither a plain band nor a limit order; when
+the gauge that holds it reports nothing earned yet; when the simulation shows the call would fail, which is also
+how you learn that no gauge holds the position (`NotStaked()`, or `NoRewardAdapter()` in a pool without a gauge:
+its swap fees are collected with a harvest); or when your ETH does not cover the gas.
 
 - `summary`: the pool, `inGauge`, `pendingRewards`, `rewardToken` (an address, or "unread") and `notes`.
 - This collects the rewards the position has earned in its gauge so far and pays them to you in the gauge's
@@ -442,6 +446,84 @@ Anything that could not be read is a warning, and the transaction is built all t
 - With the stop off, the keeper no longer closes this position at that price. `before` holds what it was.
   Setting it again is a new stop and is judged as one: it is refused when the price is past it or within 1% of
   it, or when it is not below the position.
+
+## POST /api/v1/build/limit-order
+
+Body, exactly these eight fields: `address` (your wallet), `poolId` (from the pools answer), `side` ("sell" or
+"buy", of the base token), `amount` (a decimal string, in the smallest unit of the one token the order holds:
+the base token for a sell, the quote token for a buy), `widthBps` (the width of the range, 1 to 24000),
+`closeOnFill` (true or false), `expirySeconds` (0 for none, else 3600 to 31536000, counted from the block's
+time) and `stake` (true or false). For a sell two more may be added, both or neither: `stopTick` and
+`stopSlippageBps`, with the meaning and the limits of `stop-set`. Read `limit-orders` in the knowledge base
+first.
+
+Prices here are the base token's price in the quote token, as for `stop-set`: USDG is the quote, else WETH, else
+`token1`. A sell lies above the pool's price and a buy below it. You do not choose the price. The vault starts
+the range at the first whole tick spacing past both the pool's price and its five-minute average, and `widthBps`
+says how far it reaches from there. A pool's `tickSpacing` is the step its ranges start and end on, and a tick
+is about 0.01% of the price: a spacing of 10 is steps of about 0.1%, 200 about 2%, 2000 about 20%. So in a pool
+with a wide spacing the start can be far from the price, and further still when the average has moved away from
+it. `order.percentFromPrice` says how far it is at this block. Check `order` before you sign, and do not tell a
+user that an order is at the market price without it.
+
+A narrow order can fill completely and still pay less than the price now, because the two fees cost more than
+the range gains: with both fees at 1% and a range that starts at the price, that is any width under about 400
+(4%). `order.filledPercentOfPrice` is the figure after both fees; under 100 is a warning in `checks`.
+
+Answers the approval your wallet still lacks, of exactly the amount, then the order. As with a deposit, a first
+order is two round trips: send the approval, wait until it has landed, then ask again with the same body. Only
+that second answer has simulated the order.
+
+An order is refused (HTTP 422, no order transaction) whenever a check fails or could not be read: the pool is
+not in the list; the vault is paused or the pool delisted; the fees, your balance, your allowance or the price
+could not be read; your balance is short; the order is under 25 dollars; the pool's price is too far from its
+five-minute average; the simulation shows it would fail (the answer names the failure); your ETH does not cover
+the gas. With a stop, also when the stop is not below the order, is within 1% (100 ticks) of the price or its
+average, has an allowance that is not more than the pool's swap fee, or the vault has no route to sell in that
+pool. With a gas tank under `gasTankMinWei` the answer is refused too and holds one transaction, the top-up of
+0.01 ETH. A refused answer has no `summary`, so it does not show where the order would lie; a warning in its
+`checks` still says so when it would start more than 1% away, or a full fill would pay less than the price now.
+
+These are warnings in `checks`, not refusals: an order that starts more than 1% (100 ticks) from the pool's
+price; an order that would pay less than the price now even when filled completely; an order with
+`closeOnFill` false and `expirySeconds` 0, which nothing settles when it fills; and, with a stop, those of
+`stop-set` about its distance to the price, its allowance and the pool's liquidity.
+
+- `summary`: the pool, `baseToken`, `quoteToken`, `side`, `holds` (the token the order takes), `becomes` (what
+  it turns into as it fills), `amount`, `entryFeeBps`, `entryFeeMax`, `exitFeeBps`, `live`, `average`, `order`,
+  `closeOnFill`, `expiry` (a time in seconds, or null), `stake`, `stop` (or null), `deadline` (ten minutes after
+  `chain.blockTime`) and `notes`.
+- `order`: `tickLower`, `tickUpper`, `tickSpacing`, `widthBps` as built, `percentFromPrice`, `startsAt` and
+  `filledAt` (the prices where filling starts and ends), `holdsAtStart` and `holdsWhenFilled` (a forecast,
+  before the exit fee and without the swap fees or rewards earned on the way), and `filledPercentOfPrice`:
+  what a complete fill would pay after both fees, in percent of what `amount` is worth at the pool's price at
+  this block, also without those swap fees or rewards.
+- This order sells the base token as its price rises through the range, a little at each step. (For a sell.)
+- This order buys the base token as its price falls through the range, a little at each step. (For a buy.)
+- If the price turns back before the order is settled, it un-fills the same way.
+- The vault lays the range when your transaction lands. It starts at the first whole tick spacing past both
+  the pool's price and its five-minute average. `order` shows where it would lie at this block: a forecast.
+- The keeper never moves an order. Cancelling it is a withdrawal, at any time after the first minute.
+- Once the price is past the whole range, on the live price and the five-minute average both, the keeper closes
+  the order and pays you what it holds. (With `closeOnFill` true.)
+- At the expiry the keeper closes the order whether it filled or not, and pays you what it holds. (With an
+  expiry.)
+- The keeper does this from your gas tank, best effort. It waits while the vault is paused, the pool delisted,
+  the tank under its minimum or the order parked, and up to a day after a daily ceiling of keeper actions. (With
+  either.)
+- Nothing settles this order when it fills: it stays until you withdraw it, and un-fills if the price returns.
+  Only a stop, if it has one, closes it sooner. (With neither.)
+- The entry fee is charged on what the order takes, so the fee shown is the most it can be. The exit fee is
+  charged on what a settlement or a withdrawal pays.
+- At the stop it sells all it holds of the base token. Any quote token the order holds by then is paid out as it
+  is. (With a stop.) The notes of a deposit about staking, and those of `stop-set` about the sale, are said here
+  too, in the same words.
+
+The positions answer shows an order with `strategy` "limit" and an `order` of its own: `side`, `closeOnFill` and
+`expiry`. `withdraw` cancels it, `harvest`, `claim` and `staking` take it, and `stop-set` and `stop-clear`
+change the stop of one that sells. `update-parameters` and `add-funds` do not take an order: cancel it and place
+a new one.
+
 
 ## POST /api/v1/build/tank-top-up
 

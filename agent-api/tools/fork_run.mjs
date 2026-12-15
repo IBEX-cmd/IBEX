@@ -12,6 +12,7 @@ import { tankTopUpAnswer, tankWithdrawAnswer } from '../lib/tank_build.js'
 import { updateParametersAnswer, stakingAnswer } from '../lib/settings_build.js'
 import { harvestAnswer, claimAnswer } from '../lib/earnings_build.js'
 import { stopSetAnswer, stopClearAnswer } from '../lib/stop_build.js'
+import { limitOrderAnswer } from '../lib/limit_build.js'
 import { quoteIs0, roles } from '../lib/orient.js'
 import { sqrtRatioAtTick } from '../lib/ticks.js'
 import { decodePosition, decodeStop } from '../lib/positions_read.js'
@@ -311,6 +312,44 @@ try {
       check('the withdrawal succeeded: the tank is empty and the ETH came to the caller', rc.status === '0x1' && tank() === 0n && paid > t0 + T - 10n ** 15n && paid <= t0 + T, `paid ${paid} of ${t0 + T}`)
     }
   }
+  // --- an order in a gauge: placed staked in the gauged WETH / USDG pool, taken out, put back, and its rewards
+  // claimed once the pool's price is inside it
+  {
+    const sym = (a) => TOKENS[a].symbol, WHO = '0x00000000000000000000000000000000000a6f60', rd = { readAndSimulate: read }
+    const GP = POOLS.find((p) => p.rewardAdapter && sym(p.token0) === 'WETH' && sym(p.token1) === 'USDG'), { base, quote } = roles(GP)
+    const ask = async (f, b) => { let a = await f(b, rd); for (let i = 0; i < 4; i++) { fresh(); a = await f(b, rd); if (!/chain could not be read/.test(a.body.error ?? '')) break } return a }
+    for (const x of [WHO, GP.pool]) { rpc('anvil_impersonateAccount', x); rpc('anvil_setBalance', x, '0x8AC7230489E80000') }
+    const A = 60n * 10n ** 6n, push = 5000n * 10n ** 18n     // WETH to sell: wrapped from ETH the fork hands out, so the pool's depth does not limit it
+    execFileSync('cast', ['send', quote, 'transfer(address,uint256)', WHO, A.toString(), '--from', GP.pool, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+    rpc('anvil_setBalance', WHO, '0x' + (push + 10n ** 19n).toString(16))
+    execFileSync('cast', ['send', base, 'deposit()', '--value', push.toString(), '--from', WHO, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+    let a
+    for (let i = 0; i < 20; i++) {
+      a = await ask(limitOrderAnswer, { address: WHO, poolId: GP.poolId, side: 'buy', amount: A.toString(), widthBps: '200', closeOnFill: false, expirySeconds: '0', stake: true })
+      if (a.body.transactions?.length && (a.status === 422 || a.body.transactions.length > 1)) { for (const t of a.status === 422 ? a.body.transactions : a.body.transactions.slice(0, -1)) send2(WHO, t); continue }
+      if (a.status === 200 || !/too far from its recent average/.test(a.body.error)) break
+      console.log('      the gauged pool\'s price is away from its average: waiting 30 s'); await new Promise((x) => setTimeout(x, 30_000))
+    }
+    if (a.status !== 200) throw new Error('the staked order was refused: ' + a.body.error)
+    const id = String(cast('call', DIAMOND, 'nextPositionId()(uint256)')).split(' ')[0], o = a.body.summary.order
+    const rc = send2(WHO, a.body.transactions[0]), tid = String(decodePosition(cast('call', DIAMOND, 'getPosition(uint256)', id)).ranges[0].tokenId), inGauge = () => cast('call', GP.rewardAdapter, 'isStaked(uint256)(bool)', tid) === 'true'
+    check('an order placed with staking on is in the gauge, and the answer warned that nothing settles it', rc.status === '0x1' && inGauge() && a.body.checks.find((c) => c.check === 'settlement').result === 'warning')
+    let k = await ask(stakingAnswer, { address: WHO, positionId: id, stake: false })
+    check('staking off takes an order out of the gauge', k.status === 200 && k.body.simulation.status === 'ok' && send2(WHO, k.body.transactions[0]).status === '0x1' && !inGauge(), k.body.error)
+    k = await ask(stakingAnswer, { address: WHO, positionId: id, stake: true })
+    check('staking on puts it back', k.status === 200 && k.body.simulation.status === 'ok' && send2(WHO, k.body.transactions[0]).status === '0x1' && inGauge(), k.body.error)
+    k = await ask(updateParametersAnswer, { address: WHO, positionId: id, widthBps: '500', delaySeconds: '900', autoRebalance: false, autoCompound: false })
+    check('its settings: refused, with the way out', k.status === 422 && /withdraw it and place a new one/.test(k.body.error) && k.body.transactions === undefined, k.body.error)
+    // the price into the middle of the order, through the venue's own router
+    const router = cast('call', DIAMOND, 'zapRoute(address)(address,uint8)', GP.positionAdapter).split('\n')[0].trim(), mid = Math.round((o.tickLower + o.tickUpper) / 2)
+    execFileSync('cast', ['send', base, 'approve(address,uint256)', router, push.toString(), '--from', WHO, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+    execFileSync('cast', ['send', router, 'exactInputSingle((address,address,int24,address,uint256,uint256,uint256,uint160))', `(${base},${quote},${GP.tickSpacing},${WHO},9999999999,${push},0,${sqrtRatioAtTick(mid)})`, '--gas-limit', '8000000', '--from', WHO, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+    const spot = Number(cast('call', GP.pool, 'slot0()(uint160,int24)').split('\n')[1].split(' ')[0]), pending = () => BigInt(cast('call', GP.rewardAdapter, 'pendingRewards(uint256)(uint256)', tid).split(' ')[0])
+    check('the pool\'s price is inside the order', spot > o.tickLower && spot < o.tickUpper, `${spot} in ${o.tickLower}..${o.tickUpper}`)
+    for (let i = 0; i < 12 && pending() === 0n; i++) { await new Promise((r) => setTimeout(r, 5000)); fresh() }
+    const c = await ask(claimAnswer, { address: WHO, positionId: id }), rt = cast('call', GP.rewardAdapter, 'rewardToken()(address)'), r0 = bal(rt, WHO)
+    check('the order\'s rewards: one claim, simulation ok, paid at least the forecast, and it stays in the gauge', c.status === 200 && c.body.simulation.status === 'ok' && send2(WHO, c.body.transactions[0]).status === '0x1' && bal(rt, WHO) - r0 >= BigInt(c.body.summary.pendingRewards) && bal(rt, WHO) > r0 && inGauge(), c.body.error ?? `forecast ${c.body.summary.pendingRewards}`)
+  }
   // --- stops: a pool whose quote is token1 and one whose quote is token0. Each position is opened and given its
   // stop through the builders, the pool's price is pushed past it, and the keeper's own wallet fires it through
   // the gas bank: the balances say which token was sold. The fork's clock is moved last: the reader refuses a
@@ -323,12 +362,42 @@ try {
     // the fork fetches state it has not seen yet from its source, slower than the reader waits: asked again while
     // the answer is that the chain could not be read, three times at most
     const twice = async (f, b) => { let a = await f(b, rd); for (let i = 0; i < 4; i++) { fresh(); a = await f(b, rd); if (!/chain could not be read/.test(a.body.error ?? '')) break } return a }
-    const ready = []
+    const ready = [], orders = []
     for (const [k, P] of [deepest('WETH', 'USDG'), deepest('WETH', 'PONS')].entries()) {
       const ME = '0x00000000000000000000000000000000000a6e' + (50 + k), { base, quote } = roles(P), inv = quoteIs0(P)
       console.log(`stop in ${sym(P.token0)} / ${sym(P.token1)} ${P.pool}: the quote is token${inv ? 0 : 1}`)
       check('this pool is the orientation it stands for', inv === (k === 1))
       for (const a of [ME, P.pool]) { rpc('anvil_impersonateAccount', a); rpc('anvil_setBalance', a, '0x8AC7230489E80000') }
+      // --- limit orders (docs/design_agent_expert.md, section 5), in the same pool from another wallet: a sell with a
+      // stop, a buy settled when filled, and a sell with an hour's expiry. The push below fills the buy and passes the
+      // sell's stop; the clock, moved last, lets the keeper settle all three.
+      {
+        const WHO = '0x00000000000000000000000000000000000a6f' + (50 + k), tickNow = () => Number(cast('call', P.pool, 'slot0()(uint160,int24)').split('\n')[1].split(' ')[0])
+        rpc('anvil_impersonateAccount', WHO); rpc('anvil_setBalance', WHO, '0x8AC7230489E80000')
+        const sq0 = BigInt(cast('call', P.pool, 'slot0()(uint160)').split(' ')[0].split('\n')[0]), W0 = 3n * 10n ** 16n, worth = (W0 * sq0 * sq0) >> 192n, size = { [P.token0]: W0, [P.token1]: worth }
+        for (const t of [P.token0, P.token1]) execFileSync('cast', ['send', t, 'transfer(address,uint256)', WHO, (size[t] * 3n).toString(), '--from', P.pool, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+        for (const [what, o] of [['a sell with its stop', { side: 'sell', closeOnFill: true, expirySeconds: '0', stopTick: inv ? tickNow() + 200 : tickNow() - 200, stopSlippageBps: '500' }], ['a buy settled when filled', { side: 'buy', closeOnFill: true, expirySeconds: '0' }], ['a sell that expires', { side: 'sell', closeOnFill: false, expirySeconds: '3600' }]]) {
+          const held = o.side === 'sell' ? base : quote, body = { address: WHO, poolId: P.poolId, amount: size[held].toString(), widthBps: '120', stake: false, ...o }
+          let a
+          for (let i = 0; i < 20; i++) {
+            fresh(); a = await twice(limitOrderAnswer, body)
+            if (a.body.transactions?.length && (a.status === 422 || a.body.transactions.length > 1)) { for (const t of a.status === 422 ? a.body.transactions : a.body.transactions.slice(0, -1)) send2(WHO, t); continue }
+            if (a.status === 200 || !/too far from its recent average/.test(a.body.error)) break
+            console.log('      the price is away from its average: waiting 30 s'); await new Promise((x) => setTimeout(x, 30_000))
+          }
+          if (a.status !== 200) throw new Error(`${what} was refused: ` + a.body.error)
+          const id = Number(cast('call', DIAMOND, 'nextPositionId()(uint256)')), sum = a.body.summary, b0 = bal(held, WHO), other = held === base ? quote : base, o0 = bal(other, WHO)
+          check(`${what}: one transaction, simulation ok`, responseShape(a.body.transactions, WHO)[0].call === 'limitOrder' && a.body.simulation.status === 'ok', JSON.stringify(a.body.simulation))
+          const rc = send2(WHO, a.body.transactions[0]), pos = decodePosition(cast('call', DIAMOND, 'getPosition(uint256)', String(id))), g = pos.ranges[0], st = decodeStop(cast('call', DIAMOND, 'getStop(uint256)', String(id)))
+          check('the vault holds that order: its owner, its range to the tick, its settlement', rc.status === '0x1' && BigInt(rc.gasUsed) <= BigInt(a.body.gas.estimate) && pos.owner === WHO && pos.strategy === 'limit' && pos.ranges.length === 1 && g.tickLower === sum.order.tickLower && g.tickUpper === sum.order.tickUpper && pos.closeOnFill === o.closeOnFill && (o.expirySeconds === '0' ? pos.expiry === 0 : pos.expiry === sum.expiry) && !pos.autoRebalance && pos.sellSide === (held === P.token0), JSON.stringify({ g: [g.tickLower, g.tickUpper], f: sum.order }))
+          const paid = b0 - bal(held, WHO)
+          check('it took the offered token alone, no more than offered', paid <= size[held] && paid > size[held] * 999n / 1000n && bal(other, WHO) === o0, `${paid} of ${size[held]}`)
+          check('the stop as asked, or none', o.stopTick === undefined ? st === null : st.tick === o.stopTick && st.slippageBps === 500 && st.sellToken0 === (base === P.token0), JSON.stringify(st))
+          orders.push({ what, id, WHO, P, held, other, sum, code: o.stopTick === undefined ? '4' : '5', late: o.expirySeconds !== '0' })
+        }
+        fresh(); const wrong = await twice(limitOrderAnswer, { address: WHO, poolId: P.poolId, side: 'sell', amount: size[base].toString(), widthBps: '120', stake: false, closeOnFill: true, expirySeconds: '0', stopTick: inv ? tickNow() - 900 : tickNow() + 900, stopSlippageBps: '300' })
+        check('a stop on the wrong side of an order: refused, nothing to send', wrong.status === 422 && /below the order/.test(wrong.body.error) && wrong.body.transactions === undefined, wrong.body.error)
+      }
       // about 0.03 WETH's worth of each token, by the pool's own price
       const sq = BigInt(cast('call', P.pool, 'slot0()(uint160)').split(' ')[0].split('\n')[0]), A0 = 3n * 10n ** 16n, A1 = (A0 * sq * sq) >> 192n
       const push = bal(base, P.pool) * 6n / 10n
@@ -375,6 +444,12 @@ try {
       execFileSync('cast', ['send', base, 'approve(address,uint256)', router, push.toString(), '--from', ME, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
       execFileSync('cast', ['send', router, 'exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))', `(${base},${quote},${fee},${ME},${push},0,${sqrtRatioAtTick(below(210))})`, '--from', ME, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
       check('the price is past the stop', inv ? spot() >= below(150) : spot() <= below(150), `${spot()} against ${below(150)}`)
+      {
+        // the push went through the whole buy order: the swap fees it earned are collected, and it stays as it is
+        const buy = orders.find((x) => x.P === P && x.sum.side === 'buy'), h = await twice(harvestAnswer, { address: buy.WHO, positionId: String(buy.id) }), b1 = [bal(P.token0, buy.WHO), bal(P.token1, buy.WHO)]
+        const paid = () => [bal(P.token0, buy.WHO) - b1[0], bal(P.token1, buy.WHO) - b1[1]]
+        check('the filled order\'s swap fees: one harvest, simulation ok, paid, and the order is still open', h.status === 200 && h.body.simulation.status === 'ok' && send2(buy.WHO, h.body.transactions[0]).status === '0x1' && paid().every((x) => x >= 0n) && paid().some((x) => x > 0n) && decodePosition(cast('call', DIAMOND, 'getPosition(uint256)', String(buy.id))).owner === buy.WHO, h.body.error ?? `paid ${paid()}`)
+      }
       fresh(); s = await set({ slippageBps: 400 })
       check('the same tick with a wider allowance is built while the price is past it, and still sells the base token', s.status === 200 && s.body.simulation.status === 'ok' && s.body.summary.sells.address === base, JSON.stringify(s.body).slice(0, 300))
       if (s.status === 200) check('the vault holds the wider allowance', send2(ME, s.body.transactions[0]).status === '0x1' && stopOf().slippageBps === 400 && stopOf().tick === below(150))
@@ -397,6 +472,28 @@ try {
       check(`${sym(P.token0)} / ${sym(P.token1)}: the keeper fired it: the base token was sold whole, the amount the answer gave, and the owner was paid in ${sym(quote)}`, rc.status === '0x1' && tokenIn === base.toLowerCase() && w.length === 5 && w[1] - all <= 1n && all - w[1] <= 1n && w[3] === 0n && gotQ > 0n, `sold ${w[1]} of ${all}, left ${w[3]}; paid ${gotQ} ${sym(quote)} and ${gotB} ${sym(base)} of fees`)
       check('it paid at least the figure the answer gave', gotQ >= least, `paid ${gotQ}, least ${least}`)
       check('the position is closed', /^0x0{40}$/.test(decodePosition(cast('call', DIAMOND, 'getPosition(uint256)', String(id))).owner))
+    }
+    // the orders: the filled buy and the passed stop now, the expired one an hour later
+    for (const late of [false, true]) {
+      if (late) { rpc('evm_increaseTime', '3700'); rpc('evm_mine') }
+      for (const { what, id, WHO, P, held, other, sum, code } of orders.filter((x) => x.late === late)) {
+        const act = execFileSync('cast', ['calldata', 'executeAndCharge(uint256,uint8)', String(id), code], { encoding: 'utf8' }).trim(), est = Number(cast('estimate', GAS_BANK, act, '--from', KEEPER))
+        // the live keeper sends 1.3 times its estimate (up_keeper/wallet.py); with exactly the estimate the close of the
+        // WETH / PONS buy failed in two runs of 2026-12-15 and passed with the margin. TIGHT_GAS=1 shows it again.
+        const tight = process.env.TIGHT_GAS ? est : Math.ceil(est * 1.3)
+        const h = bal(held, WHO), t = bal(other, WHO), rc = JSON.parse(execFileSync('cast', ['send', GAS_BANK, act, '--gas-limit', String(tight), '--from', KEEPER, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
+        console.log(`      ${what}: status ${rc.status}, gas ${BigInt(rc.gasUsed)} of ${tight}, estimate ${est}`)
+        const gotH = bal(held, WHO) - h, gotT = bal(other, WHO) - t, net = (v) => v - (v * BigInt(sum.exitFeeBps)) / 10_000n
+        const closed = rc.status === '0x1' && /^0x0{40}$/.test(decodePosition(cast('call', DIAMOND, 'getPosition(uint256)', String(id))).owner), name = `${sym(P.token0)} / ${sym(P.token1)}, ${what}: the keeper closed it and paid the owner`
+        // filled: everything became the other token, the forecast less the exit fee (swap fees earned come on top)
+        if (code === '4' && !late) check(`${name} what the answer forecast`, closed && gotH < 10n ** 12n && gotT >= net(BigInt(sum.order.holdsWhenFilled)) * 999n / 1000n && gotT <= BigInt(sum.order.holdsWhenFilled) * 102n / 100n, `forecast ${sum.order.holdsWhenFilled}, paid ${gotT}, and ${gotH} of the other`)
+        if (code === '4' && !late) {
+          // what was paid, at the live price of the answer, against its own figure after both fees
+          const dec = (t, v) => Number(v) / 10 ** TOKENS[t].decimals, pct = (100 * dec(other, gotT) * Number(sum.live.quotePerBase)) / dec(held, sum.amount)
+          check(`${name}, as a percent of the price then: the figure the answer gave`, sum.side === 'buy' && Math.abs(pct - sum.order.filledPercentOfPrice) < 0.1, `paid ${pct.toFixed(2)}%, answer ${sum.order.filledPercentOfPrice}%`)
+        } else if (code === '5') check(`${name} in the quote token`, closed && gotT > 0n, `sold for ${gotT}, and ${gotH} back`)
+        else check(`${name} what it held`, closed && gotH >= net(BigInt(sum.order.holdsAtStart)) * 999n / 1000n, `held ${sum.order.holdsAtStart}, paid ${gotH} and ${gotT} of the other`)
+      }
     }
   }
 } catch (e) { bad++; console.log('FAIL  the run itself:', String(e && e.message).replace(/https?:\/\/\S+/g, '<url>')) }
