@@ -20,6 +20,10 @@ export const MODERN = '2026-07-28'
 export const LEGACY = ['2025-11-25', '2025-06-18']
 export const SERVER = { name: 'ibex-agent-api', version: '1.0.0' }
 export const GUIDE_URI = 'ibex://guide'
+// The knowledge base (docs/design_mcp_server.md, section 7): fixed texts IBEX wrote and the owner approved, one
+// file each under public/kb/. A text is asked for by its fixed name and nothing else: no search, no question.
+export const KB_NAMES = ['bands', 'rebalance', 'gas-tank', 'staking', 'fees', 'withdraw', 'refusals', 'risks', 'panic-sell', 'shapes', 'limit-orders']
+export const kbUri = (name) => 'ibex://kb/' + name
 export const MAX_POOLS = 5
 const TTL_MS = 3_600_000   // the lists and the guide change only by a deploy
 const META = { 'io.modelcontextprotocol/serverInfo': SERVER }
@@ -66,10 +70,10 @@ const onlyKeys = (o, keys) => !!o && typeof o === 'object' && !Array.isArray(o) 
 
 /** `reads`: poolsText() and depthText() give the kept text of the two GET answers, positionsText(address) the
  *  kept text of a wallet's, link(fields) the link builder's {status, body}. `guide` is the guide's text, or null
- *  when it could not be loaded. Returns handle({ httpMethod, headers, body }) -> { status, body, allow? }:
+ *  when it could not be loaded; `kb` the knowledge base's texts by name (a missing one answers -32603). Returns handle({ httpMethod, headers, body }) -> { status, body, allow? }:
  *  `headers` with lower-case names, `body` the parsed JSON or the symbol UNPARSED. */
 export const UNPARSED = Symbol('unparsed')
-export function createMcp({ reads, guide }) {
+export function createMcp({ reads, guide, kb }) {
   const tools = {
     async ibex_pools(a) {
       if (!onlyKeys(a, ['poolIds'])) return [false, BAD_IDS]
@@ -104,7 +108,9 @@ export function createMcp({ reads, guide }) {
     try { [ok, body] = await tools[name](args ?? {}) } catch { [ok, body] = [false, { error: 'the answer could not be built' }] }
     return { content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body, isError: !ok }
   }
-  const RESOURCES = [{ uri: GUIDE_URI, name: 'guide', title: 'IBEX agent API guide', mimeType: 'text/plain' }]
+  const RESOURCES = [{ uri: GUIDE_URI, name: 'guide', title: 'IBEX agent API guide', mimeType: 'text/plain' },
+    ...KB_NAMES.map((n) => ({ uri: kbUri(n), name: 'kb-' + n, title: 'IBEX knowledge base: ' + n, mimeType: 'text/markdown' }))]
+  const TEXTS = new Map([[GUIDE_URI, guide], ...KB_NAMES.map((n) => [kbUri(n), kb && Object.hasOwn(kb, n) ? kb[n] : null])])
 
   return async function handle({ httpMethod, headers, body }) {
     const err = (status, id, code, message, data) => ({ status, body: { jsonrpc: '2.0', id, error: data ? { code, message, data } : { code, message } } })
@@ -149,9 +155,11 @@ export function createMcp({ reads, guide }) {
     if (method === 'tools/list') return done({ tools: TOOLS }, true)
     if (method === 'resources/list') return done({ resources: RESOURCES }, true)
     if (method === 'resources/read') {
-      if (named !== GUIDE_URI) return err(200, id, -32602, 'Resource not found')
-      if (typeof guide !== 'string') return err(200, id, -32603, 'the resource could not be loaded')
-      return done({ contents: [{ uri: GUIDE_URI, mimeType: 'text/plain', text: guide }] }, true)
+      const res = RESOURCES.find((r) => r.uri === named)
+      if (!res) return err(200, id, -32602, 'Resource not found')
+      const body = TEXTS.get(res.uri)
+      if (typeof body !== 'string') return err(200, id, -32603, 'the resource could not be loaded')
+      return done({ contents: [{ uri: res.uri, mimeType: res.mimeType, text: body }] }, true)
     }
     // tools/call
     if (typeof named !== 'string' || !Object.hasOwn(tools, named)) return err(200, id, -32602, 'Unknown tool')

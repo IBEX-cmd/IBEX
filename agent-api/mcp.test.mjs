@@ -1,9 +1,10 @@
 // The MCP server (docs/design_mcp_server.md). No network: the reads are stubs, the protocol is the code's own.
 import { readFileSync } from 'node:fs'
-import { createMcp, UNPARSED, TOOLS, MODERN, LEGACY, SERVER, GUIDE_URI, SHORT_LIST, MAX_POOLS } from './lib/mcp.js'
+import { createMcp, UNPARSED, TOOLS, MODERN, LEGACY, SERVER, GUIDE_URI, SHORT_LIST, MAX_POOLS, KB_NAMES, kbUri } from './lib/mcp.js'
 import { POOLS, TOKENS } from './lib/pools.js'
 import { linkAnswer } from './lib/link.js'
 import { GUIDE } from './lib/guide_text.js'
+import { KB } from './lib/kb_text.js'
 let n = 0, fails = 0
 const check = (name, ok, detail = '') => { n++; if (!ok) { fails++; console.log(`FAIL  ${name} ${detail}`) } }
 const here = (p) => new URL(p, import.meta.url)
@@ -20,7 +21,7 @@ const reads = {
   positionsText: async (a) => { seen.positions.push(a); return JSON.stringify({ chainId: 4663, address: low(a), positions: [] }) },
   link: linkAnswer,
 }
-const handle = createMcp({ reads, guide: GUIDE })
+const handle = createMcp({ reads, guide: GUIDE, kb: KB })
 const META = { 'io.modelcontextprotocol/protocolVersion': MODERN, 'io.modelcontextprotocol/clientCapabilities': {} }
 // a modern request, with its headers made from the message as a client makes them
 const modern = (method, params = {}, over = {}) => {
@@ -76,8 +77,10 @@ check('a notification is accepted with 202 and no body, in both dialects', (awai
   check('a tool result: complete, not cacheable, the text is the structured content', c.body.result.resultType === 'complete' && !('ttlMs' in c.body.result) && c.body.result.content.length === 1 && c.body.result.content[0].type === 'text'
     && c.body.result.content[0].text === JSON.stringify(c.body.result.structuredContent) && c.body.result.isError === false)
   const rl = await modern('resources/list'), rr = await modern('resources/read', { uri: GUIDE_URI })
-  check('resources: the guide and nothing else', rl.body.result.resources.length === 1 && rl.body.result.resources[0].uri === GUIDE_URI && rr.body.result.contents.length === 1 && rr.body.result.contents[0].text === GUIDE && rr.body.result.contents[0].uri === GUIDE_URI && rr.body.result.ttlMs === 3_600_000)
-  for (const uri of ['ibex://other', 'file:///etc/passwd', 'https://ibex.farm/', '../public/llms.txt']) { const r = await modern('resources/read', { uri }); check(`an unknown resource ${uri}: -32602, the URI not repeated`, r.body.error?.code === -32602 && !text(r).includes(uri)) }
+  check('resources: the guide, then the knowledge base, nothing else', rl.body.result.resources.map((r) => r.uri).join() === [GUIDE_URI, ...KB_NAMES.map(kbUri)].join() && rr.body.result.contents.length === 1 && rr.body.result.contents[0].text === GUIDE && rr.body.result.contents[0].uri === GUIDE_URI && rr.body.result.ttlMs === 3_600_000)
+  for (const n of KB_NAMES) { const r = await modern('resources/read', { uri: kbUri(n) }); check(`knowledge base ${n}: its own text, as markdown, an hour`, r.body.result.contents.length === 1 && r.body.result.contents[0].text === KB[n] && r.body.result.contents[0].uri === kbUri(n) && r.body.result.contents[0].mimeType === 'text/markdown' && r.body.result.ttlMs === 3_600_000) }
+  check('a knowledge-base text that could not be loaded: -32603, the others still answer', await (async () => { const h = createMcp({ reads, guide: GUIDE, kb: { bands: 'x' } }); const rd = (uri) => h({ httpMethod: 'POST', headers: {}, body: { jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri } } }); return (await rd(kbUri('fees'))).body.error.code === -32603 && (await rd(kbUri('bands'))).body.result.contents[0].text === 'x' && (await createMcp({ reads, guide: GUIDE })({ httpMethod: 'POST', headers: {}, body: { jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: kbUri('bands') } } })).body.error.code === -32603 })())
+  for (const uri of ['ibex://other', 'ibex://kb/', 'ibex://kb/Bands', 'ibex://kb/bands.md', 'ibex://kb/../guide', 'ibex://kb/__proto__', 'ibex://kb/constructor', 'file:///etc/passwd', 'https://ibex.farm/', '../public/llms.txt']) { const r = await modern('resources/read', { uri }); check(`an unknown resource ${uri}: -32602, the URI not repeated`, r.body.error?.code === -32602 && !text(r).includes(uri)) }
   check('a guide that could not be loaded: -32603', (await createMcp({ reads, guide: null })({ httpMethod: 'POST', headers: {}, body: { jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: GUIDE_URI } } })).body.error.code === -32603)
 }
 
@@ -156,7 +159,7 @@ const A = POOLS[0].poolId, B = POOLS[1].poolId, UP = '0x' + A.slice(2).toUpperCa
   const core = readFileSync(here('lib/mcp.js'), 'utf8'), ep = readFileSync(here('api/read/mcp.js'), 'utf8')
   const imports = (src) => [...src.matchAll(/from '([^']+)'/g)].map((m) => m[1].split('/').pop()).sort().join()
   check('lib/mcp.js imports the pool list, the chain id and the handler\'s validators, nothing else', imports(core) === 'addresses.js,handler.js,pools.js', imports(core))
-  check('api/read/mcp.js imports the reads, the link, the guide and no builder', imports(ep) === 'blob.js,depth.js,guide_text.js,handler.js,link.js,mcp.js,pools_read.js,positions_read.js,rpc.js', imports(ep))
+  check('api/read/mcp.js imports the reads, the link, the guide and no builder', imports(ep) === 'blob.js,depth.js,guide_text.js,handler.js,kb_text.js,link.js,mcp.js,pools_read.js,positions_read.js,rpc.js', imports(ep))
   check('neither file names a builder, an environment variable or a simulation', !/_build|build\.js|process\.env|readAndSimulate|Tx\(/.test(core + ep))
   check('the guide module is the guide', GUIDE === readFileSync(here('public/llms.txt'), 'utf8'), 'run: node agent-api/tools/gen_guide.mjs --write')
 }

@@ -184,5 +184,24 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
   }
 }
 
+// The knowledge base's figures against the site and the contracts (kb.test.mjs holds the rest inside agent-api/).
+{
+  const { KB } = await import('./lib/kb_text.js')
+  const kb = (name) => KB[name].replace(/\s+/g, ' ')
+  const docs = readFileSync(new URL('Docs.tsx', root), 'utf8').replace(/&apos;/g, "'").replace(/\s+/g, ' ')
+  const shapes = readFileSync(new URL('shapes.tsx', root), 'utf8')
+  const sol = (f) => readFileSync(new URL('../contracts/src/v2/' + f, import.meta.url), 'utf8')
+  check('kb: the one-minute lock is the vault\'s', /MIN_POSITION_HOLD_TIME = 1 minutes;/.test(sol('Base.sol')) && kb('withdraw').includes('in the first minute after the deposit') && kb('limit-orders').includes('after the first minute'))
+  check('kb: a panic sell\'s 3% is the site\'s', one(/export const STOP_DEFAULT_BPS = (\d+)/, vd, 'STOP_DEFAULT_BPS') === '300' && kb('panic-sell').includes('The allowance is 3% unless the owner changed it; it can be 0.1% to 10%'))
+  const strat = sol('facets/StrategyFacet.sol')
+  check('kb: a stop\'s allowance of 0.1% to 10% is the vault\'s', /MIN_STOP_SLIPPAGE_BPS = 10;/.test(strat) && /MAX_STOP_SLIPPAGE_BPS = 1000;/.test(strat) && kb('limit-orders').includes('an allowance of 0.1% to 10% under the fair price'))
+  const w = one(/CURVE_WEIGHTS: Record<number, number\[\]> = \{\s*([^}]+)\}/, shapes, 'CURVE_WEIGHTS').replace(/[\s_]/g, '')
+  check('kb: a curve\'s shares and its four shells are the site\'s', w === '1:[10000],2:[6000,4000],3:[5000,3000,2000],4:[4000,3000,2000,1000],' && /MAX_CURVE_RANGES = 4\b/.test(shapes) && kb('shapes').includes('One to four nested ranges') && kb('shapes').includes('100, 60/40, 50/30/20 or 40/30/20/10 percent'), w)
+  check('kb: 8 moves and 24 charged actions a day are the Docs\'', docs.includes('position at most 8 times a day') && docs.includes('for at most 24 keeper actions a day') && kb('rebalance').includes('moves one position at most 8 times a day') && kb('rebalance').includes('at most 24 keeper actions a day'))
+  check('kb: the gas of a move is the Docs\'', docs.includes('between about 1.3 and 2.1 million gas') && kb('gas-tank').includes('about 1.3 to 2.1 million gas') && docs.includes("4–5 million gas against a band's 1.6") && kb('shapes').includes('4 to 5 million gas against about 1.6 million for a band'))
+  check('kb: the quarter more and the five-minute average are the Docs\'', docs.includes('charged roughly a quarter more than the') && kb('gas-tank').includes('roughly a quarter more than the keeper') && docs.includes('the live price and its five-minute average') && ['panic-sell', 'shapes', 'limit-orders'].every((x) => kb(x).includes('five-minute average')) && docs.includes('a three-shell curve is 4') && kb('shapes').includes('a three-shell curve is 4'))
+  check('kb: the 51% is the Docs\'', docs.includes('51% below simply holding') && kb('risks').includes('roughly 51% below holding'))
+}
+
 console.log(fails ? `${fails} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
 process.exit(fails ? 1 : 0)

@@ -411,6 +411,13 @@ It is read-only. Tools: `ibex_pools`, `ibex_depth`, `ibex_positions`, `ibex_depo
 `ibex://guide`. It never builds a transaction: to act, a person opens the link and signs on ibex.farm, or a program
 uses the build endpoints above.
 
+## Knowledge base
+
+Eleven fixed texts explain how IBEX works: `bands`, `rebalance`, `gas-tank`, `staking`, `fees`, `withdraw`,
+`refusals`, `risks`, `panic-sell`, `shapes`, `limit-orders`. Each is at `https://api.ibex.farm/kb/<name>.md`, and
+over MCP as the resource `ibex://kb/<name>`. They explain; they are not advice. They hold no live figure: read
+those from the endpoints above.
+
 ## What this API is not
 
 It holds no funds and no keys, signs nothing, sends nothing, keeps no account and no session, and sets no

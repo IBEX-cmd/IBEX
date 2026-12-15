@@ -1741,7 +1741,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>What it is.</strong> A plain band can carry the same stop as a limit order, in
           both modes: a price below the band at which the keeper closes the position
-          and sells everything back to the quote token, with a fixed 3% allowance.
+          and sells everything back to the quote token, with a 3% allowance
+          you can change from the card (0.1% to 10%).
           Below the band a position holds only the other token, so "everything" is
           exactly what it holds. Set it with the deposit (one more signature) or later
           from the card; remove it from the card. In easy mode it is a checkbox and a
@@ -1792,6 +1793,10 @@ export default function Docs({ onHome, scrollTo = null }: {
           <code>https://api.ibex.farm/api/read/mcp</code> as an MCP server, with no sign-in. That connection
           only reads, and makes links to this site&apos;s own deposit form. It cannot build, sign or send a
           transaction.
+        </p>
+        <p>
+          It also has short fixed texts that explain how IBEX works, for an agent to read before it answers a
+          person.
         </p>
         <p>
           <strong>It never signs and never sends.</strong> Every transaction comes back unsigned, with
