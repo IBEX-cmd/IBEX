@@ -37,7 +37,7 @@ for (const t of TOKEN_LIST) for (const a of [1n, 25_000_000n, MAX_UINT - 1n]) {
 check('every token of the list: an approval names the vault and the exact amount', true)
 for (const id of [1n, 53n, 2n ** 64n, MAX_UINT]) { const d = shapeOf(withdrawTx(id)); check(`withdraw ${id}`, d.positionId === id && d.returnNFT === false) }
 
-// --- every transaction: the vault or a token of the list, no value, this chain, lower-case target
+// --- every transaction: the vault or a token of the list, no value, this chain, the target in checksum spelling
 const all = [depositTx({ poolId: POOLS[0].poolId, amount0: 5, amount1: 7, ...ok }), depositOneTx({ poolId: POOLS[0].poolId, token: POOLS[0].token0, amount: 5, ...ok }), withdrawTx(53), approveTx(TOKEN_LIST[0], 5)]
 check('value is "0", the chain is 4663, four fields and no other', all.every((t) => t.value === '0' && t.chainId === CHAIN_ID && Object.keys(t).length === 4))
 check('the vault is the only target but for an approval', all.slice(0, 3).every((t) => t.to === DIAMOND) && all[3].to === TOKEN_LIST[0])

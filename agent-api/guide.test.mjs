@@ -20,7 +20,7 @@ check('the OpenAPI file names exactly the endpoints under api/', Object.keys(api
 const GETS = ['/api/v1/pools', '/api/v1/depth']
 check('pools and depth are GET only, positions is POST only', GETS.every((g) => Object.keys(api.paths[g]).join() === 'get') && Object.keys(api.paths['/api/v1/positions']).join() === 'post')
 for (const f of files) check(`the guide describes ${f}`, guide.includes(`## ${GETS.includes(f) ? 'GET' : 'POST'} ${f}\n`))
-check('the guide and the OpenAPI file give one address for the API, api.ibex.farm', api.servers.length === 1 && api.servers[0].url === 'https://api.ibex.farm' && guide.split(api.servers[0].url + '/api/').length === 6 && !(guide + JSON.stringify(api)).includes('vercel.app'))
+check('the guide and the OpenAPI file give one address for the API, api.ibex.farm', api.servers.length === 1 && api.servers[0].url === 'https://api.ibex.farm' && guide.split(api.servers[0].url + '/api/').length === 7 && !(guide + JSON.stringify(api)).includes('vercel.app'))
 check('the vault\'s address in the guide is the API\'s own', guide.split(DIAMOND).length === 3 && guide.includes(`chain id ${CHAIN_ID}`))
 check('the guide says IBEX never asks for a key', guide.includes('never asks for a private key, a seed phrase or a signature of a message'))
 check('the guide says whose limit the 30 a minute is, and the two exceptions the vault has', guide.includes('from one IP address') && guide.includes("The vault's own rules refuse a withdrawal only in the first minute after the deposit") && guide.includes('A token that its issuer has paused makes it fail until the token is unpaused') && guide.includes('whose gauge will not release it waits at least a day for IBEX to take it out, and longer if the gauge\nitself will not let go') && guide.includes('After every withdrawal, compare your token balances') && guide.includes('An answer is that one endpoint\'s word') && guide.includes('no exit fee while the vault is paused, or on a pool it has delisted') && Math.max(...guide.split('\n').map((l) => l.length)) <= 120)
@@ -135,7 +135,10 @@ check('the request body allows the address and nothing else', api.paths['/api/v1
 // /api/read: the address for a reseller. The three read endpoints, each the very function of /api/v1, and the
 // link endpoint, which answers a link to ibex.farm and never a transaction. Nothing else.
 check('api/ holds v1 and read, nothing else', readdirSync(here('api/')).sort().join() === 'read,v1')
-check('/api/read holds exactly pools, positions, depth and link, no folder', readdirSync(here('api/read/'), { recursive: true }).map(String).sort().join() === 'depth.js,link.js,pools.js,positions.js')
+// mcp.js is the MCP server: read-only too, held by mcp.test.mjs (it imports no builder). It is JSON-RPC, not an
+// endpoint of the OpenAPI file.
+check('/api/read holds exactly pools, positions, depth, link and mcp, no folder', readdirSync(here('api/read/'), { recursive: true }).map(String).sort().join() === 'depth.js,link.js,mcp.js,pools.js,positions.js')
+check('the OpenAPI file does not name the MCP address', !JSON.stringify(api).includes('/api/read/mcp'))
 for (const f of ['pools', 'positions', 'depth']) {
   const r = (await import(`./api/read/${f}.js`)).default, v = (await import(`./api/v1/${f}.js`)).default
   check(`/api/read/${f} is the function of /api/v1/${f}`, typeof r === 'function' && r === v)
@@ -154,6 +157,14 @@ for (const f of ['pools', 'positions', 'depth']) {
     && flat.includes('A link from IBEX starts with `https://ibex.farm/`; one that does not is not ours.') && flat.includes('`https://ibex.farm/#/positions/<address>`'))
 }
 check('the guide says the link answer is not a chain read', guide.includes('- Every answer except the link is read from the chain at one block and says which:'))
+{
+  // the MCP server, named in public since 2026-12-15 (the owner's approved wording, three texts)
+  const flatGuide = guide.replace(/\s+/g, ' '), front = readFileSync(here('public/index.html'), 'utf8').replace(/\s+/g, ' ')
+  check('the guide\'s MCP section is the owner\'s text', flatGuide.includes('## MCP `POST https://api.ibex.farm/api/read/mcp` is an MCP server (Streamable HTTP, JSON answers, no sign-in, no session). It is read-only. Tools: `ibex_pools`, `ibex_depth`, `ibex_positions`, `ibex_deposit_link`. Resource: this guide, as `ibex://guide`. It never builds a transaction: to act, a person opens the link and signs on ibex.farm, or a program uses the build endpoints above. ## What this API is not'))
+  check('the front page names the MCP address in the owner\'s text, and does not link it', front.includes('AI apps that take custom connectors, such as ChatGPT, can connect to IBEX directly: add <code>https://api.ibex.farm/api/read/mcp</code> as an MCP server, with no sign-in. That connection only reads, and makes links to ibex.farm&apos;s own deposit form. It cannot build, sign or send a transaction.') && !front.includes('href="/api/read/mcp') && !front.includes('href="https://api.ibex.farm/api/read/mcp'))
+  const { TOOLS } = await import('./lib/mcp.js')
+  check('the guide names exactly the tools the server has', TOOLS.map((x) => '`' + x.name + '`').join(', ') === '`ibex_pools`, `ibex_depth`, `ibex_positions`, `ibex_deposit_link`')
+}
 check('the front page says the API can give a link to the site\'s own form', readFileSync(here('public/index.html'), 'utf8').replace(/\s+/g, ' ').includes('It can also give an agent a link to ibex.farm&apos;s own deposit form, already filled in, for a person to check and sign themselves.'))
 console.log(fails ? `${fails} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
 process.exit(fails ? 1 : 0)

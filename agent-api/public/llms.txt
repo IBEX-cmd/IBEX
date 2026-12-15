@@ -404,6 +404,13 @@ wallet's positions, read-only: `https://ibex.farm/#/positions/<address>`.
 Body: `poolId`, `amount0`, `amount1`, `widthBps`, `delaySeconds`, as in the deposit build. An amount of "0"
 leaves that side of the form empty. The answer is `link`.
 
+## MCP
+
+`POST https://api.ibex.farm/api/read/mcp` is an MCP server (Streamable HTTP, JSON answers, no sign-in, no session).
+It is read-only. Tools: `ibex_pools`, `ibex_depth`, `ibex_positions`, `ibex_deposit_link`. Resource: this guide, as
+`ibex://guide`. It never builds a transaction: to act, a person opens the link and signs on ibex.farm, or a program
+uses the build endpoints above.
+
 ## What this API is not
 
 It holds no funds and no keys, signs nothing, sends nothing, keeps no account and no session, and sets no

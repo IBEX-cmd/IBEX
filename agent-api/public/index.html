@@ -39,6 +39,11 @@
     ibex.farm&apos;s own deposit form, already filled in, for a person to check and sign themselves.
   </p>
   <p>
+    AI apps that take custom connectors, such as ChatGPT, can connect to IBEX directly: add
+    <code>https://api.ibex.farm/api/read/mcp</code> as an MCP server, with no sign-in. That connection only
+    reads, and makes links to ibex.farm&apos;s own deposit form. It cannot build, sign or send a transaction.
+  </p>
+  <p>
     <strong>It never signs and never sends.</strong> Every transaction comes back unsigned, with the checks
     that were run and, once it can be run, a simulation. The wallet that holds the funds signs it, or nothing
     happens. The API holds no key and has no field that could take one: anything that asks for a private key

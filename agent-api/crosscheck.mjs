@@ -166,5 +166,18 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
   for (const [sel, sig] of Object.entries(ERRORS)) if (execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim() !== sel) wrong++
   check(`all ${Object.keys(ERRORS).length} error names hash to their selectors`, wrong === 0 && Object.keys(ERRORS).length >= 80, String(wrong))
 }
+// --- the four values of a closed position's `how` are the ones the box's job can write (scripts/closed_positions.py)
+{
+  const { HOWS } = await import('./lib/positions_read.js')
+  const py = readFileSync(new URL('../scripts/closed_positions.py', import.meta.url), 'utf8')
+  const written = new Set()
+  for (const line of py.split('\n')) {
+    if (/\["how"\]\s*=/.test(line)) for (const m of line.split('=').slice(1).join('=').replace(/\["[^"]*"\]/g, '').matchAll(/"([^"]+)"/g)) written.add(m[1])   // quoted values; keys in brackets taken out first
+    const d = /\.get\("how",\s*"([^"]+)"\)/.exec(line)
+    if (d) written.add(d[1])
+  }
+  check('the API accepts exactly the `how` values the box writes', [...written].sort().join() === [...HOWS].sort().join() && written.size === 4, [...written].join())
+}
+
 console.log(fails ? `${fails} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
 process.exit(fails ? 1 : 0)

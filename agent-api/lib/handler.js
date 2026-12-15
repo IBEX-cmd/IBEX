@@ -3,9 +3,22 @@
 // `answer` builds the body; `keepMs(body)` says for how long that body serves the other callers of this
 // instance. EVERY body is kept for some time, a failed read too (shorter): while the RPCs refuse, each request
 // must not start a new read against them (Checker, 2026-12-13).
-export function getHandler({ answer, keepMs, now = Date.now }) {
+/** One answer kept for every caller of this instance: the text of `answer()`, for `keepMs(body)`; callers that
+ *  arrive while one read is under way share it. getHandler's own state, and the MCP function's
+ *  (lib/mcp.js keeps by the same rule, with no second copy of it). */
+export function keptText({ answer, keepMs, now = Date.now }) {
   let last = null
   let running = null
+  return async function text() {
+    if (last && now() - last.at < last.ms) return last.text
+    running ??= answer()
+      .then((body) => { const text = JSON.stringify(body); last = { at: now(), ms: keepMs(body), text }; return text })
+      .finally(() => { running = null })
+    return running
+  }
+}
+export function getHandler({ answer, keepMs, now = Date.now }) {
+  const text = keptText({ answer, keepMs, now })
   return async function handler(req, res) {
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -16,17 +29,9 @@ export function getHandler({ answer, keepMs, now = Date.now }) {
       return res.end('{"error":"GET only"}')
     }
     try {
-      if (last && now() - last.at < last.ms) {
-        res.statusCode = 200
-        return res.end(last.text)
-      }
-      // callers that arrive while one read is under way share it
-      running ??= answer()
-        .then((body) => { const text = JSON.stringify(body); last = { at: now(), ms: keepMs(body), text }; return text })
-        .finally(() => { running = null })
-      const text = await running
+      const body = await text()
       res.statusCode = 200
-      return res.end(text)
+      return res.end(body)
     } catch {
       // never the error's own text: it could carry an upstream's words
       res.statusCode = 500
@@ -35,6 +40,29 @@ export function getHandler({ answer, keepMs, now = Date.now }) {
   }
 }
 
+export const isWalletAddress = (v) => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v)
+/** The text of `answer(address)`, kept per address as addressHandler has always kept it. */
+export function keptByAddress({ answer, keepMs, now = Date.now }) {
+  const kept = new Map()      // address -> {at, ms, text}
+  const running = new Map()   // address -> promise of the text
+  return async function text(address) {
+    const key = address.toLowerCase()
+    const hit = kept.get(key)
+    if (hit && now() - hit.at < hit.ms) return hit.text
+    if (!running.has(key)) {
+      running.set(key, answer(address)
+        .then((body) => {
+          const text = JSON.stringify(body)
+          for (const [k, v] of kept) if (now() - v.at >= v.ms) kept.delete(k)
+          if (kept.size >= 500) kept.delete(kept.keys().next().value)
+          kept.set(key, { at: now(), ms: keepMs(body), text })
+          return text
+        })
+        .finally(() => running.delete(key)))
+    }
+    return running.get(key)
+  }
+}
 /** The shell of a POST endpoint whose body is one JSON object with one field, "address": a wallet's reads. An
  *  address in the body stays out of URLs, and so out of access logs (privacy rule). The body is read whole
  *  only up to 512 bytes. `answer(address)` builds the reply; `keepMs(body)` says for how long it serves the
@@ -42,8 +70,7 @@ export function getHandler({ answer, keepMs, now = Date.now }) {
  *  callers at once for one address share one read. At most 500 addresses are remembered. What bounds reads
  *  for many different addresses is the project's per-IP rate limit, not this. */
 export function addressHandler({ answer, keepMs, now = Date.now }) {
-  const kept = new Map()      // address -> {at, ms, text}
-  const running = new Map()   // address -> promise of the text
+  const text = keptByAddress({ answer, keepMs, now })
   return async function handler(req, res) {
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -53,25 +80,11 @@ export function addressHandler({ answer, keepMs, now = Date.now }) {
     let body
     try { body = await readBody(req) } catch { return refuse(400, 'the body must be JSON of at most 512 bytes: {"address": "0x…"}') }
     const address = body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 1 ? body.address : undefined
-    if (typeof address !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(address)) return refuse(400, 'the body must be {"address": "0x…"}: 0x and 40 hex characters, and no other field')
-    const key = address.toLowerCase()
+    if (!isWalletAddress(address)) return refuse(400, 'the body must be {"address": "0x…"}: 0x and 40 hex characters, and no other field')
     try {
-      const hit = kept.get(key)
-      if (hit && now() - hit.at < hit.ms) { res.statusCode = 200; return res.end(hit.text) }
-      if (!running.has(key)) {
-        running.set(key, answer(address)
-          .then((body) => {
-            const text = JSON.stringify(body)
-            for (const [k, v] of kept) if (now() - v.at >= v.ms) kept.delete(k)
-            if (kept.size >= 500) kept.delete(kept.keys().next().value)
-            kept.set(key, { at: now(), ms: keepMs(body), text })
-            return text
-          })
-          .finally(() => running.delete(key)))
-      }
-      const text = await running.get(key)
+      const out = await text(address)
       res.statusCode = 200
-      return res.end(text)
+      return res.end(out)
     } catch {
       return refuse(500, 'the answer could not be built')
     }
@@ -94,6 +107,12 @@ const FIELD = {
   bool: (v) => typeof v === 'boolean',
   poolId: (v) => typeof v === 'string' && /^0x[0-9a-fA-F]{64}$/.test(v),
 }
+/** Does `body` hold EXACTLY the fields named in `fields`, each of its type? The build shell's own rule, and
+ *  the MCP link tool's. */
+export function fieldsOk(fields, body) {
+  const names = Object.keys(fields).sort()
+  return !!body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).sort().join() === names.join() && names.every((n) => FIELD[fields[n]](body[n]))
+}
 export function buildHandler({ fields, answer, now = Date.now, keep = true }) {
   const kept = new Map()      // the body's own values -> {at, status, text}
   const running = new Map()
@@ -107,8 +126,7 @@ export function buildHandler({ fields, answer, now = Date.now, keep = true }) {
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return send(405, { error: 'POST only' }) }
     let body
     try { body = await readBody(req) } catch { return send(400, { error: shape }) }
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).sort().join() !== names.join()
-      || !names.every((n) => FIELD[fields[n]](body[n]))) return send(400, { error: shape })
+    if (!fieldsOk(fields, body)) return send(400, { error: shape })
     const key = names.map((n) => String(body[n]).toLowerCase()).join('|')
     try {
       const hit = kept.get(key)
@@ -136,17 +154,18 @@ export function buildHandler({ fields, answer, now = Date.now, keep = true }) {
 }
 
 const MAX_BODY = 512
-async function readBody(req) {
+/** The request's JSON body, read whole only up to `max` bytes (512 for every endpoint; the MCP function passes its own). */
+export async function readBody(req, max = MAX_BODY) {
   // Vercel may have parsed the body already; reading that property can throw on bad JSON
   const given = req.body
   if (given !== undefined && given !== null) {
-    if (Buffer.isBuffer(given)) { if (given.length > MAX_BODY) throw new Error('too large'); return JSON.parse(given.toString('utf8')) }
-    if (typeof given === 'string') { if (given.length > MAX_BODY) throw new Error('too large'); return JSON.parse(given) }
-    if (JSON.stringify(given).length > MAX_BODY) throw new Error('too large')
+    if (Buffer.isBuffer(given)) { if (given.length > max) throw new Error('too large'); return JSON.parse(given.toString('utf8')) }
+    if (typeof given === 'string') { if (given.length > max) throw new Error('too large'); return JSON.parse(given) }
+    if (JSON.stringify(given).length > max) throw new Error('too large')
     return given
   }
   let size = 0
   const parts = []
-  for await (const chunk of req) { size += chunk.length; if (size > MAX_BODY) throw new Error('too large'); parts.push(chunk) }
+  for await (const chunk of req) { size += chunk.length; if (size > max) throw new Error('too large'); parts.push(chunk) }
   return JSON.parse(Buffer.concat(parts).toString('utf8'))
 }
