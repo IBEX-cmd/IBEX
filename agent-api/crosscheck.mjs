@@ -2,7 +2,7 @@
 // run on the Mac and by the Checker"). The API imports nothing from web/: this reads the site's two files as
 // TEXT. Not part of npm run build: Vercel builds this project from agent-api/ alone.
 //   node agent-api/crosscheck.mjs      (from the repository's root; needs Foundry's cast for the pool ids)
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { POOLS, TOKENS } from './lib/pools.js'
 import { DIAMOND, GAS_BANK, OUT_OF_SCOPE } from './lib/addresses.js'
@@ -169,6 +169,10 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
 // --- the four values of a closed position's `how` are the ones the box's job can write (scripts/closed_positions.py)
 {
   const { HOWS } = await import('./lib/positions_read.js')
+  // The public repository holds agent-api/ with no scripts/ folder beside it: only then is the check skipped,
+  // and it says so. Where the folder exists the script must be readable: a moved or renamed script fails here.
+  if (!existsSync(new URL('../scripts/', import.meta.url))) console.log('skipped: the `how` check (no scripts/ folder beside agent-api/ in this copy)')
+  else {
   const py = readFileSync(new URL('../scripts/closed_positions.py', import.meta.url), 'utf8')
   const written = new Set()
   for (const line of py.split('\n')) {
@@ -177,6 +181,7 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
     if (d) written.add(d[1])
   }
   check('the API accepts exactly the `how` values the box writes', [...written].sort().join() === [...HOWS].sort().join() && written.size === 4, [...written].join())
+  }
 }
 
 console.log(fails ? `${fails} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
