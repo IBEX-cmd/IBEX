@@ -10,6 +10,7 @@
 import { CHAIN_ID, DIAMOND, GAS_BANK } from './addresses.js'
 import { POOLS, TOKENS } from './pools.js'
 import { word, isAddress } from './abi.js'
+import { MIN_TICK, MAX_TICK } from './ticks.js'
 
 export const SELECTORS = {
   approve: '0x095ea7b3',      // approve(address,uint256)
@@ -23,10 +24,12 @@ export const SELECTORS = {
   setStaking: '0x9c709bf7',   // setStaking(uint256,bool)
   harvest: '0xddc63262',      // harvest(uint256)
   claim: '0x8fad2627',        // claimStakingRewards(uint256)
+  setStop: '0x40442617',      // setStop(uint256,int24,uint16)
 }
 export const MAX_TOP_UP_WEI = 5n * 10n ** 16n   // 0.05 ETH, the most one response tops a tank up by
 export const MIN_WIDTH_BPS = 1, MAX_WIDTH_BPS = 24000   // the vault's own limits on a band
 export const MAX_DELAY_S = 7 * 86400
+export const MIN_STOP_BPS = 10, MAX_STOP_BPS = 1000      // the vault's own limits on a stop's allowance
 export const MAX_UINT = (1n << 256n) - 1n
 // a deadline is a time in seconds: anything past the year 2100 is not one
 const MAX_DEADLINE = 4_102_444_800n
@@ -135,6 +138,17 @@ export function claimTx(positionId) {
   return checked(tx(DIAMOND, SELECTORS.claim + word(uint(positionId, 1, MAX_UINT, 'positionId'))))
 }
 
+/** setStop(positionId, tick, allowance): the price at which the keeper closes the position and sells. Which side
+ *  of the band the tick may be on is the endpoint's rule (lib/stop_build.js): the vault takes either. */
+export function setStopTx({ positionId, stopTick, slippageBps }) {
+  if (!Number.isInteger(stopTick) || stopTick < MIN_TICK || stopTick > MAX_TICK) fail('stopTick: out of range')
+  return checked(tx(DIAMOND, SELECTORS.setStop + word(uint(positionId, 1, MAX_UINT, 'positionId')) + word(BigInt.asUintN(256, BigInt(stopTick))) + word(uint(slippageBps, MIN_STOP_BPS, MAX_STOP_BPS, 'slippageBps'))))
+}
+/** setStop(positionId, 0, 0): the stop taken off. */
+export function clearStopTx(positionId) {
+  return checked(tx(DIAMOND, SELECTORS.setStop + word(uint(positionId, 1, MAX_UINT, 'positionId')) + word(0) + word(0)))
+}
+
 function checked(t) { shapeOf(t); return t }
 
 /** Rule 1's table for a WHOLE response (Checker, 2026-12-13: one transaction cannot know what the action
@@ -143,7 +157,7 @@ function checked(t) { shapeOf(t); return t }
  *  it pulls. A withdrawal comes alone. A top-up comes alone too, and only into the tank of `caller`, the address
  *  the response was built for. A withdrawal from the tank comes alone. Added funds name a position, not a pool:
  *  the endpoint says which pool of the list the position is in (`poolId`, read from the vault), and the approvals
- *  are held to that pool's two tokens. A change of settings, a change of staking, a harvest and a claim pull no token: each
+ *  are held to that pool's two tokens. A change of settings, a change of staking, a harvest, a claim and a stop pull no token: each
  *  comes alone. Anything else THROWS. Returns the decoded transactions. */
 export function responseShape(transactions, caller, poolId) {
   if (!Array.isArray(transactions) || transactions.length < 1 || transactions.length > 3) fail('response: count')
@@ -255,6 +269,16 @@ export function shapeOf(t) {
     if (n !== 2) fail('shape: length')
     if (w(0) === 0n) fail('shape: position')
     return { call: 'setStaking', positionId: w(0), stake: bool(1) }
+  }
+  if (sel === SELECTORS.setStop) {
+    if (n !== 3) fail('shape: length')
+    if (w(0) === 0n) fail('shape: position')
+    if (w(1) === 0n && w(2) === 0n) return { call: 'clearStop', positionId: w(0) }
+    // an int24, sign-extended over the whole word, and a tick a pool can have
+    const tick = BigInt.asIntN(256, w(1))
+    if (tick < BigInt(MIN_TICK) || tick > BigInt(MAX_TICK)) fail('shape: tick')
+    if (w(2) < BigInt(MIN_STOP_BPS) || w(2) > BigInt(MAX_STOP_BPS)) fail('shape: allowance')
+    return { call: 'setStop', positionId: w(0), stopTick: Number(tick), slippageBps: Number(w(2)) }
   }
   if (sel === SELECTORS.harvest || sel === SELECTORS.claim) {
     if (n !== 1) fail('shape: length')

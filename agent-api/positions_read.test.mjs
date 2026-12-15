@@ -86,6 +86,14 @@ const ask = (chain = {}, f = files(), readDepth = depthOf()) => positionsAnswer(
   a = await ask({ b: [position(), W(0), W(neg(-100), 50, 1)] })
   check('staking off and a stop set', a.positions[0].staking === false && a.positions[0].stopSet === true)
   a = await ask({ b: [position(), W(1), W(0, 0)] })
+  {
+    const at = async (tick, bps, sell0, p = {}) => (await ask({ b: [position(p), W(1), W(neg(tick), bps, sell0)] })).positions[0].stop
+    const s = await at(93000, 300, 1)
+    check('the stop itself: tick, allowance, both prices and the token it sells', s.stopTick === 93000 && s.slippageBps === 300 && s.sells.address === P.token0 && Number(s.price.quotePerBase) > 0 && Number(s.price.basePerQuote) > 0)
+    check('the stored side names the other token', (await at(99000, 300, 0)).sells.address === P.token1)
+    check('no stop: null', await at(0, 0, 0) === null)
+    check('a limit order sells what it holds, whatever the stop\'s flag', (await at(93000, 300, 1, { strategy: 3 })).sells.address === P.token1)
+  }
   check('a stop answer of two words: unread', a.positions[0].stopSet === UNREAD)
   const OUT = '0x' + 'ab'.repeat(32)
   a = await ask({ b: [position({ poolId: OUT }), W(1), W(0, 0, 0)] })

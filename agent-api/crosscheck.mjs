@@ -91,7 +91,7 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
   const BSIGS = { approve: 'approve(address,uint256)', deposit: 'deposit(bytes32,uint256,uint256,uint24,uint256,bool,bool,uint256,address,bool)',
     depositOne: 'depositSingleSided(bytes32,address,uint256,uint24,uint256,bool,bool,uint256,address,bool)', withdraw: 'withdraw(uint256,bool)', topUp: 'depositGas(address)', addFunds: 'increaseLiquidity(uint256,uint256,uint256,uint256)', tankWithdraw: 'withdrawGas(uint256)',
     updateParams: 'updateParameters(uint256,uint256,uint24,bool,bool)', setStaking: 'setStaking(uint256,bool)',
-    harvest: 'harvest(uint256)', claim: 'claimStakingRewards(uint256)' }
+    harvest: 'harvest(uint256)', claim: 'claimStakingRewards(uint256)', setStop: 'setStop(uint256,int24,uint16)' }
   check('every builder selector has its signature here', Object.keys(b.SELECTORS).sort().join() === Object.keys(BSIGS).sort().join())
   for (const [k, sig] of Object.entries(BSIGS)) check(`the selector of ${sig}`, b.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
   const cd = (sig, ...args) => execFileSync('cast', ['calldata', sig, ...args.map(String)], { encoding: 'utf8' }).trim()
@@ -166,6 +166,23 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
   for (const [sel, sig] of Object.entries(ERRORS)) if (execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim() !== sel) wrong++
   check(`all ${Object.keys(ERRORS).length} error names hash to their selectors`, wrong === 0 && Object.keys(ERRORS).length >= 80, String(wrong))
 }
+// the stop build: its selectors against cast, its calldata, the vault's limits, and which way round a pool reads
+// against the site's own rule (quoteInToken0, whose body must still be the one this was written from)
+{
+  const t = await import('./lib/stop_build.js'), o = await import('./lib/orient.js'), b = await import('./lib/build.js')
+  const SIGS = { getPosition: 'getPosition(uint256)', getStop: 'getStop(uint256)', paused: 'paused()', exitFeeBps: 'exitFeeBps()', approvedPools: 'approvedPools(bytes32)', stopConfig: 'stopConfig()', zapRoute: 'zapRoute(address)',
+    tank: 'tank(address)', minTank: 'MIN_TANK_WEI()', getEthBalance: 'getEthBalance(address)', slot0: 'slot0()', observe: 'observe(uint32[])', fee: 'fee()', liquidity: 'liquidity()', positions: 'positions(uint256)', tickBitmap: 'tickBitmap(int16)', ticks: 'ticks(int24)' }
+  check('every stop selector has its signature here', Object.keys(t.SELECTORS).sort().join() === Object.keys(SIGS).sort().join())
+  for (const [k, sig] of Object.entries(SIGS)) check(`stop: the selector of ${sig}`, t.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
+  for (const [id, tick, bps] of [['53', -201000, 300], ['1', 887272, 1000], ['7', 0, 10]]) check(`setStop ${tick} equals cast's calldata`, b.setStopTx({ positionId: id, stopTick: tick, slippageBps: bps }).data === execFileSync('cast', ['calldata', '--', 'setStop(uint256,int24,uint16)', id, String(tick), String(bps)], { encoding: 'utf8' }).trim())
+  check('clearing equals cast\'s calldata', b.clearStopTx('53').data === execFileSync('cast', ['calldata', 'setStop(uint256,int24,uint16)', '53', '0', '0'], { encoding: 'utf8' }).trim())
+  check('the allowance\'s limits are the site\'s', b.MIN_STOP_BPS === Number(one(/STOP_SLIPPAGE_MIN_BPS = (\d+)/, vd, 'the least allowance')) && b.MAX_STOP_BPS === Number(one(/STOP_SLIPPAGE_MAX_BPS = (\d+)/, vd, 'the most allowance')))
+  check('the site\'s rule for the quote token is the one this was written from', vd.includes("const QUOTE_RANK: Record<string, number> = { USDG: 2, WETH: 1 }") && vd.includes("const quoteRank = (t: { addr: string }) => QUOTE_RANK[hubOf(t) ?? ''] ?? 0")
+    && vd.includes('export const quoteInToken0 = (vp: VaultPool): boolean => quoteRank(vp.token0) > quoteRank(vp.token1)'))
+  const rank = (a) => (low(a) === low(consts.USDG) ? 2 : low(a) === low(consts.WETH) ? 1 : 0)
+  const wrong = POOLS.filter((p) => o.quoteIs0(p) !== rank(p.token0) > rank(p.token1))
+  check('every pool reads the same way round as on the site', wrong.length === 0 && POOLS.some(o.quoteIs0) && !POOLS.every(o.quoteIs0), wrong.map((p) => p.pool).join())
+}
 // --- the four values of a closed position's `how` are the ones the box's job can write (scripts/closed_positions.py)
 {
   const { HOWS } = await import('./lib/positions_read.js')
@@ -192,7 +209,7 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
   const shapes = readFileSync(new URL('shapes.tsx', root), 'utf8')
   const sol = (f) => readFileSync(new URL('../contracts/src/v2/' + f, import.meta.url), 'utf8')
   check('kb: the one-minute lock is the vault\'s', /MIN_POSITION_HOLD_TIME = 1 minutes;/.test(sol('Base.sol')) && kb('withdraw').includes('in the first minute after the deposit') && kb('limit-orders').includes('after the first minute'))
-  check('kb: a panic sell\'s 3% is the site\'s', one(/export const STOP_DEFAULT_BPS = (\d+)/, vd, 'STOP_DEFAULT_BPS') === '300' && kb('panic-sell').includes('The allowance is 3% unless the owner changed it; it can be 0.1% to 10%'))
+  check('kb: a panic sell\'s 3% is the site\'s', one(/export const STOP_DEFAULT_BPS = (\d+)/, vd, 'STOP_DEFAULT_BPS') === '300' && kb('panic-sell').includes('The allowance can be 0.1% to 10%. On ibex.farm it is 3% unless the owner changed it;'))
   const strat = sol('facets/StrategyFacet.sol')
   check('kb: a stop\'s allowance of 0.1% to 10% is the vault\'s', /MIN_STOP_SLIPPAGE_BPS = 10;/.test(strat) && /MAX_STOP_SLIPPAGE_BPS = 1000;/.test(strat) && kb('limit-orders').includes('an allowance of 0.1% to 10% under the fair price'))
   const w = one(/CURVE_WEIGHTS: Record<number, number\[\]> = \{\s*([^}]+)\}/, shapes, 'CURVE_WEIGHTS').replace(/[\s_]/g, '')

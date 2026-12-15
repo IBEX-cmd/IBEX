@@ -1,18 +1,18 @@
 # IBEX: the panic sell
 
-A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here.
+A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
 
 A plain band can carry a panic sell: a price below the band at which the keeper closes the position and sells
-what it holds back to the quote token. IBEX does not swap when it moves a band; this sale, and the stop on a
-sell order (see `limit-orders`), are the exceptions.
+what it holds back to the quote token, the one the pool's price is given in (USDG, else WETH). IBEX does not
+swap when it moves a band; this sale, and the stop on a sell order (see `limit-orders`), are the exceptions.
 
 - Below its band a position holds only one token, the one that fell. The panic sell sells all of it for the
   pool's quote token and pays the owner. The position is closed.
 - It waits for both prices: the pool's live price and its five-minute average must both have fallen to the
   panic price.
-- It never sells for less than its allowance under the fair price. The allowance is 3% unless the owner changed
-  it; it can be 0.1% to 10%, and `stopSet` does not show it. The fair price is the five-minute average, or the
-  live price when that pays more.
+- It never sells for less than its allowance under the fair price. The allowance can be 0.1% to 10%. On
+  ibex.farm it is 3% unless the owner changed it; through the API the request names it. `stop` in the positions
+  answer shows it. The fair price is the five-minute average, or the live price when that pays more.
 - On a pool that cannot take the sale within the allowance, nothing happens and the keeper tries again. The
   panic sell stays set. It is not a guarantee of a price or of a time.
 - Its price stays where the owner set it. When the keeper moves the band, the panic price does not move along.
@@ -26,5 +26,6 @@ sell order (see `limit-orders`), are the exceptions.
 - It is set with the deposit, or later, and can be changed or removed at any time. It cannot be set where the
   price already is.
 - A Uniswap V4 pool has no panic sell.
-- The API does not set, change or remove one today. That is done on ibex.farm. `stopSet` in the positions
-  answer says whether a position has one.
+- The API builds the transaction that sets or changes one (`POST /api/v1/build/stop-set`) and the one that
+  removes it (`POST /api/v1/build/stop-clear`). It can also be done on ibex.farm. The API cannot set one in the
+  same transaction as a deposit: it is a second transaction, and until that has landed the position has none.

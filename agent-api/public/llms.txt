@@ -1,10 +1,10 @@
 # IBEX agent API
 
-IBEX is a liquidity vault on Robinhood Chain (chain id 4663). This API lets a program read the vault's pools,
-a wallet's positions and its gas tank, and builds the unsigned transactions that open a position and close
-one. It never signs and never sends: you do, from your own address. It also builds the transactions that add funds to a
-position, that change a position's settings or its staking, that collect what a position has earned, and that
-top up or withdraw from your gas tank.
+IBEX is a liquidity vault on Robinhood Chain (chain id 4663). This API lets a program read the vault's pools, a
+wallet's positions and its gas tank, and builds the unsigned transactions that open a position and close one. It
+never signs and never sends: you do, from your own address. It also builds the transactions that add funds to a
+position, that change a position's settings or its staking, that set or take off its panic sell, that collect
+what a position has earned, and that top up or withdraw from your gas tank.
 
 ## Before anything else
 
@@ -81,6 +81,9 @@ Body: `{"address": "0x…"}`, the wallet to read, and no other field. Answers:
   `strategy` ("spot", "curve", "bidAsk" or "limit"), `widthBps`, `delaySeconds`, `autoRebalance`,
   `autoCompound`, `stopSet`, `depositTime`, `rebalances`, `lastRebalanceTime`, `rangeCount`.
   - `staking`: the owner's choice to stake. It earns rewards only in a pool that is `gauged`.
+  - `stopSet`: whether a panic sell or a stop is set. `stop`, for a position in a pool of this API: null, or
+    `{stopTick, slippageBps, price, sells}`: the tick, the allowance, the price there both ways and the token
+    it would sell.
   - `parked`: IBEX's keeper has set the position aside as too small to manage. While it is parked the keeper
     does nothing for it. `parkedList` says when that list was written; older than an hour it is not believed
     and `parked` is "unread".
@@ -152,6 +155,7 @@ it does not follow IBEX's rules: do not send it.
 | staking | the vault | "0" | `setStaking(positionId, stake)` for your own position, alone in the answer |
 | harvest | the vault | "0" | `harvest(positionId)` for your own position, alone in the answer |
 | claim | the vault | "0" | `claimStakingRewards(positionId)` for your own position, alone in the answer |
+| stop | the vault | "0" | `setStop(positionId, stopTick, slippageBps)`, or with two zeros to take it off, alone |
 | approve | a token of that pool | "0" | `approve(the vault, amount)`, before the action, at most once a token |
 | top-up | the gas bank | at most 0.05 ETH | `depositGas(your address)`: your own gas tank, alone in the answer |
 | tank withdrawal | the gas bank | "0" | `withdrawGas(amount)`: at most what your tank holds, alone in the answer |
@@ -169,6 +173,9 @@ Every build answer also holds:
   reason. "unread": it could not be simulated; that says nothing either way.
 - `gas`: `estimate` (gas units), `baseFeeWei`, `needWei` (the estimate at twice the base fee) and `balanceWei`
   (your ETH), or "unread".
+  Send about 30% more gas than `estimate`: it is the least that worked at that block, and with a limit of
+  exactly that a call that uses a gauge can fail, or a deposit can land without being staked. Unused gas is not
+  charged. `needWei` does not count that extra: hold 1.3 times `needWei` to be sure.
 - `checks`: each check and how it came out: "ok", "warning" or "refused", with a `detail`.
 - `whatOkDoesNotMean`: fixed text on every build answer. Read it once; it does not change between answers.
 
@@ -366,6 +373,75 @@ A harvest and a claim are refused only on what a successful read says. When the 
 transaction is built with a warning and its simulation decides. Neither waits on a pause: the vault lets both
 through while it is paused. Like a withdrawal, neither depends on this API: the calls are
 `harvest(positionId)` and `claimStakingRewards(positionId)` on the vault, sent from your address.
+
+## POST /api/v1/build/stop-set
+
+Body, exactly these four fields: `address` (your wallet), `positionId`, `stopTick` (a whole number, it may be
+negative) and `slippageBps` (the allowance, 10 to 1000). Answers one transaction that sets or changes the panic
+sell of a plain band position, or the stop of a limit order that sells. Read `panic-sell` in the knowledge base
+first: it is a sale, usually at a loss.
+
+`stopTick` is a tick of the pool, and which way is down depends on the pool. Prices here are the base token's
+price in the quote token: USDG is the quote, else WETH, else `token1`. When the quote is `token1`, a lower price
+is a lower tick, and the stop goes under the band's `tickLower`. When the quote is `token0`, as in most pools of
+this API, a lower price is a HIGHER tick, and the stop goes over the band's `tickUpper`. The vault itself would
+take a stop on either side; this API refuses the wrong one. Check `sells` and `stop` in the answer before you
+sign.
+
+Setting a stop is refused (HTTP 422, no transaction) whenever one of these fails or could not be read: the
+position is yours, in a pool of the pools answer, and a plain band or a limit order that sells; the stop is
+below the position; the pool's live price and its five-minute average are both at least 1% (100 ticks) above the
+stop; the allowance is more than the pool's swap fee; the vault has a route to sell in that pool; the same stop
+is not set already; your ETH covers the gas. It is also refused when the simulation shows the call would fail.
+With `stopTick` the same as the stop already set, only the allowance changes, and the side and the distance to
+the price are not judged: that is how to widen a stop that could not sell.
+
+These are warnings in `checks`, not refusals: the vault is paused, the pool delisted, the gas tank under its
+minimum, the position parked; a stop less than 3% below the price or less than 1% below the band; an allowance
+over 3%, or less than 1% over the pool's fee; a pool whose other liquidity may not take the sale within the
+allowance at this block; a live price that has run ahead of its five-minute average by more than the allowance
+leaves.
+
+- `summary`: the pool, `baseToken`, `quoteToken`, `sells`, `receives`, `stop`, `live` and `average` (each with
+  `tick`, `quotePerBase` and `basePerQuote`), `slippageBps`, `poolFeeBps`, `range`, `percentBelowPrice`,
+  `percentBelowRange`, `ifItSellsAt`, `before` (the stop set now, or null) and `notes`.
+- `ifItSellsAt`: if the sale happened at `tick`, it would sell `amountSold` and pay at least `receivesAtLeast`
+  of the token in `receives`, after the allowance and the exit fee, with the band's liquidity as it is now.
+- When the pool's live price and its five-minute average have both fallen to this price, IBEX's keeper closes
+  the position, sells what it guards for the quote token and pays the owner. It is a sale, usually at a loss.
+- The sale is never made for less than the allowance under the price at the moment of the sale. That is not a
+  floor under this figure: if the price is lower by then, the sale pays less, with no lower limit.
+- It can wait. If the pool cannot take the sale within the allowance, nothing is sold and the keeper tries
+  again. It also waits while the vault is paused, the pool delisted, the gas tank under its minimum or the
+  position parked, and up to a day after a daily ceiling of keeper actions.
+- Only the token named in `sells` is sold. Anything else the position holds at that moment is paid out as it is.
+- Send this soon. The call has no deadline, and the vault decides which token the stop sells from where the band
+  is when the call lands. Afterwards read `stop.sells` in the positions answer: if it does not name the token in
+  `sells` here, take the stop off with `stop-clear`. (For a band.)
+- Send this soon: the call has no deadline. (For an order: it always sells what it holds.)
+- This price does not move when the keeper moves the band. After a move, check that it is still where you want
+  it. (For a band.)
+- The price is at or past this stop already: the keeper can sell as soon as its next cycle, if the pool can take
+  the sale. (Said first in `notes` when it applies.)
+- This stop works the other way round. This API cannot set one, only change its allowance or take it off: when
+  the pool's live price and its five-minute average have both risen to this price, IBEX's keeper closes the
+  position, sells the quote token it holds for the base token and pays the owner. (For a stop already set on
+  ibex.farm on an order that buys, or above a band: `sells` then names the quote token. Do not read the
+  direction from the two percentages.)
+- The sale is never made for less than the allowance under the price at the moment of the sale. That is not a
+  floor under this figure: if the base token costs more by then, the sale pays less of it, with no lower limit.
+  (Said with it.)
+
+## POST /api/v1/build/stop-clear
+
+Body, exactly these two fields: `address` (your wallet) and `positionId`. Answers one transaction that takes the
+stop off. Refused only when a successful read says the position is not yours, is closed, or has no stop.
+Anything that could not be read is a warning, and the transaction is built all the same.
+
+- `summary`: `before`, the stop as it was, and `notes`.
+- With the stop off, the keeper no longer closes this position at that price. `before` holds what it was.
+  Setting it again is a new stop and is judged as one: it is refused when the price is past it or within 1% of
+  it, or when it is not below the position.
 
 ## POST /api/v1/build/tank-top-up
 

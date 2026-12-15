@@ -747,6 +747,67 @@
                  }
                 ]
                },
+               "stop": {
+                "oneOf": [
+                 {
+                  "type": "object",
+                  "required": [
+                   "stopTick",
+                   "slippageBps"
+                  ],
+                  "properties": {
+                   "stopTick": {
+                    "type": "integer"
+                   },
+                   "slippageBps": {
+                    "type": "integer"
+                   },
+                   "price": {
+                    "type": "object",
+                    "required": [
+                     "quotePerBase",
+                     "basePerQuote"
+                    ],
+                    "properties": {
+                     "quotePerBase": {
+                      "type": "string"
+                     },
+                     "basePerQuote": {
+                      "type": "string"
+                     }
+                    }
+                   },
+                   "sells": {
+                    "type": "object",
+                    "required": [
+                     "address",
+                     "symbol",
+                     "decimals"
+                    ],
+                    "properties": {
+                     "address": {
+                      "type": "string"
+                     },
+                     "symbol": {
+                      "type": "string"
+                     },
+                     "decimals": {
+                      "type": "integer"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "type": "null"
+                 },
+                 {
+                  "type": "string",
+                  "const": "unread"
+                 }
+                ],
+                "description": "The stop itself, for a position in a pool of this API."
+               },
                "depositTime": {
                 "type": "integer"
                },
@@ -1508,7 +1569,8 @@
              ],
              "properties": {
               "estimate": {
-               "type": "string"
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
               },
               "baseFeeWei": {
                "type": "string"
@@ -1933,7 +1995,8 @@
              ],
              "properties": {
               "estimate": {
-               "type": "string"
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
               },
               "baseFeeWei": {
                "type": "string"
@@ -2307,7 +2370,8 @@
              ],
              "properties": {
               "estimate": {
-               "type": "string"
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
               },
               "baseFeeWei": {
                "type": "string"
@@ -2684,7 +2748,8 @@
              ],
              "properties": {
               "estimate": {
-               "type": "string"
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
               },
               "baseFeeWei": {
                "type": "string"
@@ -3009,7 +3074,8 @@
              ],
              "properties": {
               "estimate": {
-               "type": "string"
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
               },
               "baseFeeWei": {
                "type": "string"
@@ -3331,7 +3397,8 @@
              ],
              "properties": {
               "estimate": {
-               "type": "string"
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
               },
               "baseFeeWei": {
                "type": "string"
@@ -3643,7 +3710,8 @@
              ],
              "properties": {
               "estimate": {
-               "type": "string"
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
               },
               "baseFeeWei": {
                "type": "string"
@@ -3710,6 +3778,930 @@
      },
      "422": {
       "description": "Refused: the position could not be read, is not the caller's own plain band position in a pool of the list, is not in a gauge, the gauge reports nothing earned, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/stop-set": {
+   "post": {
+    "operationId": "buildStopSet",
+    "summary": "The one unsigned transaction that sets or changes the panic sell of a band, or the stop of a limit order that sells. Nothing is signed or sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "positionId",
+         "stopTick",
+         "slippageBps"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "positionId": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "stopTick": {
+          "oneOf": [
+           {
+            "type": "integer",
+            "minimum": -887272,
+            "maximum": 887272
+           },
+           {
+            "type": "string",
+            "pattern": "^(0|-?[1-9][0-9]{0,6})$"
+           }
+          ],
+          "description": "A tick of the pool, on the side where the base token is cheaper: under the band's tickLower when the quote token is token1, over its tickUpper when the quote token is token0."
+         },
+         "slippageBps": {
+          "oneOf": [
+           {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 1000
+           },
+           {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{1,3}$"
+           }
+          ],
+          "description": "The allowance: how far under the price at that moment the sale may go."
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "enum": [
+               "0"
+              ]
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "poolId",
+            "pool",
+            "baseToken",
+            "quoteToken",
+            "sells",
+            "receives",
+            "stop",
+            "slippageBps",
+            "poolFeeBps",
+            "live",
+            "average",
+            "range",
+            "percentBelowPrice",
+            "percentBelowRange",
+            "ifItSellsAt",
+            "before",
+            "notes"
+           ],
+           "properties": {
+            "poolId": {
+             "type": "string"
+            },
+            "pool": {
+             "type": "string"
+            },
+            "baseToken": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "quoteToken": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "sells": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "receives": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "stop": {
+             "type": "object",
+             "required": [
+              "tick",
+              "quotePerBase",
+              "basePerQuote"
+             ],
+             "properties": {
+              "tick": {
+               "type": "integer"
+              },
+              "quotePerBase": {
+               "type": "string"
+              },
+              "basePerQuote": {
+               "type": "string"
+              }
+             }
+            },
+            "slippageBps": {
+             "type": "integer"
+            },
+            "poolFeeBps": {
+             "type": "number"
+            },
+            "live": {
+             "type": "object",
+             "required": [
+              "tick",
+              "quotePerBase",
+              "basePerQuote"
+             ],
+             "properties": {
+              "tick": {
+               "type": "integer"
+              },
+              "quotePerBase": {
+               "type": "string"
+              },
+              "basePerQuote": {
+               "type": "string"
+              }
+             }
+            },
+            "average": {
+             "type": "object",
+             "required": [
+              "tick",
+              "quotePerBase",
+              "basePerQuote"
+             ],
+             "properties": {
+              "tick": {
+               "type": "integer"
+              },
+              "quotePerBase": {
+               "type": "string"
+              },
+              "basePerQuote": {
+               "type": "string"
+              }
+             }
+            },
+            "range": {
+             "type": "object",
+             "required": [
+              "tickLower",
+              "tickUpper",
+              "nearEdge"
+             ],
+             "properties": {
+              "tickLower": {
+               "type": "integer"
+              },
+              "tickUpper": {
+               "type": "integer"
+              },
+              "nearEdge": {
+               "type": "object",
+               "required": [
+                "quotePerBase",
+                "basePerQuote"
+               ],
+               "properties": {
+                "quotePerBase": {
+                 "type": "string"
+                },
+                "basePerQuote": {
+                 "type": "string"
+                }
+               }
+              }
+             }
+            },
+            "percentBelowPrice": {
+             "type": "number"
+            },
+            "percentBelowRange": {
+             "type": "number"
+            },
+            "ifItSellsAt": {
+             "type": "object",
+             "required": [
+              "tick",
+              "amountSold",
+              "receivesAtLeast"
+             ],
+             "properties": {
+              "tick": {
+               "type": "integer"
+              },
+              "amountSold": {
+               "type": "string"
+              },
+              "receivesAtLeast": {
+               "type": "string"
+              }
+             }
+            },
+            "before": {
+             "oneOf": [
+              {
+               "type": "object",
+               "required": [
+                "stopTick",
+                "slippageBps"
+               ],
+               "properties": {
+                "stopTick": {
+                 "type": "integer"
+                },
+                "slippageBps": {
+                 "type": "integer"
+                },
+                "price": {
+                 "type": "object",
+                 "required": [
+                  "quotePerBase",
+                  "basePerQuote"
+                 ],
+                 "properties": {
+                  "quotePerBase": {
+                   "type": "string"
+                  },
+                  "basePerQuote": {
+                   "type": "string"
+                  }
+                 }
+                },
+                "sells": {
+                 "type": "object",
+                 "required": [
+                  "address",
+                  "symbol",
+                  "decimals"
+                 ],
+                 "properties": {
+                  "address": {
+                   "type": "string"
+                  },
+                  "symbol": {
+                   "type": "string"
+                  },
+                  "decimals": {
+                   "type": "integer"
+                  }
+                 }
+                }
+               }
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "positionId": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the named fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: a check failed or could not be read (the position is the caller's own plain band or a limit order that sells, in a pool of the list; the stop is below it and at least 1% below the pool's price and its average; the allowance is more than the pool's swap fee; the vault can sell there; the stop is not set already; the ETH covers the gas), or the simulation shows the call would fail (`simulation.error` names it). No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/stop-clear": {
+   "post": {
+    "operationId": "buildStopClear",
+    "summary": "The one unsigned transaction that takes a position's panic sell or stop off. Nothing is signed or sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "positionId"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "positionId": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "enum": [
+               "0"
+              ]
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "before",
+            "notes"
+           ],
+           "properties": {
+            "before": {
+             "oneOf": [
+              {
+               "type": "object",
+               "required": [
+                "stopTick",
+                "slippageBps"
+               ],
+               "properties": {
+                "stopTick": {
+                 "type": "integer"
+                },
+                "slippageBps": {
+                 "type": "integer"
+                },
+                "price": {
+                 "type": "object",
+                 "required": [
+                  "quotePerBase",
+                  "basePerQuote"
+                 ],
+                 "properties": {
+                  "quotePerBase": {
+                   "type": "string"
+                  },
+                  "basePerQuote": {
+                   "type": "string"
+                  }
+                 }
+                },
+                "sells": {
+                 "type": "object",
+                 "required": [
+                  "address",
+                  "symbol",
+                  "decimals"
+                 ],
+                 "properties": {
+                  "address": {
+                   "type": "string"
+                  },
+                  "symbol": {
+                   "type": "string"
+                  },
+                  "decimals": {
+                   "type": "integer"
+                  }
+                 }
+                }
+               }
+              },
+              {
+               "type": "string",
+               "const": "unread"
+              }
+             ]
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "positionId": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the named fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: the position belongs to another address, it has no owner, or it has no stop. No transaction."
      },
      "429": {
       "description": "More than 30 requests a minute from one IP address."
@@ -3940,7 +4932,8 @@
              ],
              "properties": {
               "estimate": {
-               "type": "string"
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
               },
               "baseFeeWei": {
                "type": "string"
@@ -4234,7 +5227,8 @@
              ],
              "properties": {
               "estimate": {
-               "type": "string"
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about 30% more."
               },
               "baseFeeWei": {
                "type": "string"

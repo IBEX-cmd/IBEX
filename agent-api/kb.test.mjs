@@ -20,7 +20,7 @@ check('public/kb holds exactly the listed texts, nothing else', readdirSync(here
 check('the module holds exactly the listed texts', Object.keys(KB).sort().join() === [...KB_NAMES].sort().join(), 'run: node agent-api/tools/gen_guide.mjs --write')
 check('a name is lower-case letters and hyphens, each once', KB_NAMES.every((x) => /^[a-z]+(-[a-z]+)*$/.test(x)) && new Set(KB_NAMES).size === KB_NAMES.length)
 
-const HEAD = /^A fixed text from IBEX for programs and AI agents\. Checked (\d{4}-\d{2}-\d{2})\. It explains how IBEX works; it is not advice\. Live figures are in the API \(https:\/\/api\.ibex\.farm\/llms\.txt\), never here\.$/
+const HEAD = /^A fixed text from IBEX for programs and AI agents\. Checked (\d{4}-\d{2}-\d{2})\. It explains how IBEX works; it is not advice\. Live figures are in the API \(https:\/\/api\.ibex\.farm\/llms\.txt\), never here; that page also names the other texts\.$/
 for (const name of KB_NAMES) {
   const text = KB[name] ?? '', lines = text.split('\n')
   check(`${name}: the module is the file`, text === readFileSync(here(`public/kb/${name}.md`), 'utf8'), 'run: node agent-api/tools/gen_guide.mjs --write')
@@ -46,12 +46,14 @@ check('rebalance: 24 charged actions a day, as the guide says', flat('rebalance'
 check('refusals: the three check words and the three HTTP refusals are the guide\'s', ['"ok"', '"warning"', '"refused"', 'HTTP 400', 'HTTP 422', 'HTTP 429'].every((w) => flat('refusals').includes(w) && guide.includes(w)))
 check('withdraw and bands: a stuck gauge is at least a day, capacity is 5%, as the guide says', flat('withdraw').includes('waits at least a day for IBEX to take it out') && guide.includes('waits at least a day for IBEX to take it out') && flat('bands').includes('before a deposit is 5% of the liquidity in range') && guide.includes('before your deposit is 5% of the liquidity in range'))
 // every field a text names in backticks is one the guide names
-const FIELDS = { bands: ['widthBps', 'capacityUsd'], rebalance: ['delaySeconds', 'parked'], 'gas-tank': ['gasTankMinWei'], fees: ['vault.entryFeeBps', 'vault.exitFeeBps'], refusals: ['error', 'checks'], 'panic-sell': ['stopSet', 'parked'], shapes: ['strategy'], 'limit-orders': ['parked'] }
+const FIELDS = { bands: ['widthBps', 'capacityUsd'], rebalance: ['delaySeconds', 'parked'], 'gas-tank': ['gasTankMinWei'], fees: ['vault.entryFeeBps', 'vault.exitFeeBps'], refusals: ['error', 'checks'], 'panic-sell': ['stop', 'parked', 'POST /api/v1/build/stop-set', 'POST /api/v1/build/stop-clear'], shapes: ['strategy'], 'limit-orders': ['parked', 'POST /api/v1/build/stop-set', 'POST /api/v1/build/stop-clear'] }
 for (const [name, fields] of Object.entries(FIELDS)) for (const f of fields) check(`${name}: \`${f}\` is a field the guide names`, KB[name].includes('`' + f + '`') && guide.includes(f.split('.').pop()))
 const named = new Set(Object.values(FIELDS).flat().concat(KB_NAMES, ['withdraw(uint256 positionId, bool returnNFT)', 'returnNFT']))
 check('no other backticked word in any text', KB_NAMES.every((x) => [...KB[x].matchAll(/`([^`]+)`/g)].every((m) => named.has(m[1]))), KB_NAMES.flatMap((x) => [...KB[x].matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((w) => !named.has(w))).join())
 // what the API cannot do yet is said where it applies; when a stage of docs/design_agent_expert.md ships, its text and this line change together
-for (const [name, said] of [['panic-sell', 'The API does not set, change or remove one today.'], ['shapes', 'The API does not open a shape today.'], ['limit-orders', 'The API does not place, settle or cancel a limit order today, and sets no stop.']]) check(`${name}: says the API does not do it today, and where it is done`, flat(name).includes(said) && flat(name).includes('done on ibex.farm'))
+for (const [name, said] of [['shapes', 'The API does not open a shape today.'], ['limit-orders', 'The API does not place or settle a limit order today.']]) check(`${name}: says the API does not do it today, and where it is done`, flat(name).includes(said) && flat(name).includes('done on ibex.farm'))
+
+check('panic-sell: the API sets and removes one, and never with the deposit', flat('panic-sell').includes('It can also be done on ibex.farm. The API cannot set one in the same transaction as a deposit'))
 
 console.log(fails ? `kb: ${fails} of ${n} checks FAILED` : `kb: ALL ${n} CHECKS PASSED`)
 process.exit(fails ? 1 : 0)

@@ -1,6 +1,6 @@
 # IBEX: leaving
 
-A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here.
+A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
 
 Only the address that opened a position can withdraw it, and the vault pays out only to that address. There is
 no notice period.

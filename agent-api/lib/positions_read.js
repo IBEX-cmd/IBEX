@@ -13,6 +13,7 @@ import { POOLS, TOKENS } from './pools.js'
 import { DIAMOND, GAS_BANK, CHAIN_ID, POSITION_MANAGERS } from './addresses.js'
 import { wordAt, intAt, boolAt, addressAt, uintArray, word } from './abi.js'
 import { amountsFor, averageTick, MIN_TICK, MAX_TICK } from './ticks.js'
+import { pricesAt } from './orient.js'
 import { toUsdg, dollars, DRIFT_TICKS, WINDOW_S } from './depth.js'
 
 export const UNREAD = 'unread'
@@ -52,9 +53,23 @@ export function decodePosition(data) {
     depositTime: num(data, w(10), 1n << 40n),
     rebalances: num(data, w(11), (1n << 32n) - 1n),
     lastRebalanceTime: num(data, w(12), (1n << 32n) - 1n),
+    sellSide: boolAt(data, w(16)),       // a limit order's contract side: true holds token0
     ranges: Array.from({ length: n }, (_, k) => { const at = w(HEAD_WORDS) + 1 + 5 * k; return {
       tokenId: wordAt(data, at), tickLower: tickAt(data, at + 1), tickUpper: tickAt(data, at + 2), manager: addressAt(data, at + 4) } }),
   }
+}
+
+/** getStop's answer, strictly: {tick, slippageBps, sellToken0}, or null when no stop is set (its allowance is 0). */
+export function decodeStop(d) {
+  if (d.length !== 2 + 3 * 64) throw new Error('unexpected length')
+  const tick = tickAt(d, 0), slippageBps = num(d, 1, 65535n), sellToken0 = boolAt(d, 2)
+  return slippageBps === 0 ? null : { tick, slippageBps, sellToken0 }
+}
+/** A stop as the answers show it: the tick, the allowance, the price there both ways and the token it sells. A
+ *  limit order's stop sells what the order holds, whatever the stop's own flag says (as the vault). */
+export const stopOut = (pool, st, pos) => {
+  const a = (pos.strategy === 'limit' ? pos.sellSide : st.sellToken0) ? pool.token0 : pool.token1
+  return { stopTick: st.tick, slippageBps: st.slippageBps, price: pricesAt(pool, st.tick), sells: { address: a, symbol: TOKENS[a].symbol, decimals: TOKENS[a].decimals } }
 }
 
 /** The box's row for an OPEN position, as given: null when the file has none for it, "unread" when the row is
@@ -107,8 +122,7 @@ export async function positionsAnswer(who, { readStages, readFile, readDepth, no
       const p = get(b[3 * i], decodePosition)
       const pool = p === UNREAD ? undefined : BY_ID.get(p.poolId) ?? null
       const d = { id, p, pool, staking: get(b[3 * i + 1], (x) => boolAt(x, 0)),
-        // "whether a stop is set": its slippage is not 0 (the Stop struct: tick, slippageBps, sellToken0)
-        stopSet: get(b[3 * i + 2], (x) => { if (x.length !== 2 + 3 * 64) throw new Error('unexpected length'); return num(x, 1, 65535n) !== 0 }) }
+        stop: get(b[3 * i + 2], decodeStop) }
       if (pool && p.ranges.length <= MAX_RANGES) {
         d.slot0At = calls.push({ to: pool.pool, data: SEL.slot0 }) - 1
         d.observeAt = calls.push({ to: pool.pool, data: OBSERVE }) - 1
@@ -148,9 +162,11 @@ export async function positionsAnswer(who, { readStages, readFile, readDepth, no
     const out = { ...base, status: 'ok', poolId: p.poolId,
       pool: pool ? { pool: pool.pool, venue: pool.venue, token0: token(pool.token0), token1: token(pool.token1), tickSpacing: pool.tickSpacing } : null,
       strategy: p.strategy, widthBps: p.widthBps, delaySeconds: p.delaySeconds, autoRebalance: p.autoRebalance, autoCompound: p.autoCompound,
-      staking: d.staking, stopSet: d.stopSet, depositTime: p.depositTime, rebalances: p.rebalances, lastRebalanceTime: p.lastRebalanceTime,
+      staking: d.staking, stopSet: d.stop === UNREAD ? UNREAD : d.stop !== null, depositTime: p.depositTime, rebalances: p.rebalances, lastRebalanceTime: p.lastRebalanceTime,
       rangeCount: p.ranges.length }
     if (!pool) return out
+    // the stop itself: null when none is set
+    out.stop = d.stop === UNREAD || d.stop === null ? d.stop : stopOut(pool, d.stop, p)
     if (d.slot0At === undefined) return { ...out, tick: UNREAD, ranges: UNREAD, amount0: UNREAD, amount1: UNREAD, valueUsd: UNREAD }
     const sqrt = get(c[d.slot0At], (x) => { const v = wordAt(x, 0); if (v === 0n || v >> 160n) throw new Error('not a price'); return v })
     out.tick = get(c[d.slot0At], (x) => tickAt(x, 1))

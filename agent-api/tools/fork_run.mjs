@@ -11,7 +11,10 @@ import { addFundsAnswer } from '../lib/funds_build.js'
 import { tankTopUpAnswer, tankWithdrawAnswer } from '../lib/tank_build.js'
 import { updateParametersAnswer, stakingAnswer } from '../lib/settings_build.js'
 import { harvestAnswer, claimAnswer } from '../lib/earnings_build.js'
-import { decodePosition } from '../lib/positions_read.js'
+import { stopSetAnswer, stopClearAnswer } from '../lib/stop_build.js'
+import { quoteIs0, roles } from '../lib/orient.js'
+import { sqrtRatioAtTick } from '../lib/ticks.js'
+import { decodePosition, decodeStop } from '../lib/positions_read.js'
 import { responseShape, shapeOf } from '../lib/build.js'
 import { DIAMOND, GAS_BANK } from '../lib/addresses.js'
 import { POOLS, TOKENS } from '../lib/pools.js'
@@ -31,12 +34,14 @@ process.on('exit', stop)
 try {
   for (let i = 0; ; i++) { try { cast('block-number'); break } catch { if (i > 60) throw new Error('anvil did not start'); await new Promise((r) => setTimeout(r, 500)) } }
   // a block with the clock's own time, so the head is fresh for the reader
-  const fresh = () => { rpc('evm_setNextBlockTimestamp', String(Math.floor(Date.now() / 1000))); rpc('evm_mine') }
+  const fresh = () => { rpc('evm_setNextBlockTimestamp', String(Math.floor(Date.now() / 1000))); for (let i = 0; ; i++) { try { rpc('evm_mine'); break } catch (e) { if (i > 2) throw e } } }   // a mine can wait on the fork's source past cast's own limit
   const here = { endpoints: [{ name: 'fork', url: L, windowS: 30 }] }
   const read = (stages, sims) => readAndSimulate(stages, sims, here)
   const bal = (token, who) => BigInt(cast('call', token, 'balanceOf(address)(uint256)', who).split(' ')[0])
-  const send2 = (who, tx) => JSON.parse(execFileSync('cast', ['send', tx.to, tx.data, '--value', tx.value, '--from', who, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
-  const send = (who, tx) => JSON.parse(execFileSync('cast', ['send', tx.to, tx.data, '--from', who, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
+  // 1.3 times the estimate, as the guide tells an agent: exactly the estimate can starve the gauge's call (Auditor)
+  const gasFor = (who, tx) => (BigInt(cast('estimate', tx.to, tx.data, '--value', tx.value, '--from', who)) * 13n / 10n).toString()
+  const send2 = (who, tx) => JSON.parse(execFileSync('cast', ['send', tx.to, tx.data, '--gas-limit', gasFor(who, tx), '--value', tx.value, '--from', who, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
+  const send = (who, tx) => JSON.parse(execFileSync('cast', ['send', tx.to, tx.data, '--gas-limit', gasFor(who, tx), '--from', who, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
 
   // --- withdraw: the first open position found from the newest down, owned by a wallet, in a pool of the list
   const next = Number(cast('call', DIAMOND, 'nextPositionId()(uint256)'))
@@ -219,7 +224,7 @@ try {
       fresh(); k = await ask(false)
       check('staking off: one transaction, simulation ok', k.status === 200 && responseShape(k.body.transactions, ME)[0].call === 'setStaking' && k.body.simulation.status === 'ok' && k.body.summary.inGaugeBefore === true, JSON.stringify(k.body).slice(0, 300))
       let rc = send2(ME, k.body.transactions[0])
-      check('it left the gauge and the choice is off, within the gas estimate', rc.status === '0x1' && BigInt(rc.gasUsed) <= BigInt(k.body.gas.estimate) && !inGauge() && !chosen(), `${BigInt(rc.gasUsed)} of ${k.body.gas.estimate}`)
+      check('it left the gauge and the choice is off, within the gas estimate', rc.status === '0x1' && BigInt(rc.gasUsed) <= BigInt(k.body.gas.estimate) && !inGauge() && !chosen(), `status ${rc.status}, in gauge ${inGauge()}, chosen ${chosen()}; ${BigInt(rc.gasUsed)} of ${k.body.gas.estimate}`)
       fresh(); k = await ask(false)
       check('staking off again: refused, nothing to send', k.status === 422 && /already/.test(k.body.error), k.body.error)
       fresh(); k = await ask(true)
@@ -304,6 +309,94 @@ try {
       const rc = send2(ME, g.body.transactions[0])
       const paid = BigInt(cast('balance', ME)) - e0
       check('the withdrawal succeeded: the tank is empty and the ETH came to the caller', rc.status === '0x1' && tank() === 0n && paid > t0 + T - 10n ** 15n && paid <= t0 + T, `paid ${paid} of ${t0 + T}`)
+    }
+  }
+  // --- stops: a pool whose quote is token1 and one whose quote is token0. Each position is opened and given its
+  // stop through the builders, the pool's price is pushed past it, and the keeper's own wallet fires it through
+  // the gas bank: the balances say which token was sold. The fork's clock is moved last: the reader refuses a
+  // head from the future, so every build comes before it.
+  {
+    const sym = (a) => TOKENS[a].symbol, KEEPER = cast('call', GAS_BANK, 'bot()(address)'), DEAD = '0x000000000000000000000000000000000000dEaD'
+    const deepest = (a, b) => POOLS.filter((p) => p.venue === 'uni' && sym(p.token0) === a && sym(p.token1) === b).map((p) => ({ p, liq: BigInt(cast('call', p.pool, 'liquidity()(uint128)').split(' ')[0]) })).sort((x, y) => (x.liq < y.liq ? 1 : -1))[0].p
+    const noFile = async () => ({ status: 'unread', reason: 'fork' })
+    const rd = { readAndSimulate: read, readFile: noFile }
+    // the fork fetches state it has not seen yet from its source, slower than the reader waits: asked again while
+    // the answer is that the chain could not be read, three times at most
+    const twice = async (f, b) => { let a = await f(b, rd); for (let i = 0; i < 4; i++) { fresh(); a = await f(b, rd); if (!/chain could not be read/.test(a.body.error ?? '')) break } return a }
+    const ready = []
+    for (const [k, P] of [deepest('WETH', 'USDG'), deepest('WETH', 'PONS')].entries()) {
+      const ME = '0x00000000000000000000000000000000000a6e' + (50 + k), { base, quote } = roles(P), inv = quoteIs0(P)
+      console.log(`stop in ${sym(P.token0)} / ${sym(P.token1)} ${P.pool}: the quote is token${inv ? 0 : 1}`)
+      check('this pool is the orientation it stands for', inv === (k === 1))
+      for (const a of [ME, P.pool]) { rpc('anvil_impersonateAccount', a); rpc('anvil_setBalance', a, '0x8AC7230489E80000') }
+      // about 0.03 WETH's worth of each token, by the pool's own price
+      const sq = BigInt(cast('call', P.pool, 'slot0()(uint160)').split(' ')[0].split('\n')[0]), A0 = 3n * 10n ** 16n, A1 = (A0 * sq * sq) >> 192n
+      const push = bal(base, P.pool) * 6n / 10n
+      for (const [t, v] of [[P.token0, A0], [P.token1, A1], [base, push]]) execFileSync('cast', ['send', t, 'transfer(address,uint256)', ME, v.toString(), '--from', P.pool, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+      const body = { address: ME, poolId: P.poolId, amount0: A0.toString(), amount1: A1.toString(), widthBps: Math.max(400, 4 * P.tickSpacing), delaySeconds: 900, autoRebalance: true, autoCompound: false, stake: false }
+      fresh(); let d
+      for (let i = 0; i < 20; i++) {
+        d = await twice(depositAnswer, body)
+        if (d.body.transactions?.length && (d.status === 422 || d.body.transactions.length > 1)) { for (const t of d.status === 422 ? d.body.transactions : d.body.transactions.slice(0, -1)) send2(ME, t); continue }
+        if (d.status === 200) break
+        if (d.body.simulation?.error !== 'TWAPSpotDivergence()') break
+        console.log('      the price is away from its average: waiting 30 s'); await new Promise((r) => setTimeout(r, 30_000))
+      }
+      if (d.status !== 200) throw new Error('the deposit for the stop was refused: ' + d.body.error)
+      const id = Number(cast('call', DIAMOND, 'nextPositionId()(uint256)'))
+      check('the position is open', send2(ME, d.body.transactions[0]).status === '0x1' && decodePosition(cast('call', DIAMOND, 'getPosition(uint256)', String(id))).owner === ME)
+      const r = decodePosition(cast('call', DIAMOND, 'getPosition(uint256)', String(id))).ranges[0], below = (t) => (inv ? r.tickUpper + t : r.tickLower - t), above = (t) => (inv ? r.tickLower - t : r.tickUpper + t)
+      const stopOf = () => decodeStop(cast('call', DIAMOND, 'getStop(uint256)', String(id)))
+      const set = (o) => twice(stopSetAnswer, { address: ME, positionId: String(id), stopTick: below(150), slippageBps: 300, ...o })
+      // the vault itself takes a stop on the wrong side; the builder must not
+      const raw = execFileSync('cast', ['calldata', '--', 'setStop(uint256,int24,uint16)', String(id), String(above(150)), '300'], { encoding: 'utf8' }).trim()
+      let vaultTakes = true; try { cast('call', DIAMOND, raw, '--from', ME) } catch { vaultTakes = false }
+      fresh(); let s = await set({ stopTick: above(150) })
+      check('a stop on the wrong side: the vault would take it, the builder refuses it', vaultTakes && s.status === 422 && /below the position/.test(s.body.error) && s.body.transactions === undefined, `${vaultTakes} ${s.body.error}`)
+      fresh(); s = await set({ stopTick: 0 })
+      check('stopTick 0 on a band with no stop: refused', s.status === 422 && s.body.transactions === undefined, s.body.error)
+      fresh(); s = await set({ address: DEAD })
+      check('a stranger\'s stop: refused', s.status === 422 && /another address/.test(s.body.error), s.body.error)
+      fresh(); s = await set({})
+      if (s.status !== 200) throw new Error('the stop was refused: ' + s.body.error)
+      check('the stop: one transaction, simulation ok, it sells the base token', responseShape(s.body.transactions, ME)[0].call === 'setStop' && s.body.simulation.status === 'ok' && s.body.summary.sells.address === base && s.body.summary.receives.address === quote, JSON.stringify(s.body).slice(0, 300))
+      check('the depth was read', !/could not be read/.test(s.body.checks.find((c) => c.check === 'depth').detail), JSON.stringify(s.body.checks.find((c) => c.check === 'depth')))
+      let rc = send2(ME, s.body.transactions[0])
+      check('the vault holds that stop, selling the same token, within the gas estimate', rc.status === '0x1' && BigInt(rc.gasUsed) <= BigInt(s.body.gas.estimate) && stopOf().tick === below(150) && stopOf().slippageBps === 300 && (stopOf().sellToken0 ? P.token0 : P.token1) === base)
+      fresh(); let c = await twice(stopClearAnswer, { address: ME, positionId: String(id) })
+      check('taken off: one transaction, simulation ok, with what it was', c.status === 200 && c.body.simulation.status === 'ok' && c.body.summary.before.stopTick === below(150), JSON.stringify(c.body).slice(0, 300))
+      check('the vault holds none', send2(ME, c.body.transactions[0]).status === '0x1' && stopOf() === null)
+      fresh(); c = await twice(stopClearAnswer, { address: ME, positionId: String(id) })
+      check('taken off again: refused', c.status === 422 && /no stop/.test(c.body.error), c.body.error)
+      fresh(); s = await set({}); send2(ME, s.body.transactions[0])
+      // push the price 60 ticks past the stop, selling the base token through the venue's router
+      const router = cast('call', DIAMOND, 'zapRoute(address)(address,uint8)', P.positionAdapter).split('\n')[0].trim(), fee = cast('call', P.pool, 'fee()(uint24)').split(' ')[0]
+      const spot = () => Number(cast('call', P.pool, 'slot0()(uint160,int24)').split('\n')[1].split(' ')[0])
+      execFileSync('cast', ['send', base, 'approve(address,uint256)', router, push.toString(), '--from', ME, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+      execFileSync('cast', ['send', router, 'exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))', `(${base},${quote},${fee},${ME},${push},0,${sqrtRatioAtTick(below(210))})`, '--from', ME, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+      check('the price is past the stop', inv ? spot() >= below(150) : spot() <= below(150), `${spot()} against ${below(150)}`)
+      fresh(); s = await set({ slippageBps: 400 })
+      check('the same tick with a wider allowance is built while the price is past it, and still sells the base token', s.status === 200 && s.body.simulation.status === 'ok' && s.body.summary.sells.address === base, JSON.stringify(s.body).slice(0, 300))
+      if (s.status === 200) check('the vault holds the wider allowance', send2(ME, s.body.transactions[0]).status === '0x1' && stopOf().slippageBps === 400 && stopOf().tick === below(150))
+      fresh(); const moved = await set({ stopTick: below(151) })
+      check('a new tick the price is past: refused', moved.status === 422 && /at least 1%/.test(moved.body.error), moved.body.error)
+      ready.push({ P, ME, id, base, quote, s })
+    }
+    // the average follows the price in five minutes: the clock is moved past it
+    rpc('evm_increaseTime', '400'); rpc('evm_mine')
+    rpc('anvil_impersonateAccount', KEEPER); rpc('anvil_setBalance', KEEPER, '0x8AC7230489E80000')
+    for (const { P, ME, id, base, quote, s } of ready) {
+      const b = bal(base, ME), q = bal(quote, ME)
+      const rc = JSON.parse(execFileSync('cast', ['send', GAS_BANK, 'executeAndCharge(uint256,uint8)', String(id), '5', '--from', KEEPER, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
+      const gotB = bal(base, ME) - b, gotQ = bal(quote, ME) - q, least = BigInt(s.body.summary.ifItSellsAt.receivesAtLeast)
+      // the vault's own record of the sale: the token it sold, how much, what it got and what it could not sell (any
+      // base token the owner received on top is swap fees the position had earned, paid in the same transaction)
+      const topic = execFileSync('cast', ['keccak', 'PositionStopped(uint256,address,address,uint256,uint256,uint256,uint256)'], { encoding: 'utf8' }).trim()
+      const ev = rc.logs.find((l) => l.topics[0] === topic), w = ev ? ev.data.slice(2).match(/.{64}/g).map((x) => BigInt('0x' + x)) : [], tokenIn = w.length ? '0x' + w[0].toString(16).padStart(40, '0') : null
+      const all = BigInt(s.body.summary.ifItSellsAt.amountSold)
+      check(`${sym(P.token0)} / ${sym(P.token1)}: the keeper fired it: the base token was sold whole, the amount the answer gave, and the owner was paid in ${sym(quote)}`, rc.status === '0x1' && tokenIn === base.toLowerCase() && w.length === 5 && w[1] - all <= 1n && all - w[1] <= 1n && w[3] === 0n && gotQ > 0n, `sold ${w[1]} of ${all}, left ${w[3]}; paid ${gotQ} ${sym(quote)} and ${gotB} ${sym(base)} of fees`)
+      check('it paid at least the figure the answer gave', gotQ >= least, `paid ${gotQ}, least ${least}`)
+      check('the position is closed', /^0x0{40}$/.test(decodePosition(cast('call', DIAMOND, 'getPosition(uint256)', String(id))).owner))
     }
   }
 } catch (e) { bad++; console.log('FAIL  the run itself:', String(e && e.message).replace(/https?:\/\/\S+/g, '<url>')) }

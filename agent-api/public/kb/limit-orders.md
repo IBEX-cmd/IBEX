@@ -1,9 +1,10 @@
 # IBEX: limit orders
 
-A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here.
+A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
 
 A limit order is one range entirely on one side of the price: a sell above it, holding the token to be sold,
-or a buy below it, holding the quote token. It is in the site's expert mode.
+or a buy below it, holding the quote token, the one the pool's price is given in (USDG, else WETH). It is in the
+site's expert mode.
 
 - It fills as the price moves through it, a little at each step. If the price turns back before it is settled,
   it un-fills the same way.
@@ -32,5 +33,6 @@ The stop on a sell order
 - That sale costs the pool's fee and slippage, and the exit fee comes off what it pays.
 - A stop is not available on a Uniswap V4 pool, and it cannot be set where the price already is.
 
-The API does not place, settle or cancel a limit order today, and sets no stop. That is done on ibex.farm, in
-expert mode. The API lists such a position and builds its withdrawal.
+The API does not place or settle a limit order today. That is done on ibex.farm, in expert mode. The API lists
+such a position, builds its withdrawal, and sets, changes or removes the stop of an order that sells
+(`POST /api/v1/build/stop-set` and `POST /api/v1/build/stop-clear`).

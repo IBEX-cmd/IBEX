@@ -1,6 +1,6 @@
 # IBEX: emissions or swap fees
 
-A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here.
+A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
 
 Some pools on up. have a gauge. In such a pool a position earns one of two things, and its owner chooses which.
 

@@ -10,6 +10,8 @@ import { ADD_NOTES } from './lib/funds_build.js'
 import { TANK_NOTES } from './lib/tank_build.js'
 import { SETTINGS_NOTES, STAKING_NOTES } from './lib/settings_build.js'
 import { HARVEST_NOTES, CLAIM_NOTES } from './lib/earnings_build.js'
+import { STOP_NOTES, CLEAR_NOTES, PRICE_MARGIN_TICKS, WARN_EDGE_TICKS, WARN_PRICE_TICKS, WARN_BPS, WARN_OVER_FEE_BPS } from './lib/stop_build.js'
+import { MIN_STOP_BPS, MAX_STOP_BPS } from './lib/build.js'
 let n = 0, fails = 0
 const check = (name, ok, detail = '') => { n++; if (!ok) { fails++; console.log(`FAIL  ${name} ${detail}`) } }
 const here = (p) => new URL(p, import.meta.url)
@@ -102,6 +104,26 @@ for (const k of posFields) check(`the guide names the position field ${k}`, guid
     check(`${p}: its two fields and nothing else`, b.additionalProperties === false && b.required.join() === 'address,positionId' && Object.keys(b.properties).sort().join() === 'address,positionId') }
   check('the guide says how an agent learns there is nothing to harvest, and that neither waits on a pause', guide.includes('`NoFeesToHarvest()`') && flat.includes('when the gauge that holds it reports nothing earned yet') && guide.includes('`NotStaked()`, or `NoRewardAdapter()` in a pool without a gauge') && flat.includes('the vault lets both through while it is paused') && flat.includes('neither depends on this API: the calls are `harvest(positionId)` and `claimStakingRewards(positionId)` on the vault'))
   for (const k of ['inGauge', 'pendingRewards', 'rewardToken']) check(`the guide names the field ${k}`, guide.includes('`' + k + '`'))
+}
+check('the guide says to send more gas than the estimate, and so does every build answer\'s schema', guide.replace(/\s+/g, ' ').includes('Send about 30% more gas than `estimate`') && guide.replace(/\s+/g, ' ').includes('hold 1.3 times `needWei` to be sure') && Object.entries(api.paths).filter(([k]) => k.includes('/build/')).every(([, v]) => JSON.stringify(v.post.responses['200']).includes('Send about 30% more.')))
+{
+  const front = readFileSync(here('public/index.html'), 'utf8').replace(/\s+/g, ' ')
+  check('the front page names the panic sell as covered', front.includes('set a panic sell, staking') && front.includes('as plain band positions, with a panic sell. Not yet: Uniswap V4 pools, community pools, placing limit orders, shapes and zaps.'))
+}
+// the stop: the table's row, the notes word for word, the bodies, and the fields of a real answer
+{
+  const flat = guide.replace(/\s+/g, ' '), body = (p) => api.paths[p].post.requestBody.content['application/json'].schema
+  check('the guide prints the table\'s row for a stop', guide.includes('| stop | the vault | "0" | `setStop(positionId, stopTick, slippageBps)`'))
+  for (const [k, text] of [...Object.entries(STOP_NOTES), ...Object.entries(CLEAR_NOTES)]) check(`the guide carries the note "${k}" word for word`, flat.includes(text))
+  check('the stop-set body allows its four fields and nothing else', body('/api/v1/build/stop-set').additionalProperties === false && body('/api/v1/build/stop-set').required.join() === 'address,positionId,stopTick,slippageBps')
+  check('the stop-clear body allows its two fields and nothing else', body('/api/v1/build/stop-clear').additionalProperties === false && body('/api/v1/build/stop-clear').required.join() === 'address,positionId')
+  check('the guide tells a rising stop by the token it sells, not by a sign', flat.includes('`sells` then names the quote token. Do not read the direction from the two percentages.') && !flat.includes('percentages are then negative'))
+  check('the guide gives the allowance\'s limits', flat.includes(`(the allowance, ${MIN_STOP_BPS} to ${MAX_STOP_BPS})`))
+  check('the guide gives the margin, the warnings\' lines and says which way is down', flat.includes(`at least 1% (${PRICE_MARGIN_TICKS} ticks) above the stop`) && flat.includes(`less than ${WARN_PRICE_TICKS / 100}% below the price or less than ${WARN_EDGE_TICKS / 100}% below the band`)
+    && flat.includes(`an allowance over ${WARN_BPS / 100}%, or less than ${WARN_OVER_FEE_BPS / 100}% over the pool's fee`) && flat.includes('a lower price is a HIGHER tick'))
+  const s = schemaOf('/api/v1/build/stop-set', 'post').properties.summary.properties
+  const code = readFileSync(here('lib/stop_build.js'), 'utf8').match(/summary: \{ poolId: pool\.poolId[\s\S]*?, notes \},/)[0]
+  for (const k of Object.keys(s)) check(`the stop answer and the guide have the field ${k}`, new RegExp(`\\b${k}\\b`).test(code) && (['poolId', 'pool'].includes(k) || guide.includes('`' + k + '`')), k)
 }
 check('the guide and every build body say the zero address is refused', guide.includes('The zero address is refused (HTTP\n400).') && Object.entries(api.paths).filter(([k]) => k.includes('/build/')).every(([, v]) => /zero address is refused/.test(v.post.requestBody.content['application/json'].schema.properties.address.description)))
 check('the request body allows the address and nothing else', api.paths['/api/v1/positions'].post.requestBody.content['application/json'].schema.additionalProperties === false)

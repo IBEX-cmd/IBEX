@@ -31,7 +31,7 @@ const position = ({ owner = WHO, pool = G, strategy = 0, ranges = 1 } = {}) => O
     throws(`${name}, then a withdrawal: refused`, () => responseShape([t, withdrawTx(53)], WHO))
   }
   throws('a harvest and a claim together: refused', () => responseShape([h, c], WHO))
-  check('no two builder selectors are the same', new Set(Object.values(BSEL)).size === Object.keys(BSEL).length && Object.keys(BSEL).length === 11)
+  check('no two builder selectors are the same', new Set(Object.values(BSEL)).size === Object.keys(BSEL).length && Object.keys(BSEL).length === 12)
 }
 
 // --- the made-up chain: every call answered by its selector

@@ -1,6 +1,6 @@
 # IBEX: shapes (curve and bid-ask)
 
-A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here.
+A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
 
 A shape is a position made of more than one range, built and kept as a group with a fixed share of the money
 in each. Beside the plain band IBEX has two: a curve and a bid-ask. Both are in the site's expert mode.
