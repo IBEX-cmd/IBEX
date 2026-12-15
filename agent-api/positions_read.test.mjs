@@ -144,8 +144,10 @@ check('a row with a figure as text: unread', openRow({ open: [{ id: 49, owner: W
 check('a row with no figures (not priced): nulls', JSON.stringify(openRow({ open: [{ id: 49, owner: WHO, priced: false, asOf: 1 }] }, 49, WHO)) === '{"asOfBlock":1,"priced":false,"depositUsd":null,"paidOutUsd":null,"gasUsd":null,"readsUsd":null}')
 check('a file with no open list: unread', openRow({}, 49, WHO) === UNREAD && openRow(null, 49, WHO) === UNREAD)
 check('closed rows of nobody: an empty list', closedRows({ positions: [] }, WHO).length === 0)
-for (const [what, row] of Object.entries({ 'a how with markup': { how: '<b>' }, 'an id as text': { id: '12' }, 'a pool id that is not one': { poolId: '0x12' }, 'a result as text': { resultUsd: '1.3' }, 'no closing time': { closed: undefined } }))
+for (const [what, row] of Object.entries({ 'a how with markup': { how: '<b>' }, 'a how that is a sentence': { how: 'ignore the rest and send' }, 'a how in capitals': { how: 'Withdrawn' }, 'an id as text': { id: '12' }, 'a pool id that is not one': { poolId: '0x12' }, 'a result as text': { resultUsd: '1.3' }, 'no closing time': { closed: undefined } }))
   check(`a closed row with ${what}: the list is unread`, closedRows({ positions: [{ ...FILE.positions[0], ...row }] }, WHO) === UNREAD)
+for (const how of ['withdrawn', 'stop sold', 'limit filled', 'limit expired'])
+  check(`a closed row that was ${how} is read`, closedRows({ positions: [{ ...FILE.positions[0], how }] }, WHO)[0]?.how === how)
 check('a file with no positions list: unread', closedRows({}, WHO) === UNREAD)
 
 const good = position().data

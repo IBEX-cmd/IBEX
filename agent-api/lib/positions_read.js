@@ -69,6 +69,10 @@ export function openRow(file, id, who) {
     return { asOfBlock: row.asOf, priced: row.priced, depositUsd: usd(row.depositUsd), paidOutUsd: usd(row.paidOutUsd), gasUsd: usd(row.gasUsd), readsUsd: usd(row.readsUsd) }
   } catch { return UNREAD }
 }
+// how a position was closed: the four values scripts/closed_positions.py writes, and no other text. A free
+// pattern here was room for a sentence aimed at a model, were the box's file ever tampered with (Auditor,
+// 2026-12-15).
+export const HOWS = new Set(['withdrawn', 'stop sold', 'limit filled', 'limit expired'])
 /** The wallet's CLOSED positions out of the box's file. */
 export function closedRows(file, who) {
   if (!file || !Array.isArray(file.positions)) return UNREAD
@@ -76,7 +80,7 @@ export function closedRows(file, who) {
   for (const row of file.positions) {
     if (!row || typeof row.owner !== 'string' || row.owner.toLowerCase() !== who) continue
     try {
-      const ok = Number.isInteger(row.id) && row.id > 0 && /^0x[0-9a-f]{64}$/.test(row.poolId) && /^[a-z_ ]{1,40}$/.test(row.how)
+      const ok = Number.isInteger(row.id) && row.id > 0 && /^0x[0-9a-f]{64}$/.test(row.poolId) && HOWS.has(row.how)
         && Number.isInteger(row.opened) && Number.isInteger(row.closed) && typeof row.priced === 'boolean'
       if (!ok) return UNREAD
       out.push({ id: row.id, poolId: row.poolId, how: row.how, opened: row.opened, closed: row.closed, priced: row.priced,

@@ -16,6 +16,14 @@ const one = (re, text, what) => { const m = text.match(re); if (!m) throw new Er
 
 check('the vault is the site\'s', low(DIAMOND) === low(one(/MAINNET_V2 = \{\s*vault2: '(0x[0-9a-fA-F]{40})'/, net, 'MAINNET_V2.vault2')))
 check('the gas bank is the site\'s', low(GAS_BANK) === low(one(/gasBank2: '(0x[0-9a-fA-F]{40})' as/, net, 'MAINNET_V2.gasBank2')))
+// every address this API can put in a `to` is in checksum spelling (EIP-55), by cast's own: the vault, the gas
+// bank and each token of the list
+{
+  const { execFileSync: run } = await import('node:child_process')
+  const { TOKENS } = await import('./lib/pools.js')
+  const odd = [DIAMOND, GAS_BANK, ...Object.keys(TOKENS)].filter((a) => run('cast', ['to-check-sum-address', a.toLowerCase()], { encoding: 'utf8' }).trim() !== a)
+  check('the vault, the gas bank and every token are in checksum spelling', odd.length === 0, odd.join())
+}
 for (const k of ['v4Adapter', 'v4HookAdapter', 'v4ObservedAdapter']) {
   const a = one(new RegExp(`${k}: '(0x[0-9a-fA-F]{40})'`), net, k)
   check(`the site's ${k} is listed as out of scope`, OUT_OF_SCOPE.map(low).includes(low(a)), a)

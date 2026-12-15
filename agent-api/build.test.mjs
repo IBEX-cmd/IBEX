@@ -32,7 +32,7 @@ for (const p of POOLS) {
 check(`every pool of the list, ${seen} deposits: each decodes as it was built`, seen === POOLS.length * AMOUNTS.length * 2)
 for (const t of TOKEN_LIST) for (const a of [1n, 25_000_000n, MAX_UINT - 1n]) {
   const x = approveTx(t, a), d = shapeOf(x)
-  if (x.to !== low(t) || d.spender !== DIAMOND || d.amount !== a || x.value !== '0') check(`approve ${t}`, false)
+  if (x.to !== t || d.token !== low(t) || d.spender !== DIAMOND || d.amount !== a || x.value !== '0') check(`approve ${t}`, false)
 }
 check('every token of the list: an approval names the vault and the exact amount', true)
 for (const id of [1n, 53n, 2n ** 64n, MAX_UINT]) { const d = shapeOf(withdrawTx(id)); check(`withdraw ${id}`, d.positionId === id && d.returnNFT === false) }
@@ -40,7 +40,7 @@ for (const id of [1n, 53n, 2n ** 64n, MAX_UINT]) { const d = shapeOf(withdrawTx(
 // --- every transaction: the vault or a token of the list, no value, this chain, lower-case target
 const all = [depositTx({ poolId: POOLS[0].poolId, amount0: 5, amount1: 7, ...ok }), depositOneTx({ poolId: POOLS[0].poolId, token: POOLS[0].token0, amount: 5, ...ok }), withdrawTx(53), approveTx(TOKEN_LIST[0], 5)]
 check('value is "0", the chain is 4663, four fields and no other', all.every((t) => t.value === '0' && t.chainId === CHAIN_ID && Object.keys(t).length === 4))
-check('the vault is the only target but for an approval', all.slice(0, 3).every((t) => t.to === DIAMOND) && all[3].to === low(TOKEN_LIST[0]))
+check('the vault is the only target but for an approval', all.slice(0, 3).every((t) => t.to === DIAMOND) && all[3].to === TOKEN_LIST[0])
 check('a one-token deposit is built with auto-rebalance off whatever was asked', shapeOf(depositOneTx({ poolId: POOLS[0].poolId, token: POOLS[0].token1, amount: 5, ...ok, autoRebalance: true })).autoRebalance === false)
 check('the pool id may be given in upper case', shapeOf(depositTx({ poolId: '0x' + POOLS[3].poolId.slice(2).toUpperCase(), amount0: 5, amount1: 7, ...ok })).poolId === POOLS[3].poolId)
 check('amounts may be decimal strings', shapeOf(depositTx({ poolId: POOLS[0].poolId, amount0: '5', amount1: '115792089237316195423570985008687907853269984665640564039457584007913129639935', ...ok })).amount1 === MAX_UINT)
@@ -73,7 +73,8 @@ const setWord = (t, i, hex64) => ({ ...t, data: t.data.slice(0, 10 + i * 64) + h
 const W = (v) => BigInt(v).toString(16).padStart(64, '0')
 const stranger = '11'.repeat(20)
 const TAMPERED = {
-  'another target': { ...base, to: '0x' + stranger }, 'the gas bank as target': { ...base, to: GAS_BANK }, 'a target in mixed case': { ...base, to: '0xB5F57050a16fa7054fdf59b241f34ac99b713369' },
+  'another target': { ...base, to: '0x' + stranger }, 'the gas bank as target': { ...base, to: GAS_BANK }, 'a target in another mix of cases': { ...base, to: '0xB5F57050a16fa7054fdf59b241f34ac99b713369' }, 'a target in lower case': { ...base, to: DIAMOND.toLowerCase() }, 'a target in upper case': { ...base, to: '0x' + DIAMOND.slice(2).toUpperCase() },
+  'an approval on a token in lower case': { ...approveTx(TOKEN_LIST[0], 5), to: TOKEN_LIST[0].toLowerCase() },
   'a value': { ...base, value: '1' }, 'a value as a number': { ...base, value: 0 }, 'another chain': { ...base, chainId: 1 }, 'an extra field': { ...base, from: DIAMOND }, 'a missing field': { to: base.to, data: base.data, value: '0' },
   'an unknown selector': { ...base, data: '0xdeadbeef' + base.data.slice(10) }, 'no arguments': { ...base, data: SELECTORS.deposit }, 'one word too many': { ...base, data: base.data + W(0) },
   'one word too few': { ...base, data: base.data.slice(0, -64) }, 'a byte too many': { ...base, data: base.data + '00' }, 'upper-case data': { ...base, data: base.data.toUpperCase().replace('0X', '0x') }, 'data that is not text': { ...base, data: 5 },

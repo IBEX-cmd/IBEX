@@ -32,8 +32,9 @@ export const MAX_UINT = (1n << 256n) - 1n
 const MAX_DEADLINE = 4_102_444_800n
 
 const POOL_BY_ID = new Map(POOLS.map((p) => [p.poolId.toLowerCase(), p]))
-const TOKEN_SET = new Set(Object.keys(TOKENS).map((a) => a.toLowerCase()))
 const low = (a) => a.toLowerCase()
+// a token's address as the list spells it (checksum), by its lower-case form
+const TOKEN_BY_LOW = new Map(Object.keys(TOKENS).map((a) => [low(a), a]))
 const addrWord = (a) => low(a).slice(2).padStart(64, '0')
 const fail = (why) => { throw new Error(why) }
 
@@ -54,9 +55,9 @@ const tx = (to, data) => ({ to, data, value: '0', chainId: CHAIN_ID })
 /** approve(the vault, amount) on a token of the list. The amount is exactly what the action takes: never 0,
  *  never unlimited. */
 export function approveTx(token, amount) {
-  if (!isAddress(token) || !TOKEN_SET.has(low(token))) fail('token: not in the list')
+  if (!isAddress(token) || !TOKEN_BY_LOW.has(low(token))) fail('token: not in the list')
   const n = uint(amount, 1, MAX_UINT - 1n, 'amount')
-  return checked(tx(low(token), SELECTORS.approve + addrWord(DIAMOND) + word(n)))
+  return checked(tx(TOKEN_BY_LOW.get(low(token)), SELECTORS.approve + addrWord(DIAMOND) + word(n)))
 }
 
 function settings({ widthBps, delaySeconds, autoRebalance, autoCompound, deadline, stake }) {
@@ -174,7 +175,9 @@ export function shapeOf(t) {
   if (!t || typeof t !== 'object' || Object.keys(t).sort().join() !== 'chainId,data,to,value') fail('shape: fields')
   if (t.chainId !== CHAIN_ID) fail('shape: chain')
   if (typeof t.value !== 'string' || !/^(0|[1-9][0-9]{0,17})$/.test(t.value)) fail('shape: value')
-  if (!isAddress(t.to) || t.to !== low(t.to)) fail('shape: target')
+  // the target in the ONE spelling this API emits: the vault's, the gas bank's or a listed token's own checksum
+  // form. All lower case, or any other mix of cases, is not ours.
+  if (!isAddress(t.to) || (t.to !== DIAMOND && t.to !== GAS_BANK && !Object.hasOwn(TOKENS, t.to))) fail('shape: target')
   if (typeof t.data !== 'string' || !/^0x[0-9a-f]*$/.test(t.data) || (t.data.length - 10) % 64 !== 0 || t.data.length < 10) fail('shape: data')
   const sel = t.data.slice(0, 10), body = t.data.slice(10), n = body.length / 64
   const w = (i) => BigInt('0x' + body.slice(i * 64, i * 64 + 64))
@@ -200,12 +203,12 @@ export function shapeOf(t) {
     return { call: 'tankWithdraw', amount: w(0) }
   }
   if (sel === SELECTORS.approve) {
-    if (!TOKEN_SET.has(t.to)) fail('shape: approve on a token outside the list')
+    if (!Object.hasOwn(TOKENS, t.to)) fail('shape: approve on a token outside the list')
     if (n !== 2) fail('shape: length')
-    if (addr(0) !== DIAMOND) fail('shape: spender')
+    if (addr(0) !== low(DIAMOND)) fail('shape: spender')
     const amount = w(1)
     if (amount === 0n || amount === MAX_UINT) fail('shape: approval amount')
-    return { call: 'approve', token: t.to, spender: DIAMOND, amount }
+    return { call: 'approve', token: low(t.to), spender: DIAMOND, amount }
   }
   if (t.to !== DIAMOND) fail('shape: target')
   const common = (i) => {

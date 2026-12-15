@@ -866,7 +866,13 @@
                 "type": "string"
                },
                "how": {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                 "withdrawn",
+                 "stop sold",
+                 "limit filled",
+                 "limit expired"
+                ]
                },
                "opened": {
                 "type": "integer"

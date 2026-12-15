@@ -1,8 +1,11 @@
 // The agent API's own addresses (docs/design_agent_api.md, section 6): it shares no code and no settings with
 // the site. agent-api/crosscheck.mjs, run on the Mac and by the Checker, compares them with web/src/net.ts.
 export const CHAIN_ID = 4663
-export const DIAMOND = '0xb5f57050a16fa7054fdf59b241f34ac99b713369'
-export const GAS_BANK = '0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341'
+// Both in checksum spelling (EIP-55), as every `to` of a built transaction is: a wallet library that checks it
+// refuses an address with one changed character, which all lower case never lets it do (Auditor, 2026-12-15).
+// crosscheck.mjs holds these two and every token of the list to cast's own spelling.
+export const DIAMOND = '0xB5F57050a16FA7054FDf59b241F34Ac99b713369'
+export const GAS_BANK = '0x3fc7de6ae883B43543A7d73896E7EA9bBb0A9341'
 export const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11'
 // the vault's position adapter of each venue in scope: a pool of the list names one of these two, and no other
 export const POSITION_ADAPTERS = {

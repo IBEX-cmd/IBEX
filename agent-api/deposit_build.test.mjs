@@ -27,7 +27,7 @@ const chainOf = (o = {}) => async (stages, simsOf) => {
   const v = { paused: 0, fee: 100, active: 1, tank: 10n ** 16n, minTank: 10n ** 15n, eth: 10n ** 18n, balance: 10n ** 30n, allowance: 0n, sqrt: SQRT, liq: 10n ** 20n, ...o }
   const A = calls.map((c) => {
     const s = c.data.slice(0, 10), fail = (k) => v.fail === k
-    if (s === SELECTORS.paused && low(c.to) === DIAMOND) return fail('paused') ? FAIL : OKD(W(v.paused))
+    if (s === SELECTORS.paused && low(c.to) === low(DIAMOND)) return fail('paused') ? FAIL : OKD(W(v.paused))
     if (s === SELECTORS.entryFeeBps) return fail('fee') ? FAIL : OKD(W(v.fee))
     if (s === SELECTORS.approvedPools) return fail('pool') ? FAIL : OKD(W(P.pool, P.token0, P.token1, 3000, P.tickSpacing, v.active, P.positionAdapter, 0))
     if (s === SELECTORS.tank) return fail('tank') ? FAIL : OKD(W(v.tank))
@@ -59,8 +59,8 @@ const refused = async (what, chain, b, re) => { const r = await ask(chain, b); c
   check('the deposit: the pool, the amounts, the settings, no referrer (the table), ten minutes from the block\'s time', shapes[2].poolId === P.poolId && shapes[2].amount0 === A0 && shapes[2].amount1 === A1 && shapes[2].widthBps === 1000
     && shapes[2].delaySeconds === 900 && shapes[2].autoRebalance === true && shapes[2].stake === false && shapes[2].deadline === BigInt(1_797_000_900 + DEADLINE_S) && a.summary.deadline === 1_797_000_900 + DEADLINE_S)
   check('the simulation waits: unread, with what to do', a.simulation.status === 'unread' && /ask for this build again/.test(a.simulation.note))
-  check('only the approvals are estimated before they are sent; the deposit is not simulated', seen.asked.length === 2 && seen.asked.every((q) => q.kind === 'estimate' && q.from === WHO) && seen.asked[0].to === low(P.token0))
-  check('every read is of the vault, the gas bank, Multicall3, the pool\'s two tokens or a pool of the list', seen.calls.every((c) => [DIAMOND, GAS_BANK, '0xca11bde05977b3631167028862be2a173976ca11', low(P.token0), low(P.token1), ...POOLS.map((p) => low(p.pool))].includes(low(c.to))))
+  check('only the approvals are estimated before they are sent; the deposit is not simulated', seen.asked.length === 2 && seen.asked.every((q) => q.kind === 'estimate' && q.from === WHO) && seen.asked[0].to === P.token0)
+  check('every read is of the vault, the gas bank, Multicall3, the pool\'s two tokens or a pool of the list', seen.calls.every((c) => [low(DIAMOND), low(GAS_BANK), '0xca11bde05977b3631167028862be2a173976ca11', low(P.token0), low(P.token1), ...POOLS.map((p) => low(p.pool))].includes(low(c.to))))
   check('the summary: the fee is 1% of each amount at most, and it is a forecast', a.summary.entryFeeBps === 100 && a.summary.entryFeeMax0 === (A0 / 100n).toString() && a.summary.entryFeeMax1 === (A1 / 100n).toString() && a.summary.forecast === 'estimate'
     && a.summary.notes.includes(DEPOSIT_NOTES.forecast) && a.summary.notes.includes(DEPOSIT_NOTES.noGap) && !a.summary.notes.includes(DEPOSIT_NOTES.oneToken) && !a.summary.notes.includes(DEPOSIT_NOTES.staking))
   check('the gas: the two estimates at twice the base fee', a.gas.estimate === '400000' && a.gas.needWei === (400_000n * 20_000_000n * 2n).toString())

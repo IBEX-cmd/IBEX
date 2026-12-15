@@ -20,14 +20,14 @@ top up or withdraw from your gas tank.
 - The pools here are the vault's curated up. and Uniswap V3 pools. A position in any other pool is listed with
   its settings and `"pool": null`.
 - At most 30 requests a minute from one IP address. Past that the answer is HTTP 429.
-- The vault itself: 0xb5f57050a16fa7054fdf59b241f34ac99b713369. Its contracts are verified on
+- The vault itself: 0xB5F57050a16FA7054FDf59b241F34Ac99b713369. Its contracts are verified on
   robin.etherscan.io.
 
 ## Leaving never depends on this API
 
 A position's owner can always withdraw by calling the vault directly, whatever this API answers:
 
-    withdraw(uint256 positionId, bool returnNFT) on 0xb5f57050a16fa7054fdf59b241f34ac99b713369
+    withdraw(uint256 positionId, bool returnNFT) on 0xB5F57050a16FA7054FDf59b241F34Ac99b713369
     with returnNFT = false, sent from the position's owner
 
 The vault's own rules refuse a withdrawal only in the first minute after the deposit. Two things outside the
