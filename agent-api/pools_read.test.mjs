@@ -22,7 +22,7 @@ const chainOf = (change = (results) => results) => async (calls) => {
 const NOW = 1_797_000_100_000
 const wide = (p, k) => Math.min(k, Math.floor(24000 / p.tickSpacing)) * p.tickSpacing
 const FILE = { generated: 1_797_000_000, pools: Object.fromEntries(POOLS.map((p) => [p.pool, { name: 'x', profiles: {
-  conservative: { width_bps: wide(p, 101), delay_s: 3600, est_net_pct_day: 9.9 }, balanced: { width_bps: wide(p, 75), delay_s: 900 }, aggressive: { width_bps: wide(p, 51), delay_s: 300 } } }])) }
+  conservative: { width_bps: wide(p, 101), delay_s: 3600, est_net_pct_day: 9.9, capacity_usd: 13235 }, balanced: { width_bps: wide(p, 75), delay_s: 900, capacity_usd: 168.5 }, aggressive: { width_bps: wide(p, 51), delay_s: 300, capacity_usd: 0 } } }])) }
 const poolsAnswer = (o) => poolsAnswerNow({ now: () => NOW, ...o })
 const fileOk = async () => ({ status: 'ok', data: FILE, generated: FILE.generated })
 
@@ -39,12 +39,12 @@ const fileOk = async () => ({ status: 'ok', data: FILE, generated: FILE.generate
   const p = a.pools[0]
   check('a pool\'s live fields', p.listed === true && p.feeHundredthsOfBip === 500 && p.tick === -203265 && p.sqrtPriceX96 === (2n ** 96n).toString() && p.liquidity === '12345678901234567890')
   check('its tokens carry symbol and decimals', p.token0.symbol && Number.isInteger(p.token0.decimals) && p.token1.address === POOLS[0].token1)
-  check('its recommendation is two numbers a profile, and nothing else of the box\'s entry', JSON.stringify(p.recommendation) === '{"conservative":{"widthBps":1010,"delaySeconds":3600},"balanced":{"widthBps":750,"delaySeconds":900},"aggressive":{"widthBps":510,"delaySeconds":300}}')
+  check('its recommendation is width, delay and capacity a profile (a capacity of 0 stays 0), and nothing else of the box\'s entry', JSON.stringify(p.recommendation) === '{"conservative":{"widthBps":1010,"delaySeconds":3600,"capacityUsd":13235},"balanced":{"widthBps":750,"delaySeconds":900,"capacityUsd":168.5},"aggressive":{"widthBps":510,"delaySeconds":300,"capacityUsd":0}}')
   const KEYS = 'feeHundredthsOfBip,gauged,liquidity,listed,pool,poolId,recommendation,sqrtPriceX96,tick,tickSpacing,token0,token1,venue'
   check('a pool has exactly these fields', a.pools.every((x) => Object.keys(x).sort().join() === KEYS))
   check('the answer has exactly these parts', Object.keys(a).sort().join() === 'chain,chainId,pools,recommendations,vault')
   const text = JSON.stringify(a)
-  check('no estimate, rank or score is in the answer', !/est_|pct_day|capacity|rank|score|apr|apy|yield/i.test(text))
+  check('no estimate of a return, rank or score is in the answer', !/est_|pct_day|rank|score|apr|apy|yield/i.test(text))
   check('nothing is unread', !text.includes('"unread"'))
 }
 {
@@ -91,8 +91,8 @@ const one = async (change, readFile = fileOk) => (await poolsAnswer({ readAt: ch
 const P = POOLS[0].pool
 const TS = POOLS[0].tickSpacing
 const rec = (profiles, ts = TS) => recommendationOf({ generated: 1, pools: { [P]: { profiles } } }, P, ts)
-const good = { width_bps: 75 * TS, delay_s: 900 }, fast = { width_bps: 51 * TS, delay_s: 300 }
-const G = JSON.stringify({ widthBps: 75 * TS, delaySeconds: 900 })
+const good = { width_bps: 75 * TS, delay_s: 900, capacity_usd: 40 }, fast = { width_bps: 51 * TS, delay_s: 300, capacity_usd: 40 }
+const G = JSON.stringify({ widthBps: 75 * TS, delaySeconds: 900, capacityUsd: 40 })
 check('a pool the file does not name: null', recommendationOf({ pools: {} }, P, TS) === null)
 check('the file\'s key may be in another case', recommendationOf({ pools: { [P.toLowerCase()]: { profiles: { balanced: good } } } }, P, TS).balanced.widthBps === 75 * TS)
 check('one profile given: that one', JSON.stringify(rec({ balanced: good })) === `{"balanced":${G}}`)
@@ -105,7 +105,8 @@ for (const [what, bad] of Object.entries({ 'a width of 0': { width_bps: 0, delay
   check(`${what}: the pool's recommendation is unread`, rec({ balanced: good, aggressive: bad }) === UNREAD)
 check('a width of 1 bps with no delay, which the vault would accept, is not passed on', rec({ aggressive: { width_bps: 1, delay_s: 0 } }, 1) === UNREAD)
 check('a width under one tick spacing, or not a whole number of them: unread', rec({ aggressive: { width_bps: 100, delay_s: 300 } }, 200) === UNREAD && rec({ aggressive: { width_bps: 300, delay_s: 300 } }, 200) === UNREAD)
-check('one tick spacing and the vault\'s cap are accepted', JSON.stringify(rec({ balanced: { width_bps: 200, delay_s: 900 }, aggressive: { width_bps: 24000, delay_s: 300 } }, 200)) === '{"balanced":{"widthBps":200,"delaySeconds":900},"aggressive":{"widthBps":24000,"delaySeconds":300}}')
+check('one tick spacing and the vault\'s cap are accepted', JSON.stringify(rec({ balanced: { width_bps: 200, delay_s: 900 }, aggressive: { width_bps: 24000, delay_s: 300 } }, 200)) === '{"balanced":{"widthBps":200,"delaySeconds":900,"capacityUsd":"unread"},"aggressive":{"widthBps":24000,"delaySeconds":300,"capacityUsd":"unread"}}')
+for (const bad of [undefined, null, -1, '40', NaN, Infinity, {}]) check(`a capacity of ${String(bad)} is unread, and the setting is still given`, JSON.stringify(rec({ balanced: { ...good, capacity_usd: bad } }).balanced) === JSON.stringify({ widthBps: 75 * TS, delaySeconds: 900, capacityUsd: UNREAD }))
 check('no tick spacing given: unread', recommendationOf({ pools: { [P]: { profiles: { balanced: good } } } }, P) === UNREAD)
 {
   const at = (ageS) => poolsAnswerNow({ now: () => (FILE.generated + ageS) * 1000, readAt: chainOf(), readFile: fileOk })

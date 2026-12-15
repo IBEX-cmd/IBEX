@@ -37,6 +37,12 @@ for (const k of [...Object.keys(pools), ...Object.keys(pools.vault), ...Object.k
   check(`the guide names the field ${k}`, guide.includes('`' + k + '`') || guide.includes('`' + k + '`:'), k)
 const posFields = Object.keys(Q.properties.positions.oneOf[0].items.properties)
 for (const k of posFields) check(`the guide names the position field ${k}`, guide.includes('`' + k + '`'), k)
+{
+  const R = P.properties.pools.items.properties.recommendation.oneOf[0].properties
+  check('each setting has its width, delay and capacity in the schema, and the guide names the capacity', Object.keys(R).join() === 'conservative,balanced,aggressive' && Object.values(R).every((s) => s.required.join() === 'widthBps,delaySeconds,capacityUsd' && Object.keys(s.properties).join() === s.required.join()) && guide.includes('`{widthBps, delaySeconds, capacityUsd}`') && guide.includes('- `capacityUsd`: '))
+  check('the OpenAPI file says that it builds unsigned transactions and never signs', api.info.description.includes('It also builds unsigned transactions. It never signs and never sends') && !api.info.description.includes('builds no transaction'))
+  check('the guide describes money and parkedList at the top level', guide.includes('- `money` and `parkedList` at the top level: `{status, generated}`'))
+}
 // the build answer: its parts are the schema's and the guide's, and the guide prints the table's row for it
 {
   const w = (await withdrawAnswer({ address: '0x' + '1'.repeat(40), positionId: '53' }, { readAndSimulate: async () => ({ status: 'unread', reasons: [] }) })).body
@@ -124,6 +130,13 @@ check('the request body allows the address and nothing else', api.paths['/api/v1
   check('front page: nothing is loaded from another host', !/@import|url\(|<link[^>]+href="https?:/i.test(front))
   check('front page: links the guide, the OpenAPI file, the Docs and the source', ['/llms.txt', '/openapi.json', 'https://ibex.farm/#/docs/agents', 'https://github.com/IBEX-cmd/IBEX/tree/main/agent-api'].every((h) => hrefs.includes(h)))
   check('front page: states the rate and that it never signs', front.includes('One IP address can make 30 requests a minute.') && front.includes('It never signs and never sends.') && front.includes('holds no key'))
+}
+// /api/read: the address for a reseller. The three read endpoints and nothing else, each the very function of /api/v1
+check('api/ holds v1 and read, nothing else', readdirSync(here('api/')).sort().join() === 'read,v1')
+check('/api/read holds exactly pools, positions and depth, no folder', readdirSync(here('api/read/'), { recursive: true }).map(String).sort().join() === 'depth.js,pools.js,positions.js')
+for (const f of ['pools', 'positions', 'depth']) {
+  const r = (await import(`./api/read/${f}.js`)).default, v = (await import(`./api/v1/${f}.js`)).default
+  check(`/api/read/${f} is the function of /api/v1/${f}`, typeof r === 'function' && r === v)
 }
 console.log(fails ? `${fails} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
 process.exit(fails ? 1 : 0)

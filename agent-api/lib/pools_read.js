@@ -1,8 +1,9 @@
 // What GET /api/v1/pools answers (docs/design_agent_api.md, section 3, "Read"): the built-in pools with what the
 // chain says of each at ONE block, and the box's band recommendation for each. Rules of this file:
 // - a value that could not be read is the word "unread", never a zero, a null or a guess;
-// - the recommendation is passed on as data: two numbers a profile, checked against the vault's own limits;
-//   nothing here ranks pools, and the recommender's estimates are not served (rule 10);
+// - the recommendation is passed on as data: width and delay a profile, checked against the vault's own limits,
+//   and the dollars the band takes (a size limit: some pools hold almost nothing); nothing here ranks pools, and
+//   the recommender's estimates of a return are not served (rule 10);
 // - whole numbers too large for JSON are decimal strings.
 import { POOLS, TOKENS } from './pools.js'
 import { DIAMOND, CHAIN_ID } from './addresses.js'
@@ -30,7 +31,9 @@ const small = (max) => (d) => { const v = wordAt(d, 0); if (v > max) throw new E
  *  the vault accepts (Auditor, 2026-12-13: a tampered or broken file could otherwise recommend a width of 1 bps
  *  with no delay, the setting that drains a gas tank): the delay is the profile's own, and the width is a whole
  *  number of the pool's tick spacings, at least one, at most the vault's cap. "unread" when a profile it gives
- *  is anything else; null when the file has no entry, or no profile, for the pool. */
+ *  is anything else; null when the file has no entry, or no profile, for the pool. `capacityUsd` is the job's
+ *  `capacity_usd` (the dollars at which a deposit is 5% of the liquidity in range), or "unread" when it is not a
+ *  number from 0 up: the setting is still given, and the word says not to act on it. */
 export function recommendationOf(file, pool, tickSpacing) {
   const pools = file && typeof file.pools === 'object' && file.pools !== null && !Array.isArray(file.pools) ? file.pools : null
   if (!pools) return UNREAD
@@ -46,7 +49,7 @@ export function recommendationOf(file, pool, tickSpacing) {
       && Number.isInteger(p.width_bps) && p.width_bps >= tickSpacing && p.width_bps <= MAX_WIDTH_BPS && p.width_bps % tickSpacing === 0
       && p.delay_s === PROFILE_DELAY_S[name]
     if (!ok) return UNREAD
-    out[name] = { widthBps: p.width_bps, delaySeconds: p.delay_s }
+    out[name] = { widthBps: p.width_bps, delaySeconds: p.delay_s, capacityUsd: Number.isFinite(p.capacity_usd) && p.capacity_usd >= 0 ? p.capacity_usd : UNREAD }
   }
   return Object.keys(out).length ? out : null
 }

@@ -58,8 +58,12 @@ No parameters. Answers:
   - `feeHundredthsOfBip`: the pool's swap fee; 500 is 0.05%.
   - `sqrtPriceX96`, `tick`, `liquidity`: the pool's own state at the block.
   - `recommendation`: for each of "conservative", "balanced" and "aggressive" that IBEX's job gives for the
-    pool, `{widthBps, delaySeconds}`: a band width and a rebalance delay. null when it gives none. These are
-    settings computed from the pool's recent history. They are not advice and promise nothing.
+    pool, `{widthBps, delaySeconds, capacityUsd}`: a band width, a rebalance delay and a size. null when it
+    gives none. These are settings computed from the pool's recent history. They are not advice and promise
+    nothing. Each setting is chosen by its own rule, so two can be far apart or the same, and one can be missing.
+    - `capacityUsd`: about how many dollars that band takes before your deposit is 5% of the liquidity in
+      range. Past it, your own money starts to cut the return. Some pools hold almost nothing: at 0 or a few
+      dollars, do not use the setting. Read this before the width.
 
 Example:
 
@@ -92,6 +96,8 @@ Body: `{"address": "0x…"}`, the wallet to read, and no other field. Answers:
 - `money` on a position: IBEX's own bookkeeping in dollars, written about every half hour: `depositUsd`,
   `paidOutUsd`, `gasUsd`, `readsUsd` (paid for price reads; nothing on the pools of this API), `priced`,
   `asOfBlock`. null when there is no row yet.
+- `money` and `parkedList` at the top level: `{status, generated}`, when IBEX last wrote its bookkeeping and its
+  list of parked positions (seconds).
 - `closed`: the wallet's closed positions, each with `depositUsd`, `receivedUsd`, `gasUsd`, `readsUsd`,
   `resultUsd`, `opened`, `closed`, `how`.
 

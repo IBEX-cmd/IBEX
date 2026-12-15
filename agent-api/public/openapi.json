@@ -3,7 +3,7 @@
  "info": {
   "title": "IBEX agent API",
   "version": "0.1.0",
-  "description": "Reads the IBEX vault on Robinhood Chain (chain id 4663): its curated pools, a wallet's positions and its gas tank. It builds no transaction, holds no key and never asks for one. A value that could not be read is the word \"unread\", never a zero. See /llms.txt."
+  "description": "Reads the IBEX vault on Robinhood Chain (chain id 4663): its curated pools, how deep they are, a wallet's positions and its gas tank. It also builds unsigned transactions. It never signs and never sends, holds no key and never asks for one. A value that could not be read is the word \"unread\", never a zero. See /llms.txt."
  },
  "servers": [
   {
@@ -258,7 +258,8 @@
                   "type": "object",
                   "required": [
                    "widthBps",
-                   "delaySeconds"
+                   "delaySeconds",
+                   "capacityUsd"
                   ],
                   "properties": {
                    "widthBps": {
@@ -273,6 +274,19 @@
                      900,
                      3600
                     ]
+                   },
+                   "capacityUsd": {
+                    "oneOf": [
+                     {
+                      "type": "number",
+                      "minimum": 0
+                     },
+                     {
+                      "type": "string",
+                      "const": "unread"
+                     }
+                    ],
+                    "description": "About how many dollars that band takes before your deposit is 5% of the liquidity in range."
                    }
                   }
                  },
@@ -280,7 +294,8 @@
                   "type": "object",
                   "required": [
                    "widthBps",
-                   "delaySeconds"
+                   "delaySeconds",
+                   "capacityUsd"
                   ],
                   "properties": {
                    "widthBps": {
@@ -295,6 +310,19 @@
                      900,
                      3600
                     ]
+                   },
+                   "capacityUsd": {
+                    "oneOf": [
+                     {
+                      "type": "number",
+                      "minimum": 0
+                     },
+                     {
+                      "type": "string",
+                      "const": "unread"
+                     }
+                    ],
+                    "description": "About how many dollars that band takes before your deposit is 5% of the liquidity in range."
                    }
                   }
                  },
@@ -302,7 +330,8 @@
                   "type": "object",
                   "required": [
                    "widthBps",
-                   "delaySeconds"
+                   "delaySeconds",
+                   "capacityUsd"
                   ],
                   "properties": {
                    "widthBps": {
@@ -317,6 +346,19 @@
                      900,
                      3600
                     ]
+                   },
+                   "capacityUsd": {
+                    "oneOf": [
+                     {
+                      "type": "number",
+                      "minimum": 0
+                     },
+                     {
+                      "type": "string",
+                      "const": "unread"
+                     }
+                    ],
+                    "description": "About how many dollars that band takes before your deposit is 5% of the liquidity in range."
                    }
                   }
                  }
@@ -801,12 +843,14 @@
              ]
             },
             "generated": {
-             "type": "integer"
+             "type": "integer",
+             "description": "Seconds."
             },
             "reason": {
              "type": "string"
             }
-           }
+           },
+           "description": "When IBEX last wrote its bookkeeping."
           },
           "closed": {
            "oneOf": [
@@ -893,7 +937,8 @@
             "reason": {
              "type": "string"
             }
-           }
+           },
+           "description": "When IBEX last wrote its list of parked positions."
           },
           "prices": {
            "description": "The depth read valueUsd took its dollar prices from: another block than chain, up to a minute older.",
