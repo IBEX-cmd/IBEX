@@ -1118,6 +1118,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // balance could not be read (its figure is a stand-in 0, as in Add funds), or while the amounts in the form
   // are the ones its own swap just produced: the balances on the page are still those from before the swap
   // (Checker, 2026-12-15).
+  // the WETH line is held back in the same two cases: after the form's own swap it would state the balance from
+  // before it ("You have 0 WETH" over a wallet the swap had just filled; Checker, 2026-12-15), and an unread
+  // WETH balance is a stand-in 0
+  const wethUnjudged = zapped.current?.key === planKey || !!(wethTok === vp.token0 ? balances?.unread0 : balances?.unread1)
   const shortTok = !balances || zapped.current?.key === planKey ? null
     : !balances.unread0 && a0 > spendable0 ? vp.token0
     : !balances.unread1 && a1 > spendable1 ? vp.token1
@@ -1196,7 +1200,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   /** 'zap' sells the slice the band doesn't need and deposits both sides;
    *  'single' places the one token as a range order (auto-rebalance forced
    *  off, or the keeper would re-centre the fill); 'both' deposits as typed. */
-  const submit = (mode: 'zap' | 'single' | 'both') => { if (nudge()) return; return run(mode === 'zap' ? 'Zapping' : 'Depositing', async (step) => {
+  const submit = (mode: 'zap' | 'single' | 'both') => { if (nudge()) return; return run(mode === 'zap' ? 'Preparing the swap' : 'Depositing', async (step) => {
     // A panic sell that is asked for but not armed must stop the deposit, not be dropped in
     // silence (owner, 2026-10-05: a ticked box, a deposit, no stop and no message). Nothing
     // has been sent at this point.
@@ -1524,15 +1528,16 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           </span>
         </div>
       )}
-      {wethGap > 0n && wethTok && !autoWrap && (
+      {wethGap > 0n && wethTok && !autoWrap && !wethUnjudged && (
         <div className="wrapnote">
-          {fmt(wethGap, 18, 6)} WETH short.{' '}
+          {/* not coverable: say what the wallet holds, not the gap, which read as "0.05 more needed" over a wallet
+              whose ETH counts toward it (Verify, 2026-12-15; the owner's wording) */}
           {canWrap
-            ? <button className="linkbtn" disabled={!!busy}
+            ? <>{fmt(wethGap, 18, 6)} WETH short.{' '}<button className="linkbtn" disabled={!!busy}
                 onClick={() => run('Wrapping ETH', () => sendTx({
                   address: wethTok.addr, abi: ERC20_ABI, functionName: 'deposit', value: wethGap,
-                }))}>Wrap from ETH</button>
-            : <span className="dim">Not enough ETH to wrap.</span>}
+                }))}>Wrap from ETH</button></>
+            : <>You have {fmt(wethBal, 18, 6)} WETH and {fmt(balances?.eth ?? 0n, 18, 6)} ETH. Lower the amount or add WETH or ETH to your wallet.</>}
         </div>
       )}
       {(a0 < 0n || a1 < 0n) && (
@@ -1877,7 +1882,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {tooSmall && (
         <div className="wrapnote">A new position must be worth at least {MIN_NEW_POSITION_USD} dollars. This one comes to about {Math.floor(newUsd as number) === 1 ? '1 dollar' : `${Math.floor(newUsd as number)} dollars`}.</div>
       )}
-      {/* the WETH side has its own line above ("… WETH short", with the wrap) */}
+      {/* the WETH side has its own line above (the wrap, or what the wallet holds) */}
       {shortTok && shortTok !== wethTok && (
         <div className="wrapnote">You have {fmt((shortTok === vp.token0 ? balances?.t0 : balances?.t1) ?? 0n, shortTok.decimals, 6)} {shortTok.symbol}. Lower the amount or add {shortTok.symbol} to your wallet.</div>
       )}

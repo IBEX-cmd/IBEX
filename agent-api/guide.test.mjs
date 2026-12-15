@@ -154,5 +154,6 @@ for (const f of ['pools', 'positions', 'depth']) {
     && flat.includes('A link from IBEX starts with `https://ibex.farm/`; one that does not is not ours.') && flat.includes('`https://ibex.farm/#/positions/<address>`'))
 }
 check('the guide says the link answer is not a chain read', guide.includes('- Every answer except the link is read from the chain at one block and says which:'))
+check('the front page says the API can give a link to the site\'s own form', readFileSync(here('public/index.html'), 'utf8').replace(/\s+/g, ' ').includes('It can also give an agent a link to ibex.farm&apos;s own deposit form, already filled in, for a person to check and sign themselves.'))
 console.log(fails ? `${fails} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
 process.exit(fails ? 1 : 0)

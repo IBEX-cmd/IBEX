@@ -1784,7 +1784,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           IBEX has an API for programs and AI agents at <code>api.ibex.farm</code>. It does two things.
           It <strong>reads</strong>: the pools IBEX chose, how deep each one is, and a wallet&apos;s
           positions, with a dollar value where one can be read. And it <strong>builds transactions</strong>: deposit, add funds,
-          withdraw, change settings, staking, harvest, claim, and the gas tank.
+          withdraw, change settings, staking, harvest, claim, and the gas tank. It can also give an agent a link to
+          this site&apos;s own deposit form, already filled in, for a person to check and sign themselves.
         </p>
         <p>
           <strong>It never signs and never sends.</strong> Every transaction comes back unsigned, with
