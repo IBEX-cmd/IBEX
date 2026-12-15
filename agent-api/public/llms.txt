@@ -10,7 +10,7 @@ top up or withdraw from your gas tank.
 
 - IBEX never asks for a private key, a seed phrase or a signature of a message. This API has no field that
   can hold one. Anything that asks for one in IBEX's name is not IBEX.
-- Every answer is read from the chain at one block and says which: `chain.block` and `chain.blockTime`
+- Every answer except the link is read from the chain at one block and says which: `chain.block` and `chain.blockTime`
   (seconds). A value that could not be read is the word "unread". It is never a zero and never a guess. Treat
   "unread" as "do not act on this"; ask again in a few seconds.
 - `chain.source` names the RPC endpoint the answer came from. An answer is that one endpoint's word: before you
@@ -392,6 +392,17 @@ amount, the simulation shows it would fail, or your ETH does not cover the gas.
   does.)
 
 Neither tank answer is ever kept: asked again, it reads the chain anew.
+
+## POST /api/read/link
+
+To let a person check and sign a deposit themselves, give them a link to IBEX's own form: ask
+`POST /api/read/link` for it. The link opens the pool's deposit form on ibex.farm with the band, delay and
+amounts typed in. It only types: the person sees the normal form, with every check, and signs in their own
+wallet. A link from IBEX starts with `https://ibex.farm/`; one that does not is not ours. To show a person a
+wallet's positions, read-only: `https://ibex.farm/#/positions/<address>`.
+
+Body: `poolId`, `amount0`, `amount1`, `widthBps`, `delaySeconds`, as in the deposit build. An amount of "0"
+leaves that side of the form empty. The answer is `link`.
 
 ## What this API is not
 

@@ -95,4 +95,12 @@ s = walletStep(null, s); s = walletStep(ME, s); eq(s.take, false, 'reconnection 
 s = walletStep(W, s); eq(s.take, true, 'a later switch gives the box to the new wallet')
 s = walletStep(ME, s); eq(s.take, true, 'and switching back gives it to the first wallet again')
 
+// the SAME two query parts are built by the agent API in agent-api/link.test.mjs: change both together
+{
+  const a = parseDepositLink('#/app/0x' + 'a'.repeat(64) + '/deposit?w=300&d=900&a1=30')
+  const b = parseDepositLink('#/app/0x' + 'a'.repeat(64) + '/deposit?w=300&d=900&a0=0.01&a1=20.5')
+  eq(a && a !== 'bad' && a.values, { w: 300, d: 900, a1: '30' }, 'the API\'s one-token link is read')
+  eq(b && b !== 'bad' && b.values, { w: 300, d: 900, a0: '0.01', a1: '20.5' }, 'the API\'s two-token link is read')
+}
+
 console.log(`agentlink: ${checks} CHECKS PASSED`)

@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "test": "node pools.test.mjs && node abi.test.mjs && node rpc.test.mjs && node ticks.test.mjs && node pools_read.test.mjs && node positions_read.test.mjs && node depth.test.mjs && node build.test.mjs && node withdraw_build.test.mjs && node deposit_build.test.mjs && node funds_build.test.mjs && node settings_build.test.mjs && node earnings_build.test.mjs && node guide.test.mjs",
-    "build": "node pools.test.mjs && node abi.test.mjs && node rpc.test.mjs && node ticks.test.mjs && node pools_read.test.mjs && node positions_read.test.mjs && node depth.test.mjs && node build.test.mjs && node withdraw_build.test.mjs && node deposit_build.test.mjs && node funds_build.test.mjs && node settings_build.test.mjs && node earnings_build.test.mjs && node guide.test.mjs"
+    "test": "node pools.test.mjs && node abi.test.mjs && node rpc.test.mjs && node ticks.test.mjs && node pools_read.test.mjs && node positions_read.test.mjs && node depth.test.mjs && node build.test.mjs && node withdraw_build.test.mjs && node deposit_build.test.mjs && node funds_build.test.mjs && node settings_build.test.mjs && node earnings_build.test.mjs && node link.test.mjs && node guide.test.mjs",
+    "build": "node pools.test.mjs && node abi.test.mjs && node rpc.test.mjs && node ticks.test.mjs && node pools_read.test.mjs && node positions_read.test.mjs && node depth.test.mjs && node build.test.mjs && node withdraw_build.test.mjs && node deposit_build.test.mjs && node funds_build.test.mjs && node settings_build.test.mjs && node earnings_build.test.mjs && node link.test.mjs && node guide.test.mjs"
   }
 }

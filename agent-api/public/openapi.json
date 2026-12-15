@@ -4301,6 +4301,195 @@
      }
     }
    }
+  },
+  "/api/read/link": {
+   "post": {
+    "operationId": "depositLink",
+    "summary": "A link to ibex.farm's own deposit form for one pool of the list, with the band, the delay and the amounts typed in. A link and nothing else: no transaction. The person checks the form and signs in their own wallet.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "poolId",
+         "amount0",
+         "amount1",
+         "widthBps",
+         "delaySeconds"
+        ],
+        "properties": {
+         "poolId": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{64}$"
+         },
+         "amount0": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ],
+          "description": "Token0 in its smallest unit, as in the deposit build. \"0\" leaves that side of the form empty."
+         },
+         "amount1": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ],
+          "description": "Token1 in its smallest unit. \"0\" leaves that side of the form empty."
+         },
+         "widthBps": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "delaySeconds": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The link.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "link"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer"
+          },
+          "link": {
+           "type": "string",
+           "description": "Starts with https://ibex.farm/. One that does not is not from IBEX."
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the five fields.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "type": "string"
+          },
+          "chainId": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "405": {
+      "description": "POST only.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "type": "string"
+          },
+          "chainId": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Refused: the pool is not in the list, both amounts are 0, the width or the delay is out of range, or an amount is too long to type.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "type": "string"
+          },
+          "chainId": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "500": {
+      "description": "The answer could not be built.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error"
+         ],
+         "properties": {
+          "error": {
+           "type": "string"
+          },
+          "chainId": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
   }
  }
 }

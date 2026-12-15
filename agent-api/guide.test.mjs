@@ -15,7 +15,8 @@ const check = (name, ok, detail = '') => { n++; if (!ok) { fails++; console.log(
 const here = (p) => new URL(p, import.meta.url)
 const guide = readFileSync(here('public/llms.txt'), 'utf8'), api = JSON.parse(readFileSync(here('public/openapi.json'), 'utf8'))
 const files = readdirSync(here('api/v1/'), { recursive: true }).map(String).filter((f) => f.endsWith('.js')).map((f) => '/api/v1/' + f.slice(0, -3).split('\\').join('/')).sort()
-check('the OpenAPI file names exactly the endpoints under api/', Object.keys(api.paths).sort().join() === files.join(), Object.keys(api.paths).join())
+// /api/read/link is the one endpoint that exists under /api/read alone
+check('the OpenAPI file names exactly the endpoints under api/', Object.keys(api.paths).sort().join() === [...files, '/api/read/link'].sort().join(), Object.keys(api.paths).join())
 const GETS = ['/api/v1/pools', '/api/v1/depth']
 check('pools and depth are GET only, positions is POST only', GETS.every((g) => Object.keys(api.paths[g]).join() === 'get') && Object.keys(api.paths['/api/v1/positions']).join() === 'post')
 for (const f of files) check(`the guide describes ${f}`, guide.includes(`## ${GETS.includes(f) ? 'GET' : 'POST'} ${f}\n`))
@@ -131,12 +132,27 @@ check('the request body allows the address and nothing else', api.paths['/api/v1
   check('front page: links the guide, the OpenAPI file, the Docs and the source', ['/llms.txt', '/openapi.json', 'https://ibex.farm/#/docs/agents', 'https://github.com/IBEX-cmd/IBEX/tree/main/agent-api'].every((h) => hrefs.includes(h)))
   check('front page: states the rate and that it never signs', front.includes('One IP address can make 30 requests a minute.') && front.includes('It never signs and never sends.') && front.includes('holds no key'))
 }
-// /api/read: the address for a reseller. The three read endpoints and nothing else, each the very function of /api/v1
+// /api/read: the address for a reseller. The three read endpoints, each the very function of /api/v1, and the
+// link endpoint, which answers a link to ibex.farm and never a transaction. Nothing else.
 check('api/ holds v1 and read, nothing else', readdirSync(here('api/')).sort().join() === 'read,v1')
-check('/api/read holds exactly pools, positions and depth, no folder', readdirSync(here('api/read/'), { recursive: true }).map(String).sort().join() === 'depth.js,pools.js,positions.js')
+check('/api/read holds exactly pools, positions, depth and link, no folder', readdirSync(here('api/read/'), { recursive: true }).map(String).sort().join() === 'depth.js,link.js,pools.js,positions.js')
 for (const f of ['pools', 'positions', 'depth']) {
   const r = (await import(`./api/read/${f}.js`)).default, v = (await import(`./api/v1/${f}.js`)).default
   check(`/api/read/${f} is the function of /api/v1/${f}`, typeof r === 'function' && r === v)
 }
+{
+  // the link endpoint imports no builder and no chain reader, and the guide carries the owner's paragraph
+  const src = readFileSync(here('api/read/link.js'), 'utf8') + readFileSync(here('lib/link.js'), 'utf8')
+  const imports = [...src.matchAll(/from '([^']+)'/g)].map((m) => m[1].split('/').pop()).sort().join()
+  check('/api/read/link imports the handler, the pool list and the chain id, nothing else', imports === 'addresses.js,handler.js,link.js,pools.js', imports)
+  const L = api.paths['/api/read/link']
+  check('the OpenAPI file: link is POST only, five fields and no other', Object.keys(L).join() === 'post' && L.post.requestBody.content['application/json'].schema.additionalProperties === false
+    && L.post.requestBody.content['application/json'].schema.required.join() === 'poolId,amount0,amount1,widthBps,delaySeconds')
+  check('the OpenAPI file: the link answer is the chain id and the link', Object.keys(L.post.responses['200'].content['application/json'].schema.properties).join() === 'chainId,link')
+  const flat = guide.replace(/\s+/g, ' ')
+  check('the guide carries the owner\'s paragraph on links', flat.includes('give them a link to IBEX\'s own form: ask `POST /api/read/link` for it') && flat.includes('It only types: the person sees the normal form, with every check, and signs in their own wallet.')
+    && flat.includes('A link from IBEX starts with `https://ibex.farm/`; one that does not is not ours.') && flat.includes('`https://ibex.farm/#/positions/<address>`'))
+}
+check('the guide says the link answer is not a chain read', guide.includes('- Every answer except the link is read from the chain at one block and says which:'))
 console.log(fails ? `${fails} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
 process.exit(fails ? 1 : 0)
