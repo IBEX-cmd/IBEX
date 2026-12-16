@@ -253,23 +253,19 @@ export const PRICE_REFERENCE_ABI = [
  *  public V4 pool was registered by whoever listed it, at whatever the fees were then; the site
  *  and the keeper hold it to today's figure (vaultkeeper_v2.py, _v4_bound_now). Throws if a read fails. */
 async function v4BoundTicksNow(vp: VaultPool): Promise<number> {
-  const [fee, ref] = await client.multicall({
-    contracts: [{ address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'fee' }, { address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'priceReference' }],
-    allowFailure: false,
-  })
-  const pair = await client.readContract({ address: ref, abi: PRICE_REFERENCE_ABI, functionName: 'pairFeeTicks', args: [vp.token0.addr, vp.token1.addr] })
   // a fee the pool's hook sets counts as nothing, as in the adapter and the keeper: the facade's fee()
   // there is only the pool's stored fee (Checker on 0ff5b23). The first adapter's facade has no
-  // dynamicFee() and reverts: a fixed fee. Any other failure is thrown, so the check reads 'failed'
-  let dynamic: boolean
-  try {
-    dynamic = await client.readContract({ address: vp.pool, abi: FACADE_DYNAMIC_ABI, functionName: 'dynamicFee' }) as boolean
-  } catch (e) {
-    const cause = e instanceof ContractFunctionExecutionError ? e.cause : e
-    if (!(cause instanceof ContractFunctionRevertedError)) throw e
-    dynamic = false
-  }
-  return Math.min(250, 50 + (dynamic ? 0 : Math.ceil(Number(fee) / 100)) + Number(pair))
+  // dynamicFee() and reverts: a fixed fee. It is asked in ONE call with fee(): when fee() answered, a failed
+  // dynamicFee() is the facade's word and not a failed read (Auditor at 983f3fd); when fee() failed, this throws
+  const [fee, ref, dyn] = await client.multicall({
+    contracts: [{ address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'fee' }, { address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'priceReference' },
+                { address: vp.pool, abi: FACADE_DYNAMIC_ABI, functionName: 'dynamicFee' }],
+    allowFailure: true,
+  })
+  if (fee.status !== 'success' || ref.status !== 'success') throw new Error('the facade could not be read')
+  const dynamic = dyn.status === 'success' && dyn.result
+  const pair = await client.readContract({ address: ref.result, abi: PRICE_REFERENCE_ABI, functionName: 'pairFeeTicks', args: [vp.token0.addr, vp.token1.addr] })
+  return Math.min(250, 50 + (dynamic ? 0 : Math.ceil(Number(fee.result) / 100)) + Number(pair))
 }
 const V4_POSM_ABI = [
   { name: 'getPositionLiquidity', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint128' }] },
@@ -1050,6 +1046,9 @@ const CURATED_TOKENS: Map<string, { symbol: string; decimals: number }> = new Ma
   VAULT_POOLS.flatMap((p) => [p.token0, p.token1]).map((t) => [t.addr.toLowerCase(), { symbol: t.symbol, decimals: t.decimals }]))
 /** is this token one the curated pools use (so its symbol on the page is IBEX's, not the token's own word)? */
 export const isCuratedToken = (addr: string): boolean => CURATED_TOKENS.has(addr.toLowerCase())
+const MARKET_TOKENS = new Set(VAULT_POOLS.filter((p) => !p.observed).flatMap((p) => [p.token0.addr.toLowerCase(), p.token1.addr.toLowerCase()]))
+/** is this token in a curated pool that is held to the market (not only in one priced by its own recent trading)? */
+export const hasMarketToken = (addr: string): boolean => MARKET_TOKENS.has(addr.toLowerCase())
 const CURATED_SYMBOLS = new Set([...CURATED_TOKENS.values()].map((t) => bareSymbol(t.symbol)).concat(['WETH', 'USDG', 'UP', 'ETH', 'USD']))
 /** How a token that is NOT a curated one is named on the page, from what it calls itself: its
  *  cleaned symbol, or, when that copies a listed name, the name with four digits of its address. */
@@ -1916,7 +1915,8 @@ export async function fetchEthPrice(): Promise<number | null> {
  *  width, the bound a registration today would give (v4BoundTicksNow), as a percentage; `capHit`: the gap is at or past it. */
 /** `observed`: the gap is from the pool's own recent price (its observer's median), not from the pools IBEX lists.
  *  'noprice': an observed pool's observer gives no price; `why` 1 still being measured, 2 not read lately, 3 moving too fast */
-export type PriceCheck = { state: 'ok'; gapPct: number; capPct?: number; capHit?: boolean; observed?: boolean } | { state: 'none' } | { state: 'failed' }
+/** `midTick`: the price the gap is measured from */
+export type PriceCheck = { state: 'ok'; gapPct: number; midTick?: number; capPct?: number; capHit?: boolean; observed?: boolean } | { state: 'none' } | { state: 'failed' }
   | { state: 'noprice'; why: number; reading?: boolean }
   // a V4 pool's facade gives no average: `bound` = the pool is past its bound of the curated price
   // (PriceOutOfBounds); otherwise the curated price itself cannot be had (a reference removed or unset)
@@ -2017,11 +2017,11 @@ export async function fetchPriceCheck(vp: VaultPool): Promise<PriceCheck> {
     const gapPct = (Math.pow(1.0001, gapTicks) - 1) * 100
     // the facade's own bound as a cap where the keeper applies it: a community V4 pool, and any V4
     // pool with a hook, which the keeper holds as public (V4 stack audit, 2026-12-06)
-    if (vp.venue !== 'v4' || !(vp.community || vp.hook)) return { state: 'ok', gapPct }
+    if (vp.venue !== 'v4' || !(vp.community || vp.hook)) return { state: 'ok', gapPct, midTick: l0 - l1 }
     // a read that fails here is caught below: 'failed', which holds
     // judged in ticks, as the keeper does: a percentage reads a gap below the market smaller than the same gap above it
     const capTicks = await v4BoundTicksNow(vp)
-    return { state: 'ok', gapPct, capPct: (Math.pow(1.0001, capTicks) - 1) * 100, capHit: Math.abs(gapTicks) >= capTicks }
+    return { state: 'ok', gapPct, midTick: l0 - l1, capPct: (Math.pow(1.0001, capTicks) - 1) * 100, capHit: Math.abs(gapTicks) >= capTicks }
   } catch { return { state: 'failed' } }
 }
 /** An observed pool (the third V4 adapter): its spot against its observer's median, held to the facade's own bound,
@@ -2061,7 +2061,7 @@ async function fetchObservedCheck(vp: VaultPool, observer: `0x${string}`): Promi
     const gapTicks = Number((slot as readonly unknown[])[1]) - median
     const capTicks = Number(bound)
     if (!Number.isFinite(gapTicks) || !(capTicks >= 0 && capTicks <= 250)) return { state: 'failed' }
-    return { state: 'ok', gapPct: (Math.pow(1.0001, gapTicks) - 1) * 100, capPct: (Math.pow(1.0001, capTicks) - 1) * 100,
+    return { state: 'ok', gapPct: (Math.pow(1.0001, gapTicks) - 1) * 100, midTick: median, capPct: (Math.pow(1.0001, capTicks) - 1) * 100,
              capHit: Math.abs(gapTicks) >= capTicks, observed: true }
   } catch { return { state: 'failed' } }
 }
@@ -2983,7 +2983,7 @@ export interface SwapCandidate {
 }
 /** What a swap before a V4 deposit can go through. `none` carries the reason no swap is offered. */
 export type SwapVia =
-  | { state: 'ok'; v4Tick: number; avgTick: number; candidates: SwapCandidate[] }
+  | { state: 'ok'; v4Tick: number; v4SqrtP: number; avgTick: number; candidates: SwapCandidate[] }
   | { state: 'none'; reason: string }
 
 /** The curated up. and Uniswap V3 pools of a V4 pool's own pair that may carry the swap, with the
@@ -3053,8 +3053,114 @@ export async function fetchSwapVia(vp: VaultPool): Promise<SwapVia | null> {
     })
     if (listed === 0) return unlisted
     if (candidates.length === 0) return { state: 'none', reason: 'No swap just now: the pools of these two tokens are too thin. Bring both tokens.' }
-    return { state: 'ok', v4Tick: Number((here as { result: readonly unknown[] }).result[1]), avgTick, candidates }
+    const slot = (here as { result: readonly unknown[] }).result
+    return { state: 'ok', v4Tick: Number(slot[1]), v4SqrtP: Number(slot[0]) / 2 ** 96, avgTick, candidates }
   } catch { return null }
+}
+
+// ── a swap in the Uniswap V4 pool itself (docs/design_v4_zap.md) ─────────────────────────────
+
+/** IbexZapV4. null hides every swap in a V4 pool. */
+export const ZAP_V4: `0x${string}` | null = NET.zapV4
+const V4_KEY = { type: 'tuple', components: [
+  { name: 'currency0', type: 'address' }, { name: 'currency1', type: 'address' }, { name: 'fee', type: 'uint24' },
+  { name: 'tickSpacing', type: 'int24' }, { name: 'hooks', type: 'address' }] } as const
+export const ZAP_V4_ABI = [
+  { name: 'zap', type: 'function', stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'key', ...V4_KEY }, { name: 'zeroForOne', type: 'bool' }, { name: 'amountIn', type: 'uint256' },
+      { name: 'swapAmount', type: 'uint256' }, { name: 'minOut', type: 'uint256' },
+      { name: 'sqrtPriceLimitX96', type: 'uint160' }, { name: 'deadline', type: 'uint256' }],
+    outputs: [{ type: 'uint256' }, { type: 'uint256' }] },
+  { name: 'Undersold', type: 'error', inputs: [{ type: 'uint256' }, { type: 'uint256' }] },
+  { name: 'PartialFill', type: 'error', inputs: [{ type: 'uint256' }, { type: 'uint256' }] },
+  { name: 'ShortArrival', type: 'error', inputs: [{ type: 'uint256' }, { type: 'uint256' }] },
+  { name: 'BalanceFell', type: 'error', inputs: [{ type: 'address' }] },
+  ...(['Expired', 'NothingIn', 'BadSwapAmount', 'BadKey', 'BadDelta', 'Reentrancy', 'NotPoolManager', 'NoEthHere'] as const)
+    .map((name) => ({ name, type: 'error', inputs: [] } as const)),
+] as const
+const V4_KEYS_ABI = [
+  { name: 'keys', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint24' }], outputs: V4_KEY.components },
+] as const
+const FACADE_BOUND_ABI = [
+  { name: 'maxOffsetTicks', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'int24' }] },
+] as const
+const V4_QUOTER_ABI = [
+  { name: 'quoteExactInputSingle', type: 'function', stateMutability: 'nonpayable',
+    inputs: [{ name: 'params', type: 'tuple', components: [
+      { name: 'poolKey', ...V4_KEY }, { name: 'zeroForOne', type: 'bool' }, { name: 'exactAmount', type: 'uint128' }, { name: 'hookData', type: 'bytes' }] }],
+    outputs: [{ name: 'amountOut', type: 'uint256' }, { name: 'gasEstimate', type: 'uint256' }] },
+] as const
+
+/** Did the CONTRACT refuse, rather than the read fail? viem gives an RPC's own internal error (-32603) the class of a
+ *  revert, so only a refusal that carries the contract's revert data counts (Auditor LOW at acbea15): hex, four bytes or
+ *  more, since an RPC can put its own text there */
+const contractRefused = (e: unknown): boolean => {
+  const cause = e instanceof ContractFunctionExecutionError ? e.cause : e
+  return cause instanceof ContractFunctionRevertedError && /^0x[0-9a-f]{8,}$/i.test(String(cause.raw))
+}
+
+export interface V4Key { currency0: `0x${string}`; currency1: `0x${string}`; fee: number; tickSpacing: number; hooks: `0x${string}` }
+/** A V4 pool as a swap needs it: its key, its live tick, the price the vault holds it to (`fairTick`: the curated
+ *  five-minute average of the pair, or an observed pool's own median) and how far from it the pool may be.
+ *  'noprice': there is no such price now. A read that failed throws. */
+export type V4SwapState = { state: 'ok'; key: V4Key; tick: number; sqrtP: number; fairTick: number; boundTicks: number } | { state: 'noprice' }
+export async function fetchV4SwapState(vp: VaultPool): Promise<V4SwapState> {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  const [cfg, id, slot, bound, ref] = await client.multicall({
+    contracts: [
+      { address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [vp.poolId] },
+      { address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'poolId' },
+      { address: vp.pool, abi: slotAbi(vp), functionName: 'slot0' },
+      { address: vp.pool, abi: FACADE_BOUND_ABI, functionName: 'maxOffsetTicks' },
+      { address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'priceReference' },
+    ],
+    allowFailure: false,
+  })
+  const rec = cfg as readonly unknown[]
+  const adapter = String(rec[6]) as `0x${string}`
+  // the key comes from IBEX's own adapter and must be the very pool the position was in
+  if (!same(String(rec[0]), vp.pool) || !isV4Adapter(adapter)) throw new Error('not a V4 pool of the vault')
+  const k = await client.readContract({ address: adapter, abi: V4_KEYS_ABI, functionName: 'keys', args: [Number(rec[3])] })
+  const key: V4Key = { currency0: k[0], currency1: k[1], fee: k[2], tickSpacing: k[3], hooks: k[4] }
+  const held = (c: string) => (same(c, ZERO_ADDR) ? NET.weth : c)
+  if (!same(v4PoolId(key.currency0, key.currency1, key.fee, key.tickSpacing, key.hooks), id)
+    || !same(held(key.currency0), vp.token0.addr) || !same(held(key.currency1), vp.token1.addr)) throw new Error('the pool key does not match')
+  let fairTick: number
+  try {
+    if (vp.observed) fairTick = Number(await client.readContract({ address: vp.observed.observer, abi: OBSERVER_ABI, functionName: 'median', args: [id] }))
+    else {
+      const cum = await client.readContract({ address: ref, abi: SWAP_REF_ABI, functionName: 'observePair', args: [vp.token0.addr, vp.token1.addr, [PRICE_REF_WINDOW_S, 0]] })
+      fairTick = Math.floor(Number(cum[1] - cum[0]) / PRICE_REF_WINDOW_S)
+    }
+  } catch (e) {
+    // the contract's own refusal means there is no price now; anything else is a read that failed
+    if (contractRefused(e)) return { state: 'noprice' }
+    throw e
+  }
+  return { state: 'ok', key, tick: Number((slot as readonly unknown[])[1]), sqrtP: Number((slot as readonly unknown[])[0]) / 2 ** 96, fairTick, boundTicks: Number(bound) }
+}
+/** the liquidity around the pool's price, for sizing a swap (zap2.ts, PoolBook). A read that failed throws. */
+export async function fetchV4Book(vp: VaultPool, st: { tick: number; sqrtP: number }) {
+  const liq = Number(await client.readContract({ address: vp.pool, abi: DEPTH_ABI, functionName: 'liquidity' }))
+  const r: DepthRead = { spot: st.tick, liq, spacing: vp.tickSpacing, net: new Map() }
+  await readDepthNets([vp], new Map([[vp.pool.toLowerCase(), r]]))
+  return { tick: st.tick, sqrtP: st.sqrtP, liq, net: r.net }
+}
+
+/** What the pool pays for `amount` now, from Uniswap's quoter: the real swap with the pool's real hook, undone. Asked
+ *  as the wallet that will swap, because a hook may answer by who is asking. null when the pool refuses the swap or
+ *  cannot fill it; a read that failed throws. */
+export async function quoteV4(key: V4Key, zeroForOne: boolean, amount: bigint, from: `0x${string}`): Promise<bigint | null> {
+  if (!NET.v4Quoter) return null
+  try {
+    const r = await client.simulateContract({ address: NET.v4Quoter, abi: V4_QUOTER_ABI, functionName: 'quoteExactInputSingle',
+      args: [{ poolKey: key, zeroForOne, exactAmount: amount, hookData: '0x' }], account: from })
+    return r.result[0]
+  } catch (e) {
+    if (contractRefused(e)) return null
+    throw e
+  }
 }
 
 /** Live tick and pool fee — what the zap needs to size the swap. The fee comes
@@ -3147,10 +3253,8 @@ export async function fetchPendingUp(vp: VaultPool, tokenId: bigint, vault: `0x$
       }) as bigint
     } catch (e) {
       // a contract revert from earned() = the gauge does not hold this
-      // token; anything else (RPC) is unknown, not "unstaked". viem wraps
-      // both in ContractFunctionExecutionError; the revert is in the cause.
-      const cause = e instanceof ContractFunctionExecutionError ? e.cause : e
-      return cause instanceof ContractFunctionRevertedError ? null : 0n
+      // token; anything else (RPC) is unknown, not "unstaked"
+      return contractRefused(e) ? null : 0n
     }
   } catch { return 0n }
 }

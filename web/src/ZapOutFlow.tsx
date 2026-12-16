@@ -1,13 +1,13 @@
-// The zap out (docs/design_zap_out.md, owner 2026-12-06): close a position in an up. or Uniswap V3
-// pool into one token. The withdraw is the vault's own; the sale is one IbexZap call in the
-// position's own pool, signed by the owner. A sale that does not happen leaves both tokens in the
+// The zap out (docs/design_zap_out.md, owner 2026-12-06; Uniswap V4: docs/design_v4_zap.md): close a position
+// into one token. The withdraw is the vault's own; the sale is one call to IBEX's zap (the IbexZap, or
+// IbexZapV4 for a V4 pool) in the position's own pool, signed by the owner. A sale that does not happen leaves both tokens in the
 // wallet (today's result) and a panel on the pool's page to try again.
 import { useEffect, useState } from 'react'
 import { toEventSelector, type TransactionReceipt } from 'viem'
 import { client } from './chain'
-import { ERC20_ABI, fetchPriceCheck, fetchZapPoolState, VAULT_ABI, VAULT2, ZAP, ZAP_ABI, ZAP_ROUTER, type VaultPool } from './vaultdata'
+import { ERC20_ABI, fetchPriceCheck, fetchV4SwapState, fetchZapPoolState, quoteV4, VAULT_ABI, VAULT2, ZAP, ZAP_ABI, ZAP_ROUTER, ZAP_V4, ZAP_V4_ABI, type VaultPool } from './vaultdata'
 import { sendTx } from './wallet'
-import { marketGapRefusal, planSellAll, SellDeclined, withdrawnFrom } from './zapout'
+import { marketGapRefusal, planSellAll, planSellV4, SellDeclined, withdrawnFrom } from './zapout'
 
 const WITHDRAWN_TOPIC = toEventSelector('PositionWithdrawn(uint256,address,uint256,uint256,uint256[])')
 const SLIPPAGE_BPS = 100          // owner decision A: the deposit swap's 1%
@@ -94,24 +94,10 @@ export async function closeIntoOne(a: {
   await sellPending({ s: pending, vp: a.vp, step: a.step })
 }
 
-/** Sell a pending sale (rules in section 3). Throws with the reason; the sale stays pending. */
-export async function sellPending(a: { s: PendingSale; vp: VaultPool; step: (l: string) => void }): Promise<void> {
-  const { s, vp } = a
-  const owner = s.owner as `0x${string}`
-  if (!ZAP) throw new Error('The swap is not available just now. Both tokens are in your wallet.')
-  if (vp.venue !== 'up' && vp.venue !== 'uni') throw new Error('No swap is available on this pool.')
-  // a sale sent before: never sell a second time from the wallet's other holdings (Auditor LOW 3)
-  if (s.hash) {
-    const r = await client.getTransactionReceipt({ hash: s.hash }).catch(() => null)
-    if (r?.status === 'success') { dropPending(s); return }
-    if (!r) throw new Error('The swap sent earlier has not confirmed yet. Wait for it before trying again.')
-    putPending({ ...s, hash: undefined })                     // it reverted: nothing was sold
-  }
-  const sellIs0 = s.sell.addr.toLowerCase() === vp.token0.addr.toLowerCase()
-  const live = await balanceOf(s.sell.addr, owner)
-  const amount = BigInt(s.amount) < live ? BigInt(s.amount) : live
-  if (amount === 0n) { dropPending(s); throw new Error(`No ${s.sell.symbol} is left in your wallet to sell.`) }
-  a.step('Checking the price')
+const CANNOT_FILL = 'This pool refuses this swap, or cannot fill all of it. Nothing was sold. Keep both tokens.'
+
+/** The sale in an up. or Uniswap V3 pool, planned from live reads. Throws with the reason for not selling. */
+async function planV3(vp: VaultPool & { venue: 'up' | 'uni' }, s: PendingSale, sellIs0: boolean, amount: bigint) {
   // a community pool: its price against the curated market, within 1% (rule 6, owner decision C)
   if (vp.community) {
     const why = marketGapRefusal(await fetchPriceCheck(vp))
@@ -130,21 +116,73 @@ export async function sellPending(a: { s: PendingSale; vp: VaultPool; step: (l: 
   const avgTick = Math.floor(Number(cum[1] - cum[0]) / win)
   const plan = planSellAll({ amountIn: amount, sellToken0: sellIs0, tick: st.tick, avgTick, feePips: st.feePips, liquidity: st.liquidity, slippageBps: SLIPPAGE_BPS })
   const venue = ZAP_ROUTER[vp.venue]
-  const allowance = await client.readContract({ address: s.sell.addr, abi: ERC20_ABI, functionName: 'allowance', args: [owner, ZAP] }) as bigint
+  return {
+    note: '',
+    call: (deadline: bigint) => ({
+      address: ZAP!, abi: ZAP_ABI, functionName: 'zap',
+      args: [s.sell.addr, s.buy.addr, amount, amount, venue.kind, venue.addr,
+             vp.venue === 'uni' ? st.feePips : vp.tickSpacing, plan.minOut, deadline],
+    }),
+  }
+}
+
+/** The sale in a Uniswap V4 pool (docs/design_v4_zap.md, section 3). The quote is taken after the withdraw, with the
+ *  user's own liquidity out of the pool, as the wallet that will sell. */
+async function planV4(vp: VaultPool, s: PendingSale, sellIs0: boolean, amount: bigint) {
+  const st = await fetchV4SwapState(vp).catch(() => { throw new Error('The pool could not be read. Try again in a minute.') })
+  if (st.state === 'noprice') throw new SellDeclined(vp.observed
+    ? 'No swap just now: IBEX has no recent price for this pool. “+ New position” shows when it can have one and lets you ask. Try again once it does, or keep both tokens.'
+    : 'No swap here: IBEX has no market price to check this pool against. Keep both tokens.')
+  const quote = await quoteV4(st.key, sellIs0, amount, s.owner as `0x${string}`).catch(() => { throw new Error('The pool could not be read. Try again in a minute.') })
+  if (quote === null) throw new SellDeclined(CANNOT_FILL)
+  const fair = vp.observed ? 'its own recent price' : 'the market price'
+  const plan = planSellV4({ amountIn: amount, sellToken0: sellIs0, quote, tick: st.tick, fairTick: st.fairTick, boundTicks: st.boundTicks, slippageBps: SLIPPAGE_BPS, fair })
+  const least = (Number(plan.minOut) / 10 ** s.buy.decimals).toLocaleString(undefined, { maximumSignificantDigits: 6 })
+  return {
+    note: ` · pays at least ${least} ${s.buy.symbol} (${plan.underPct.toFixed(1)}% under ${fair})`,
+    call: (deadline: bigint) => ({
+      address: ZAP_V4!, abi: ZAP_V4_ABI, functionName: 'zap',
+      args: [st.key, sellIs0, amount, amount, plan.minOut, 0n, deadline],
+    }),
+  }
+}
+
+/** Sell a pending sale (rules in section 3). Throws with the reason; the sale stays pending. */
+export async function sellPending(a: { s: PendingSale; vp: VaultPool; step: (l: string) => void }): Promise<void> {
+  const { s, vp } = a
+  const owner = s.owner as `0x${string}`
+  const v4 = vp.venue === 'v4'
+  const zap = v4 ? ZAP_V4 : ZAP
+  if (!zap) throw new Error('The swap is not available just now. Both tokens are in your wallet.')
+  // a sale sent before: never sell a second time from the wallet's other holdings (Auditor LOW 3)
+  if (s.hash) {
+    const r = await client.getTransactionReceipt({ hash: s.hash }).catch(() => null)
+    if (r?.status === 'success') { dropPending(s); return }
+    if (!r) throw new Error('The swap sent earlier has not confirmed yet. Wait for it before trying again.')
+    putPending({ ...s, hash: undefined })                     // it reverted: nothing was sold
+  }
+  const sellIs0 = s.sell.addr.toLowerCase() === vp.token0.addr.toLowerCase()
+  const live = await balanceOf(s.sell.addr, owner)
+  const amount = BigInt(s.amount) < live ? BigInt(s.amount) : live
+  if (amount === 0n) { dropPending(s); throw new Error(`No ${s.sell.symbol} is left in your wallet to sell.`) }
+  a.step('Checking the price')
+  let plan = v4 ? await planV4(vp, s, sellIs0, amount) : await planV3(vp as VaultPool & { venue: 'up' | 'uni' }, s, sellIs0, amount)
+  const allowance = await client.readContract({ address: s.sell.addr, abi: ERC20_ABI, functionName: 'allowance', args: [owner, zap] }) as bigint
   if (allowance < amount) {
     a.step(`Approve ${s.sell.symbol} for the swap · confirm in your wallet`)
-    await sendTx({ address: s.sell.addr, abi: ERC20_ABI, functionName: 'approve', args: [ZAP, amount] },
+    await sendTx({ address: s.sell.addr, abi: ERC20_ABI, functionName: 'approve', args: [zap, amount] },
                  { from: owner, onSent: () => a.step('Approval sent · waiting for it to confirm') })
+    // an approval can wait in the wallet for minutes: a V4 sale is quoted again before it is signed
+    if (v4) { a.step('Checking the price'); plan = await planV4(vp, s, sellIs0, amount) }
   }
-  a.step(`Swap ${s.sell.symbol} to ${s.buy.symbol} · confirm in your wallet`)
+  a.step(`Swap ${s.sell.symbol} to ${s.buy.symbol}${plan.note} · confirm in your wallet`)
   const deadline = BigInt(Math.floor(Date.now() / 1000) + DEADLINE_S)
-  await sendTx({
-    address: ZAP, abi: ZAP_ABI, functionName: 'zap',
-    args: [s.sell.addr, s.buy.addr, amount, amount, venue.kind, venue.addr,
-           vp.venue === 'uni' ? st.feePips : vp.tickSpacing, plan.minOut, deadline],
-  }, { from: owner, onSent: (h) => { putPending({ ...s, hash: h }); a.step('Swap sent · waiting for it to confirm') } }).catch((e) => {
+  await sendTx(plan.call(deadline), { from: owner, onSent: (h) => { putPending({ ...s, hash: h }); a.step('Swap sent · waiting for it to confirm') } }).catch((e) => {
     const n = revertName(e)
+    // a V4 floor can sit closer than 1% to the quote (it is never more than 3% under the fair price), so no figure there
+    if (n === 'Undersold' && v4) throw new Error('The price moved too far against this swap. Nothing was sold. Try again in a few minutes, or keep both tokens.')
     if (n === 'Undersold') throw new Error('The price moved more than 1% against this swap. Nothing was sold. Try again in a few minutes, or keep both tokens.')
+    if (n === 'PartialFill') throw new Error(CANNOT_FILL)
     if (n === 'Expired') throw new Error('The 20-minute deadline passed before the swap confirmed. Nothing was sold. Try again.')
     throw e
   })

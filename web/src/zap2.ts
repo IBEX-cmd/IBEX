@@ -12,8 +12,12 @@ export const SWAP_AVG_LIMIT_TICKS = 100
 /** the most the swap may move the swap pool (rule 3; the zap's own limit on the other venues) */
 export const SWAP_MAX_IMPACT_BPS = 300
 
-/** the planner's reason for offering no swap; the form shows it where the swap line would be */
-export class SwapDeclined extends Error {}
+/** the planner's reason for offering no swap; the form shows it where the swap line would be. `most`: how much of the
+ *  token sold the V4 pool itself could take (sizeOwnSwap) */
+export class SwapDeclined extends Error {
+  most?: { sellToken0: boolean; amount: bigint }
+  constructor(message: string, most?: { sellToken0: boolean; amount: bigint }) { super(message); this.most = most }
+}
 
 export interface TwoPoolPlan {
   sellToken0: boolean
@@ -27,13 +31,24 @@ export interface TwoPoolPlan {
   marginBps: number
 }
 
-/** token0 : token1 one unit of liquidity needs at `tick` in [lower, upper). Infinity = all
- *  token0 (price below the band), 0 = all token1 (above it). */
-function bandRatio(tick: number, lower: number, upper: number): number {
-  const [sp, sa, sb] = [sqrtAt(tick), sqrtAt(lower), sqrtAt(upper)]
-  if (tick < lower) return Infinity
-  if (tick >= upper) return 0
+/** token0 : token1 one unit of liquidity needs at the sqrt price `sp`. Infinity = all token0 (price at or
+ *  below the band's lower edge), 0 = all token1 (at or above its upper one). The exact price, not its tick: near the
+ *  edge of a one-spacing band half a tick sold far too much (Auditor LOW at c5a9fb4). */
+function bandRatio(sp: number, lower: number, upper: number): number {
+  const [sa, sb] = [sqrtAt(lower), sqrtAt(upper)]
+  if (sp <= sa) return Infinity
+  if (sp >= sb) return 0
   return (1 / sp - 1 / sb) / (sp - sa)
+}
+
+/** A swap under 4% of the side being sold is mostly fee, and is left out when the band uses at least this much of the
+ *  amounts without it. Near the edge of a one-spacing band a tiny swap is all it needs, and without it the band takes
+ *  little or nothing (Auditor LOW at bcb8c13) */
+const FIT_SHARE = 0.9
+/** the share of the amounts' value a band takes as they are: `r` is the token0 : token1 it needs, `p` the price */
+export function bandUses(b0: number, b1: number, r: number, p: number): number {
+  const used = r === Infinity ? b0 * p : r === 0 ? b1 : ((m) => m * r * p + m)(Math.min(b1, b0 / r))
+  return used / (b0 * p + b1)
 }
 
 /** the swap pool's sqrt price after `amountIn` is sold into it, inside the current tick's liquidity */
@@ -47,11 +62,11 @@ function sqrtAfter(sp: number, sellToken0: boolean, amountIn: number, feePips: n
  *  Throws SwapDeclined with the reason when a rule refuses the swap.
  *
  *  `tickLower`/`tickUpper` are the band the V4 deposit will mint (the caller's centeredRange on
- *  the V4 tick). `avgTick` is the curated 5-minute average of the pair, from the price
+ *  the V4 tick), `v4SqrtP` the V4 pool's sqrt price. `avgTick` is the curated 5-minute average of the pair, from the price
  *  reference the V4 pool's facade reads. */
 export function planTwoPool(a: {
   bal0: bigint; bal1: bigint
-  v4Tick: number; tickLower: number; tickUpper: number
+  v4SqrtP: number; tickLower: number; tickUpper: number
   swapTick: number; swapFeePips: number; swapLiquidity: number
   avgTick: number
   slippageBps: number
@@ -64,7 +79,7 @@ export function planTwoPool(a: {
   if (!(L > 0)) throw new SwapDeclined('No swap just now: the swap pool has no liquidity at its price.')
 
   const [b0, b1] = [Number(a.bal0), Number(a.bal1)]
-  const r = bandRatio(a.v4Tick, a.tickLower, a.tickUpper)
+  const r = bandRatio(a.v4SqrtP, a.tickLower, a.tickUpper)
   const f = 1 - a.swapFeePips / 1e6
   const sp = sqrtAt(a.swapTick)
   // which token is in excess of what the band needs
@@ -89,7 +104,10 @@ export function planTwoPool(a: {
   let amountIn = BigInt(Math.floor(sold))
   if (amountIn > held) amountIn = held
   // under 4% of the side being sold the swap is all fee and no fit; the vault returns the sliver
-  if (amountIn <= 0n || (amountIn * 100n) / held < 4n) return null
+  if (amountIn <= 0n || ((amountIn * 100n) / held < 4n && bandUses(b0, b1, r, a.v4SqrtP ** 2) >= FIT_SHARE)) return null
+
+  // all of a token sold leaves one side at zero: that is a one-sided range order, not the centred band the button names
+  if (amountIn === held) return null
 
   // rule 3: the swap's own impact on the swap pool
   const after = sqrtAfter(sp, sellToken0, Number(amountIn), a.swapFeePips, L)
@@ -119,4 +137,106 @@ export function chooseSwapPool<T extends { isReference: boolean; plan: TwoPoolPl
   const rate = (c: T) => c.plan.expectedOut / Number(c.plan.amountIn)
   const best = (list: T[]) => list.reduce<T | null>((b, c) => (b === null || rate(c) > rate(b) ? c : b), null)
   return best(candidates.filter((c) => !c.isReference)) ?? best(candidates.filter((c) => c.isReference))
+}
+
+// ── the swap in the V4 pool the deposit goes into (docs/design_v4_zap.md, section 3.2) ──────────
+
+/** the room left between where the swap ends and the limit the deposit is refused at (rule 6) */
+export const OWN_SWAP_ROOM_TICKS = 10
+
+/** a V4 pool's price and the liquidity around it: `net` holds every initialised tick within 5% */
+export interface PoolBook { tick: number; sqrtP: number; liq: number; net: ReadonlyMap<number, number> }
+/** the ticks the pool's price must stay between for the deposit that follows to be taken */
+export interface SwapWindow { lo: number; hi: number }
+
+/** Rules 6 and 7: the lesser of the facade's bound around the average it uses and the form's own limit around the
+ *  average the form shows. The form refuses AT its limit, the facade only past its own, so the form's is a tick further in. */
+export function swapWindow(a: { fairTick: number; boundTicks: number; formMidTick: number; formLimitPct: number }): SwapWindow {
+  const form = Math.floor(Math.log(1 + a.formLimitPct / 100) / Math.log(1.0001)) - 1
+  return { lo: Math.max(a.fairTick - a.boundTicks, Math.ceil(a.formMidTick) - form),
+           hi: Math.min(a.fairTick + a.boundTicks, Math.floor(a.formMidTick) + form) }
+}
+/** rule 7: the swap's own price limit, without the room */
+export const sqrtLimitX96 = (w: SwapWindow, sellToken0: boolean): bigint => BigInt(Math.floor(sqrtAt(sellToken0 ? w.lo : w.hi) * 2 ** 96))
+
+/** Sell `amount` tick by tick, the fee taken as 0 (which moves the price most), no further than `end`.
+ *  `left` is what the pool did not take on the way there. */
+function walk(b: PoolBook, sell0: boolean, amount: number, end: number): { sqrtP: number; out: number; left: number } {
+  let at = b.sqrtP, L = b.liq, left = amount, out = 0
+  if (sell0 ? at <= end : at >= end) return { sqrtP: at, out, left }
+  const ticks = [...b.net.keys()].filter((t) => (sell0 ? t <= b.tick : t > b.tick)).sort((x, y) => (sell0 ? y - x : x - y))
+  for (const t of [...ticks, null]) {
+    const edge = t === null ? end : sell0 ? Math.max(end, sqrtAt(t)) : Math.min(end, sqrtAt(t))
+    const need = sell0 ? L * (1 / edge - 1 / at) : L * (edge - at)
+    if (left <= need) {
+      const to = sell0 ? 1 / (1 / at + left / L) : at + left / L
+      return { sqrtP: to, out: out + (sell0 ? L * (at - to) : L * (1 / at - 1 / to)), left: 0 }
+    }
+    left -= Math.max(0, need)
+    out += sell0 ? L * (at - edge) : L * (1 / at - 1 / edge)
+    at = edge
+    if (edge === end) break
+    L += (sell0 ? -1 : 1) * b.net.get(t!)!
+  }
+  return { sqrtP: at, out, left }
+}
+/** Past the window on the side the swap does NOT push towards: a pool that drifted there is left there by a small sale,
+ *  and the deposit after it is refused (Auditor LOW at 6a6441f) */
+const pastOther = (w: SwapWindow, sell0: boolean, sp: number) => (sell0 ? sp > sqrtAt(w.hi) : sp < sqrtAt(w.lo))
+/** the pool's sqrt price after the sale, or null when it would end outside the window (less its room on the side it
+ *  pushes towards) */
+export function sqrtPriceAfter(b: PoolBook, w: SwapWindow, sell0: boolean, amount: number): number | null {
+  const r = walk(b, sell0, amount, sqrtAt(sell0 ? w.lo + OWN_SWAP_ROOM_TICKS : w.hi - OWN_SWAP_ROOM_TICKS))
+  return r.left > 0 || pastOther(w, sell0, r.sqrtP) ? null : r.sqrtP
+}
+
+/** The one swap in the pool itself that leaves the balances in the ratio of the band minted AFTER it, at the price it
+ *  leaves behind. `cost` is the part of the output the pool and its hook keep; `midOut` what the sale pays without it.
+ *  Null when the amounts already fit. Throws SwapDeclined, with how much the pool can take, when the window is in the way. */
+export function sizeOwnSwap(a: {
+  bal0: bigint; bal1: bigint; book: PoolBook; win: SwapWindow; cost: number
+  range: (tick: number) => { tickLower: number; tickUpper: number } | null
+}): { sellToken0: boolean; amountIn: bigint; midOut: number } | null {
+  const [b0, b1] = [Number(a.bal0), Number(a.bal1)]
+  // token0 : token1 the band needs when the price is sp
+  const need = (sp: number) => {
+    const tick = Math.floor((2 * Math.log(sp)) / Math.log(1.0001) + 1e-9)
+    const r = a.range(tick)
+    if (!r) throw new SwapDeclined('no band at this price')
+    const [sa, sb] = [sqrtAt(r.tickLower), sqrtAt(r.tickUpper)]
+    return sp <= sa ? Infinity : sp >= sb ? 0 : (1 / sp - 1 / sb) / (sp - sa)
+  }
+  const excess0 = (n0: number, n1: number, r: number) => (r === Infinity ? false : n0 > r * n1)
+  const sell0 = excess0(b0, b1, need(a.book.sqrtP))
+  const held = sell0 ? a.bal0 : a.bal1
+  if (held <= 0n) return null
+  const end = sqrtAt(sell0 ? a.win.lo + OWN_SWAP_ROOM_TICKS : a.win.hi - OWN_SWAP_ROOM_TICKS)
+  const at = (s: number) => walk(a.book, sell0, s, end)
+  /** after selling s, is there still too much of the token being sold? */
+  const more = (s: number) => {
+    const { sqrtP, out } = at(s), got = out * (1 - a.cost)
+    const [n0, n1] = sell0 ? [b0 - s, b1 + got] : [b0 + got, b1 - s]
+    return excess0(n0, n1, need(sqrtP)) === sell0 && (sell0 ? n0 : n1) > 0
+  }
+  const all = Number(held)
+  const room = all - at(all).left
+  const top = Math.min(all, room)
+  // before any search: amounts that fit as they are but for a sliver (under 4%, the rule below) need no swap. Asked at
+  // the price now, which asks for more than a sale that moves it, so nothing that needs a swap gets past here
+  const p = a.book.sqrtP ** 2, fits = bandUses(b0, b1, need(a.book.sqrtP), p) >= FIT_SHARE, s4 = all * 0.04, got4 = s4 * (sell0 ? p : 1 / p) * (1 - a.cost)
+  if (fits && excess0(sell0 ? b0 - s4 : b0 + got4, sell0 ? b1 + got4 : b1 - s4, need(a.book.sqrtP)) !== sell0) return null
+  // the SMALLEST sale that fits: a sale that carries the price over a spacing's edge moves the band, so a narrow band can
+  // fit again at a far larger one, which pays fees for nothing
+  let lo = 0, hi = top, i = 1
+  while (i <= 200 && more((top * i) / 200)) i++
+  if (i <= 200) { lo = (top * (i - 1)) / 200; hi = (top * i) / 200 }
+  else if (room < all) throw new SwapDeclined('This swap is too large for the pool.', { sellToken0: sell0, amount: BigInt(Math.floor(Math.max(0, room))) })
+  for (let i = 0; i < 80; i++) { const mid = (lo + hi) / 2; if (more(mid)) lo = mid; else hi = mid }
+  let amountIn = BigInt(Math.floor(lo))
+  if (amountIn > held) amountIn = held
+  // as planTwoPool: under 4% of the side being sold the swap is all fee and no fit
+  if (amountIn <= 0n || ((amountIn * 100n) / held < 4n && fits)) return null
+  const end1 = at(Number(amountIn))
+  if (pastOther(a.win, sell0, end1.sqrtP)) throw new SwapDeclined('The pool is past the limit and this swap does not bring it back.')
+  return { sellToken0: sell0, amountIn, midOut: end1.out }
 }

@@ -298,8 +298,8 @@ button.act.newpos { margin-left: 12px; }
 
 /* teaser: recommended bands shown to visitors before they connect */
 .teaser { display: grid; gap: 9px; margin: 2px 0 14px; }
-.teaser .profile { cursor: default; }
-.teaser .profile:hover { border-color: var(--ib-line, #1e2b25); }
+.teaser:not(.opens) .profile { cursor: default; }
+.teaser:not(.opens) .profile:hover { border-color: var(--ib-line, #1e2b25); }
 
 /* pool board (#/pools) — the entry screen behind Launch App */
 .boardnav { gap: 18px; }

@@ -51,6 +51,8 @@ export const NET = IS_TESTNET ? {
   rpcs: TESTNET.rpcs as unknown as string[],
   explorer: TESTNET.explorer,
   zap: TESTNET.zap as `0x${string}` | null,
+  zapV4: null as `0x${string}` | null,
+  v4Quoter: null as `0x${string}` | null,
   weth: TESTNET.weth as `0x${string}`,
   usdg: TESTNET.usdg as `0x${string}`,
   uniNfpm: TESTNET.uniNfpm as `0x${string}`,
@@ -81,6 +83,10 @@ export const NET = IS_TESTNET ? {
     : ['https://robinhood-rpc.publicnode.com', 'https://rpc.mainnet.chain.robinhood.com'],
   explorer: 'https://robinhoodchain.blockscout.com',
   zap: '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f' as `0x${string}` | null,
+  // V4's own zap (docs/design_v4_zap.md, deployed 2026-12-16): one swap in the one Uniswap V4 pool it is given; no owner.
+  // And Uniswap's own quoter, which runs that swap with the pool's hook and undoes it
+  zapV4: '0x4CDE7005966f9988C021DAD2e591Ba94c7D11345' as `0x${string}` | null,
+  v4Quoter: '0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94' as `0x${string}` | null,
   weth: '0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73' as `0x${string}`,
   usdg: '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168' as `0x${string}`,
   uniNfpm: '0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3' as `0x${string}`,

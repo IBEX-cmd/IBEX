@@ -1,7 +1,7 @@
 import './docs.css'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
-import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, fetchV4ObservedListingState, READ_TANK, V4_OBSERVED_ADAPTER, type FlowFees } from './vaultdata'
+import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, fetchV4ObservedListingState, READ_TANK, V4_OBSERVED_ADAPTER, ZAP_V4, type FlowFees } from './vaultdata'
 import Wordmark from './Wordmark'
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
@@ -243,7 +243,8 @@ function V4ListingConditions() {
       use much more gas, up to about ten times a normal one, paid from your gas tank; a fee the hook sets has
       no ceiling. The pool&apos;s page says when a pool has a hook. Listing one takes
       two transactions: the first registers the pool with IBEX, the second lists it. A Uniswap V4 pool
-      has no stop and no panic sell. The swap before a deposit runs in an up. or Uniswap V3 pool
+      has no stop and no panic sell. The swap before a deposit runs in the pool itself; if
+      that would move its price too far or cost too much, it runs in an up. or Uniswap V3 pool
       of the same two tokens, if IBEX lists one that is deep enough. The price
       limits are tighter there too: the app takes no deposit, and the keeper moves no band, while
       the pool&apos;s price is further from the market than half the band&apos;s width or than the
@@ -262,7 +263,8 @@ function V4ListingConditions() {
       {/* decided text (owner, 2026-12-12), its first half: no hook is listed in this state */}
       A pool whose swaps charge no fee cannot be listed here. Listing one takes
       two transactions: the first registers the pool with IBEX, the second lists it. A Uniswap V4 pool
-      has no stop and no panic sell. The swap before a deposit runs in an up. or Uniswap V3 pool
+      has no stop and no panic sell. The swap before a deposit runs in the pool itself; if
+      that would move its price too far or cost too much, it runs in an up. or Uniswap V3 pool
       of the same two tokens, if IBEX lists one that is deep enough. The price
       limits are tighter there too: the app takes no deposit, and the keeper moves no band, while
       the pool&apos;s price is further from the market than half the band&apos;s width or than the
@@ -1089,10 +1091,10 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>Uniswap V4</strong> pools earn swap fees only, like Uniswap V3: no gauge and
-          no emissions. Three things are different. The zap swaps in an up. or Uniswap V3 pool of
-          the same two tokens, not in the V4 pool. If IBEX lists none that is deep enough, you
-          bring both tokens yourself, and
-          anything it cannot use comes back in the same transaction. A sell order cannot
+          no emissions. Three things are different. The zap swaps in the V4 pool itself; if
+          that would move its price too far or cost too much, it swaps in an up. or Uniswap V3 pool of
+          the same two tokens, if IBEX lists one that is deep enough. If neither will do, you
+          bring both tokens yourself, and anything the band cannot use comes back in the same transaction. A sell order cannot
           carry a stop and a band cannot carry a panic sell. And the vault compares a V4
           pool&apos;s price with the price of the same tokens in the other pools IBEX lists:
           while the two are too far apart it takes no deposit and no added funds there, no
@@ -1335,8 +1337,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           out the exact split the band requires, sells that slice on the pool's
           own router, and hands both sides straight back to your wallet — then
           the deposit runs as normal. It costs one extra signature. On a Uniswap V4
-          pool the swap runs in an up. or Uniswap V3 pool of the same two tokens. If IBEX lists
-          none that is deep enough, there is no zap.
+          pool the swap runs in that pool itself, with Uniswap&apos;s own quote. If it would move that
+          pool&apos;s price too far or cost too much, it runs in an up. or Uniswap V3 pool of the same two
+          tokens that IBEX lists, if one is deep enough. The form names the pool and the least the swap pays.
         </p>
         <p>
           Two things about it are worth knowing. It is a separate contract that
@@ -1513,7 +1516,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           collects what is owed and returns both tokens to your wallet, less the exit fee
           (see <Jump to="fees">Fees</Jump>).{' '}
           {/* decided text (owner, 2026-12-06): the zap out, docs/design_zap_out.md */}
-          When you close a position in an up. or Uniswap V3 pool, you can take it all in one token: the
+          When you close a position, you can take it all in one token: the
           app withdraws, then sells the other token in the same pool, in a swap you sign. IBEX takes no
           fee on that swap.
         </p>
@@ -1807,8 +1810,9 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>What it covers today:</strong> the pools IBEX chose on up. and Uniswap V3, as plain
-          band positions, with a panic sell, limit orders, and the curve and bid-ask shapes. Not yet:
-          Uniswap V4 pools, community pools, and zaps. The vault,
+          band positions, with a panic sell, limit orders, the curve and bid-ask shapes, and the sale that turns
+          a closed position into one token. Not yet:
+          Uniswap V4 pools, community pools, and the swap before a deposit. The vault,
           the fees and the gas tank are the same as on this site.
         </p>
         <p>
@@ -2017,6 +2021,11 @@ export default function Docs({ onHome, scrollTo = null }: {
             <code>{GAS_BANK2}</code></li>
           <li><a href={scan2(ZAP)} target="_blank" rel="noreferrer">Zap</a>
             <code>{ZAP}</code></li>
+          {ZAP_V4 && (
+            <li><a href={scan2(ZAP_V4)} target="_blank" rel="noreferrer">Zap for Uniswap V4</a>
+              <code>{ZAP_V4}</code>
+              <span className="dsmall">one swap in the V4 pool you are in; it keeps nothing and has no owner</span></li>
+          )}
           <li><a href={scan2(V4_ADAPTER)} target="_blank" rel="noreferrer">Uniswap V4 adapter</a>
             <code>{V4_ADAPTER}</code>
             <span className="dsmall">places and removes the vault&apos;s liquidity in Uniswap V4 pools</span></li>
