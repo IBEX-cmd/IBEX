@@ -4,8 +4,8 @@ IBEX is a liquidity vault on Robinhood Chain (chain id 4663). This API lets a pr
 wallet's positions and its gas tank, and builds the unsigned transactions that open a position and close one. It
 never signs and never sends: you do, from your own address. It also builds the transactions that add funds to a
 position, that change a position's settings or its staking, that set or take off its panic sell, that place a
-limit order, that open a curve or a bid-ask, that collect what a position has earned, and that top up or withdraw
-from your gas tank.
+limit order, that open a curve or a bid-ask, that collect what a position has earned, that sell one of the two
+tokens a withdrawal paid for the other, and that top up or withdraw from your gas tank.
 
 ## Before anything else
 
@@ -165,6 +165,8 @@ it does not follow IBEX's rules: do not send it.
 | limit order | the vault | "0" | `depositShape(...)`: one order, no referral address, last in the answer |
 | curve or bid-ask | the vault | "0" | `depositShape(...)`: one shape, no referral address, no stop, last |
 | stop | the vault | "0" | `setStop(positionId, stopTick, slippageBps)`, or with two zeros to take it off, alone |
+| sale | IBEX's zap | "0" | `zap(...)`: after your withdrawal, one token it paid for the other, alone in the answer |
+| approve for a sale | that token | "0" | `approve(the zap, amount)`, alone in the answer |
 | approve | a token of that pool | "0" | `approve(the vault, amount)`, before the action, at most once a token |
 | top-up | the gas bank | at most 0.05 ETH | `depositGas(your address)`: your own gas tank, alone in the answer |
 | tank withdrawal | the gas bank | "0" | `withdrawGas(amount)`: at most what your tank holds, alone in the answer |
@@ -172,7 +174,9 @@ it does not follow IBEX's rules: do not send it.
 An approval's amount is exactly what the deposit, the order, the shape or the added funds in the same answer
 take of that token. A tank withdrawal names no recipient: the gas bank pays the address that sends it. The gas
 bank is where the positions answer reads your tank from; its top-up is the only transaction that carries ETH. No
-answer holds an unlimited approval, an approval to any address but the vault, or a transfer.
+answer holds an unlimited approval, a transfer, or an approval to any address but the vault, with one exception: the
+sale after a withdrawal is made by IBEX's zap, 0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f, and its approval, of
+exactly the amount sold, names that address.
 
 Every build answer also holds:
 
@@ -218,13 +222,54 @@ Example:
       -H 'content-type: application/json' \
       -d '{"address":"0x000000000000000000000000000000000000dEaD","positionId":"53"}'
 
+## POST /api/v1/build/zap-out
+
+Closing into one token. After a withdrawal has landed you can ask for a transaction that sells one of the two
+tokens it paid you for the other, in the same pool. Body, exactly these three fields: `address` (the wallet that
+sent the withdrawal), `withdrawTx` (the withdrawal's transaction hash) and `into` (the address of the token you
+want to end with, one of the pool's two). It takes no amount, no pool and no price: the first two are read from
+the withdrawal itself.
+
+1. Withdraw (`/api/v1/build/withdraw`) and wait until it has landed. Send nothing else before step 2.
+2. Ask here. The answer is the approval alone. Send it with exactly the nonce in `summary.nonce`.
+3. When it has landed, ask again with the same body. The answer is the sale alone, with a minimum. Send it.
+
+- The sale is of all the withdrawal paid you in the other token, after the exit fee, the swap fees it paid out in
+  that token included. A gauge's rewards are paid apart: they are yours and are not sold. WETH stays WETH.
+- Refused when: the hash is not a withdrawal your address sent to the vault, or is not known yet; it is more than
+  24 hours old; its pool is not in the pools answer; the position already paid everything in `into`; you no longer
+  hold the amount; the pool's price is more than 1% from its five-minute average; the sale would move the pool's
+  price more than 3%; or a check could not be read. You then simply keep both tokens.
+- This API keeps no record of what it has built. It builds the sale only while your allowance to the zap is exactly
+  the amount, and the approval only while you have sent nothing since the withdrawal: anything you sent could have
+  been this very sale. After the approval, other transactions do no harm, and a sale that failed can be asked for
+  again.
+- `summary`: `step` is "approval" or "sale"; `sell`, `buy` and `amountIn`; `tick` and `averageTick`, the pool's
+  price now and its five-minute average; `poolFeePips`, the pool's fee in hundredths of a basis point, and
+  `liquidity`. On an approval `nonce` is the nonce to send it with. On a sale `minOut` is the least it can pay, 1%
+  under the better of the fill at the two prices, `expectedOut` what its simulation paid, and `deadline` ten minutes
+  after the block. The fields of the other step are null.
+- Both answers are new at every request: neither is ever kept. Only a withdrawal the wallet itself sent to the vault
+  counts: an order or a panic sell that the keeper closed is not one.
+
+The answer carries these notes where they apply:
+
+- "This is the approval alone, of exactly the amount, to IBEX's zap. Send it with the nonce in `summary.nonce` and no
+  other, wait until it has landed, then ask again with the same body: that answer is the sale."
+- "The sale is in the pool the position was in, of all the withdrawal paid you in that token. It fails, and sells
+  nothing, if it would pay less than `minOut` or lands after `deadline`."
+- "IBEX takes no fee on the sale. The pool's own fee is charged and is counted in `minOut` and `expectedOut`."
+- "Send each of the two transactions once. If the position was closed on ibex.farm, its page may go on offering the
+  same sale: make it in one place only."
+
 ## POST /api/v1/build/deposit
 
 Body, exactly these nine fields: `address` (your wallet), `poolId` (from the pools answer), `amount0` and
 `amount1` (decimal strings, in each token's smallest unit), `widthBps` (the band's width, 1 to 24000),
 `delaySeconds` (how long the price must stay out of the band before the keeper moves it, 0 to 604800),
 `autoRebalance`, `autoCompound`, `stake` (true or false). An amount of "0" on one side makes it a deposit of
-one token. You must already hold the tokens: this API wraps no ETH and swaps nothing.
+one token. You must already hold the tokens: this API wraps no ETH. The only swap it
+builds is the sale after a withdrawal.
 
 Answers the approvals your wallet still lacks, then the deposit. A first deposit is two round trips:
 

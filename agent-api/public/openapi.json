@@ -1684,6 +1684,371 @@
     }
    }
   },
+  "/api/v1/build/zap-out": {
+   "post": {
+    "operationId": "buildZapOut",
+    "summary": "After a withdrawal has landed: the approval and then, asked again, the sale of one of the two tokens it paid for the other. One unsigned transaction an answer. Never kept.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "withdrawTx",
+         "into"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "withdrawTx": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{64}$",
+          "description": "The hash of the withdrawal this wallet sent to the vault."
+         },
+         "into": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The token to end with: one of the two of the position's pool."
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "One unsigned transaction: the approval, or the sale.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "withdrawTx",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "withdrawTx": {
+           "type": "string"
+          },
+          "chain": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime",
+            "source"
+           ],
+           "properties": {
+            "status": {
+             "const": "ok"
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer",
+             "description": "Seconds."
+            },
+            "source": {
+             "type": "string",
+             "enum": [
+              "publicnode",
+              "official"
+             ]
+            }
+           }
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,17})$"
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "step",
+            "positionId",
+            "poolId",
+            "pool",
+            "sell",
+            "buy",
+            "amountIn",
+            "tick",
+            "averageTick",
+            "poolFeePips",
+            "liquidity",
+            "nonce",
+            "minOut",
+            "expectedOut",
+            "deadline",
+            "notes"
+           ],
+           "properties": {
+            "step": {
+             "type": "string",
+             "enum": [
+              "approval",
+              "sale"
+             ]
+            },
+            "positionId": {
+             "type": "string"
+            },
+            "poolId": {
+             "type": "string"
+            },
+            "pool": {
+             "type": "string"
+            },
+            "sell": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "buy": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "amountIn": {
+             "type": "string",
+             "description": "All the withdrawal paid in the token sold, in its smallest unit."
+            },
+            "tick": {
+             "type": "integer"
+            },
+            "averageTick": {
+             "type": "integer"
+            },
+            "poolFeePips": {
+             "type": "integer",
+             "description": "The pool's fee in hundredths of a basis point."
+            },
+            "liquidity": {
+             "type": "string"
+            },
+            "nonce": {
+             "type": [
+              "integer",
+              "null"
+             ],
+             "description": "On an approval: the only nonce to send it with."
+            },
+            "minOut": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "expectedOut": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "deadline": {
+             "type": [
+              "integer",
+              "null"
+             ],
+             "description": "Seconds."
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "type": "object",
+           "required": [
+            "estimate",
+            "baseFeeWei",
+            "needWei",
+            "balanceWei"
+           ],
+           "properties": {
+            "estimate": {
+             "type": "string",
+             "description": "Gas units, the least that worked at that block. Send about half as much again."
+            },
+            "baseFeeWei": {
+             "type": "string"
+            },
+            "needWei": {
+             "type": "string"
+            },
+            "balanceWei": {
+             "type": "string"
+            }
+           }
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the named fields."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: the hash is not a withdrawal this wallet sent to the vault, is not known yet or is over 24 hours old, its pool is not in the list, there is nothing to sell, the wallet no longer holds the amount or has sent another transaction since, the price is away from its average, the sale would move it more than 3%, or something could not be read. No transaction."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
   "/api/v1/build/deposit": {
    "post": {
     "operationId": "buildDeposit",

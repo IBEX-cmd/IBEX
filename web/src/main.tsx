@@ -6,6 +6,7 @@ import Docs from './Docs'
 import Pools from './Pools'
 import Suggest from './Suggest'
 import ListPool from './ListPool'
+import NewVersion from './NewVersion'
 import { captureRef } from './referral'
 import { appViewKey, parseDepositLink, parseWatchLink } from './agentlink'
 import './index.css'
@@ -99,4 +100,4 @@ addEventListener('vite:preloadError', () => {
   location.reload()
 })
 
-createRoot(document.getElementById('root')!).render(<StrictMode><Boundary><Router /></Boundary></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><Boundary><Router /></Boundary><NewVersion /></StrictMode>)

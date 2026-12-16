@@ -141,5 +141,43 @@ check('the selectors are all different', new Set(Object.values(SELECTORS)).size 
     check(`a response is refused: ${what}`, throws(f))
 }
 
+// --- the sale after a withdrawal: the one transaction to the zap and its approval, each alone, and only in an answer
+// that was told the pool, the token and the amount
+{
+  const { zapTx, zapApproveTx } = await import('./lib/build.js'), { ZAP, ZAP_ROUTERS } = await import('./lib/addresses.js')
+  const ME = '0x' + '5a'.repeat(20), W = (v) => BigInt(v).toString(16).padStart(64, '0')
+  const names = POOLS.map((p) => [low(p.token0), low(p.token1)].sort().join() + p.venue + (p.venue === 'uni' ? p.uniFee : p.tickSpacing))
+  check('no two pools of the list have one name at the zap', new Set(names).size === POOLS.length)
+  let bad1 = 0
+  for (const p of POOLS) for (const token of [p.token0, p.token1]) {
+    const t = zapTx({ poolId: p.poolId, token, amount: 77n, minOut: 5n, deadline: 1_797_000_600 }), d = shapeOf(t)
+    if (t.to !== ZAP || t.value !== '0' || d.call !== 'zap' || d.poolId !== p.poolId || d.token !== low(token) || d.amount !== 77n || d.minOut !== 5n || d.into === d.token) bad1++
+    const a = zapApproveTx(token, 77n)
+    if (shapeOf(a).spender !== ZAP || a.to !== token) bad1++
+    if (throws(() => responseShape([t], ME, undefined, { poolId: p.poolId, token, amount: 77n })) || throws(() => responseShape([a], ME, undefined, { poolId: p.poolId, token, amount: 77n }))) bad1++
+  }
+  check('every pool of the list, both tokens: the sale and its approval are in the table and name that pool', bad1 === 0, String(bad1))
+  const U = POOLS.find((p) => p.venue === 'up'), V = POOLS.find((p) => p.venue === 'uni')
+  const mk = (p, o = {}) => zapTx({ poolId: p.poolId, token: p.token0, amount: 77n, minOut: 5n, deadline: 1_797_000_600, ...o })
+  const z = mk(U), v = mk(V), sale = { poolId: U.poolId, token: U.token0, amount: 77n }, addr = (a) => low(a).slice(2).padStart(64, '0')
+  for (const [what, f] of Object.entries({ 'a sale of 0': () => mk(U, { amount: 0n }), 'a sale of everything there is': () => mk(U, { amount: MAX_UINT }), 'no minimum': () => mk(U, { minOut: 0n }), 'no deadline': () => mk(U, { deadline: 0 }),
+    'a token outside the pool': () => mk(U, { token: TOKEN_LIST.find((t) => low(t) !== low(U.token0) && low(t) !== low(U.token1)) }), 'a pool outside the list': () => mk({ ...U, poolId: '0x' + 'ab'.repeat(32) }),
+    'an approval of 0 to the zap': () => zapApproveTx(U.token0, 0), 'an unlimited approval to the zap': () => zapApproveTx(U.token0, MAX_UINT), 'an approval to the zap on a stranger\'s token': () => zapApproveTx('0x' + '11'.repeat(20), 5) }))
+    check(`refused: ${what}`, throws(f))
+  for (const [what, t] of Object.entries({ 'a sale with a value': { ...z, value: '1' }, 'a sale sent to the vault': { ...z, to: DIAMOND }, 'a sale sent to the router': { ...z, to: ZAP_ROUTERS.up.router }, 'the zap in lower case': { ...z, to: low(ZAP) },
+    'a stranger\'s token sold': setWord(z, 0, addr(ME)), 'a stranger\'s token bought': setWord(z, 1, addr(ME)), 'a token sold for itself': setWord(z, 1, z.data.slice(10, 74)), 'a part swapped': setWord(z, 3, W(76)), 'nothing swapped': setWord(z, 3, W(0)),
+    'the other venue\'s kind': setWord(z, 4, W(2)), 'no kind': setWord(z, 4, W(0)), 'the other venue\'s router': setWord(z, 5, addr(ZAP_ROUTERS.uni.router)), 'a stranger\'s router': setWord(z, 5, addr(ME)), 'dirt above the router': setWord(z, 5, 'ff' + addr(ZAP_ROUTERS.up.router).slice(2)),
+    'another spacing': setWord(z, 6, W(U.tickSpacing + 1)), 'a negative spacing': setWord(z, 6, 'f'.repeat(64)), 'a Uniswap sale by its spacing': setWord(v, 6, W(V.tickSpacing)), 'a minimum of 0': setWord(z, 7, W(0)), 'a deadline past 2100': setWord(z, 8, W(4_102_444_801n)), 'a tenth word': { ...z, data: z.data + W(0) },
+    'a withdrawal sent to the zap': { ...withdrawTx(53), to: ZAP }, 'setRouter on the zap': { ...z, data: '0xc3c64674' + addr(ME) + W(1) }, 'a transfer on the zap': { ...z, data: '0xa9059cbb' + addr(ME) + W(5) }, 'an approval with the router as spender': setWord(zapApproveTx(U.token0, 5), 0, addr(ZAP_ROUTERS.up.router)) }))
+    check(`outside the table: ${what}`, throws(() => shapeOf(t)))
+  const ap = zapApproveTx(U.token0, 77n), dep2 = depositTx({ poolId: U.poolId, amount0: 77, amount1: 7, ...ok })
+  for (const [what, f] of Object.entries({ 'a sale that no endpoint named': () => responseShape([z], ME), 'an approval to the zap that no endpoint named': () => responseShape([ap], ME), 'the approval and the sale together': () => responseShape([ap, z], ME, undefined, sale),
+    'an approval to the zap before a deposit': () => responseShape([ap, dep2], ME), 'an approval to the vault before a sale': () => responseShape([approveTx(U.token0, 77n), z], ME, undefined, sale), 'an approval to the vault as the sale\'s': () => responseShape([approveTx(U.token0, 77n)], ME, undefined, sale),
+    'a sale in another pool': () => responseShape([v], ME, undefined, sale), 'a sale of the other token': () => responseShape([mk(U, { token: U.token1 })], ME, undefined, sale), 'a sale of one more': () => responseShape([mk(U, { amount: 78n })], ME, undefined, sale), 'an approval of one more': () => responseShape([zapApproveTx(U.token0, 78n)], ME, undefined, sale),
+    'a withdrawal as a sale': () => responseShape([withdrawTx(53)], ME, undefined, sale), 'a sale with a null for what it is': () => responseShape([z], ME, undefined, null), 'a sale whose pool is not in the list': () => responseShape([z], ME, undefined, { ...sale, poolId: '0x' + 'ab'.repeat(32) }), 'two sales': () => responseShape([z, z], ME, undefined, sale) }))
+    check(`a response is refused: ${what}`, throws(f))
+  check('the zap is in no transaction but these two', all.every((t) => !(t.to + t.data).toLowerCase().includes(low(ZAP).slice(2))))
+}
+
 console.log(bad ? `${bad} of ${n} checks FAILED` : `ALL ${n} CHECKS PASSED`)
 process.exit(bad ? 1 : 0)

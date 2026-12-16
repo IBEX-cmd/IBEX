@@ -1719,9 +1719,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             </span>
           ) : (
             <span className="dim recnote">
-              {shape === STRATEGY_CURVE && <>{shells} nested band{shells === 1 ? '' : 's'} centred on the price, each twice as wide as the last, the core holding
-                the largest share ({CURVE_WEIGHTS[shells].map((w) => w / 100).join(' / ')}%). Both tokens; once the price leaves the core the vault
-                re-cuts the whole group around the price — centred again while it still holds enough of both, hugging the price on one side once it
+              {shape === STRATEGY_CURVE && <>{shells === 1 ? 'One band centred on the price. ' : <>{shells} nested bands centred on the price, each twice as wide as the last. The core is
+                offered the largest share of your amounts ({CURVE_WEIGHTS[shells].map((w) => w / 100).join(' / ')}%). </>}Both tokens; once the price leaves {shells === 1 ? 'it' : 'the core'} the vault
+                re-cuts {shells === 1 ? 'it' : 'the whole group'} around the price — centred again while it still holds enough of both, hugging the price on one side once it
                 is mostly one token. </>}
               {shape === STRATEGY_BIDASK && <>A bid below the price (holds {quote.symbol}) and an ask above it (holds {base.symbol}),
                 the price&apos;s own step left empty between them. Your {quote.symbol} is the bid, your {base.symbol} is the ask. Once the price
@@ -1736,7 +1736,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               {preview && preview.length > 0 && (
                 <>
                   at today&apos;s price it mints{' '}
-                  {preview.map((r, i) => <span key={i}>{i > 0 && ' · '}{span(r)}{shape === STRATEGY_CURVE && r.weightBps > 0 && ` (${r.weightBps / 100}%)`}</span>)}
+                  {preview.map((r, i) => <span key={i}>{i > 0 && ' · '}{span(r)}</span>)}
                   {shape === STRATEGY_LIMIT && <> — fills at {priceAt(contractSell ? preview[0].upper : preview[0].lower)}</>}
                   . the vault places it on the 5-minute average price, so an edge can sit one step off. what the shape cannot hold comes straight back.
                 </>
@@ -4152,7 +4152,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                                 : 'order'}</span>
                               <span className="dim">{plo.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(plo) })} – {phi.toLocaleString(undefined, { maximumFractionDigits: pricePrecision(phi) })}</span>
                               <span className={holds ? 'ok' : 'dim'}>{holds ? 'Holds the price' : (st.tick < r.lower) !== quoteInToken0(vp) ? 'Above the price' : 'Below the price'}</span>
-                              <span className="dim">{share != null ? `${share.toFixed(0)}% of value` : '…'}{!tail && p.strategy === STRATEGY_CURVE && ` · target ${r.weightBps / 100}%`}</span>
+                              <span className="dim">{share != null ? `${share.toFixed(0)}% of value` : '…'}{!tail && p.strategy === STRATEGY_CURVE && ` · offered ${r.weightBps / 100}%`}</span>
                               {vp.gauged && (r.staked ? <span className="chip on">Staked</span>
                                 : choiceKnown(p) && p.stakingEnabled !== false ? <span className="chip warn" title="the gauge does not hold this range, so it earns no emissions — Stake in gauge below stakes every range">Not staked</span>
                                 : null)}
@@ -4178,9 +4178,14 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                         )}
                         {vp.gauged && p.staked && p.stakingEnabled !== false && (
                           <button className="act" disabled={!!busy}
-                            onClick={() => run(`Claiming #${p.id}`, () => sendTx({
-                              ...VAULT2_TARGET, functionName: 'claimStakingRewards', args: [p.id],
-                            }))}>Claim rewards</button>
+                            onClick={() => run(`Claiming #${p.id}`, async () => {
+                              const claim = { ...VAULT2_TARGET, functionName: 'claimStakingRewards', args: [p.id] } as const
+                              // the call answers what it would pay, and runs at 0 too: that would only cost gas. When it
+                              // cannot be read, sendTx's own simulation says what is wrong
+                              const pays = await client.simulateContract({ ...claim, account: p.owner }).then((r) => r.result as bigint, () => null)
+                              if (pays === 0n) throw new Error('This claim would pay nothing right now, so nothing was sent.')
+                              await sendTx(claim)
+                            })}>Claim rewards</button>
                         )}
                         {vp.gauged && choiceKnown(p) && (
                           <button className="act ghosted" disabled={!!busy}
@@ -4317,11 +4322,24 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                                         finally { await refreshRef.current().catch(() => {}) }
                                       })
                                     : run(`Withdrawing #${p.id}`, () => withdrawTx())).then(() => setConfirmW(null))}>{(isLimit ? 'Confirm cancel — settles what it holds to your wallet' : 'Confirm withdraw — closes position') + (end ? ` into ${end.symbol}` : '') + closeNote(vp.poolId)}</button>
+                                <button className="act ghosted" disabled={!!busy} onClick={() => setConfirmW(null)}>Back</button>
                               </>
                             )
                           })()
-                          : <button className="act ghosted" disabled={!!busy}
-                              onClick={() => { setConfirmW(pk(p)); askExitWaived(vp.poolId) }}>{isLimit ? 'Cancel order' : 'Close position'}</button>}
+                          : (() => {
+                            // the same confirmation either way: "into one token" opens it with the pool's
+                            // quote token chosen (the dropdown there still offers the other and both)
+                            const open = (into: string) => { setEndTok({ ...endTok, [pk(p)]: into }); setConfirmW(pk(p)); askExitWaived(vp.poolId) }
+                            const choices = isLimit ? [] : endTokenChoices(vp, isCuratedToken)
+                            const quote = (quoteInToken0(vp) ? vp.token0 : vp.token1).addr.toLowerCase()
+                            const into = choices.find((t) => t.addr.toLowerCase() === quote) ?? choices[0]
+                            return (
+                              <>
+                                <button className="act ghosted" disabled={!!busy} onClick={() => open('')}>{isLimit ? 'Cancel order' : 'Close position'}</button>
+                                {into && <button className="act ghosted" disabled={!!busy} onClick={() => open(into.addr)}>Close into one token</button>}
+                              </>
+                            )
+                          })()}
                       </div>
                     )}
                     {/* the outcome of a card's own action, on the card: the page-level line sits at

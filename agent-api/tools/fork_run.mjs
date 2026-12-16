@@ -4,7 +4,8 @@
 // build: it needs anvil and FORK_RPC (never printed). Its command and exit code go into the commit message.
 //   FORK_RPC=… node agent-api/tools/fork_run.mjs      (from the repository's root)
 import { spawn, execFileSync } from 'node:child_process'
-import { readAndSimulate } from '../lib/rpc.js'
+import { readAndSimulate, readTxAndSimulate } from '../lib/rpc.js'
+import { zapOutAnswer } from '../lib/zap_build.js'
 import { withdrawAnswer } from '../lib/withdraw_build.js'
 import { depositAnswer, TOP_UP_WEI } from '../lib/deposit_build.js'
 import { addFundsAnswer } from '../lib/funds_build.js'
@@ -18,7 +19,7 @@ import { quoteIs0, roles } from '../lib/orient.js'
 import { sqrtRatioAtTick } from '../lib/ticks.js'
 import { decodePosition, decodeStop } from '../lib/positions_read.js'
 import { responseShape, shapeOf } from '../lib/build.js'
-import { DIAMOND, GAS_BANK } from '../lib/addresses.js'
+import { DIAMOND, GAS_BANK, ZAP, ZAP_ROUTERS } from '../lib/addresses.js'
 import { POOLS, TOKENS } from '../lib/pools.js'
 
 const FORK = process.env.FORK_RPC
@@ -46,10 +47,88 @@ try {
   const send2 = (who, tx) => JSON.parse(execFileSync('cast', ['send', tx.to, tx.data, '--gas-limit', gasFor(who, tx), '--value', tx.value, '--from', who, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
   const send = (who, tx) => JSON.parse(execFileSync('cast', ['send', tx.to, tx.data, '--gas-limit', gasFor(who, tx), '--from', who, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
 
-  // --- withdraw: the first open position found from the newest down, owned by a wallet, in a pool of the list
+  // --- the sale after a withdrawal (docs/design_agent_zap_out.md): four positions, an up. and a Uniswap V3 pool, each
+  // closed into each of its tokens through the API alone
+  {
+    const sym = (a) => TOKENS[a].symbol, rdTx = (ask, stages, sims) => readTxAndSimulate(ask, stages, sims, here), quiet = { stdio: 'ignore' }
+    const deepest = (venue) => POOLS.filter((p) => p.venue === venue && sym(p.token0) === 'WETH' && sym(p.token1) === 'USDG').map((p) => ({ p, liq: BigInt(cast('call', p.pool, 'liquidity()(uint128)').split(' ')[0]) })).sort((a, b) => (a.liq < b.liq ? 1 : -1))[0].p
+    const again = async (f) => { let a = await f(); for (let i = 0; i < 4; i++) { fresh(); a = await f(); if (!/chain could not be read|could not be simulated/.test(a.body.error ?? '')) break } return a }
+    const cases = []
+    for (const [k, P] of [deepest('up'), deepest('uni')].entries()) for (const [j, into] of [P.token1, P.token0].entries()) {
+      const ME = '0x00000000000000000000000000000000000a7' + (10 * (k + 1) + j) + '0'
+      for (const x of [ME, P.pool]) { rpc('anvil_impersonateAccount', x); rpc('anvil_setBalance', x, '0x21E19E0C9BAB2400000') }
+      const sq = BigInt(cast('call', P.pool, 'slot0()(uint160)').split(' ')[0].split('\n')[0]), A0 = 3n * 10n ** 16n, A1 = (A0 * sq * sq) >> 192n
+      // twice what is offered: the wallet holds both tokens besides, and none of that may be sold
+      for (const [t, v] of [[P.token0, A0], [P.token1, A1]]) execFileSync('cast', ['send', t, 'transfer(address,uint256)', ME, (v * 2n).toString(), '--from', P.pool, '--unlocked', '--rpc-url', L], quiet)
+      const body = { address: ME, poolId: P.poolId, amount0: A0.toString(), amount1: A1.toString(), widthBps: 1000, delaySeconds: 900, autoRebalance: true, autoCompound: false, stake: false }
+      let d
+      for (let i = 0; i < 20; i++) {
+        d = await again(() => depositAnswer(body, { readAndSimulate: read }))
+        if (d.body.transactions?.length && (d.status === 422 || d.body.transactions.length > 1)) { for (const t of d.status === 422 ? d.body.transactions : d.body.transactions.slice(0, -1)) send2(ME, t); continue }
+        if (d.status === 200 || d.body.simulation?.error !== 'TWAPSpotDivergence()') break
+        console.log('      the price is away from its average: waiting 30 s'); await new Promise((r) => setTimeout(r, 30_000))
+      }
+      if (d.status !== 200) throw new Error('the deposit for the sale was refused: ' + d.body.error)
+      const id = Number(cast('call', DIAMOND, 'nextPositionId()(uint256)')); send2(ME, d.body.transactions[0])
+      cases.push({ P, into, ME, id, sell: into === P.token1 ? P.token0 : P.token1, what: `${P.venue}, into ${sym(into)}` })
+    }
+    console.log('      a position cannot be closed in its first minute: waiting a real one'); await new Promise((r) => setTimeout(r, 62_000))
+    for (const [k, c] of cases.entries()) {
+      const { P, ME, sell, into, what } = c, before = bal(sell, ME)
+      fresh(); const w = await again(() => withdrawAnswer({ address: ME, positionId: String(c.id) }, { readAndSimulate: read }))
+      const hash = send2(ME, w.body.transactions[0]).transactionHash, paid = bal(sell, ME) - before, nonce = Number(cast('nonce', ME))
+      const ask = (o = {}) => again(() => zapOutAnswer({ address: ME, withdrawTx: hash, into, ...o }, { readTxAndSimulate: rdTx }))
+      let a = await ask()
+      if (a.status !== 200) throw new Error(`${what}: the approval was refused: ` + JSON.stringify(a.body))
+      const ap = a.body.transactions[0]
+      check(`${what}: first the approval alone, of what the withdrawal's event says it paid, with its nonce`, a.body.transactions.length === 1 && shapeOf(ap).spender === ZAP && shapeOf(ap).amount <= paid && shapeOf(ap).amount > paid * 99n / 100n && a.body.summary.nonce === nonce && a.body.simulation.status === 'ok', `${shapeOf(ap).amount} of ${paid}, nonce ${a.body.summary.nonce}`)
+      check('into a token of another pool: refused', (await ask({ into: POOLS.map((p) => p.token1).find((t) => t !== P.token0 && t !== P.token1) })).status === 422)
+      check('another wallet with this hash: refused', /not a withdrawal your address sent/.test((await ask({ address: '0x000000000000000000000000000000000000dEaD' })).body.error))
+      if (k === 1) {
+        // something else is sent first, under a larger old allowance: no approval is built any more
+        execFileSync('cast', ['send', sell, 'approve(address,uint256)', ZAP, (shapeOf(ap).amount * 2n).toString(), '--from', ME, '--unlocked', '--rpc-url', L], quiet)
+        a = await ask(); check(`${what}: another transaction was sent first: refused, with that reason`, a.status === 422 && /this very sale/.test(a.body.error) && a.body.transactions === undefined, a.body.error)
+        send2(ME, ap)   // the wallet sets the exact allowance itself: the sale is then built
+      }
+      const sendAp = () => execFileSync('cast', ['send', ap.to, ap.data, '--nonce', String(a.body.summary.nonce), '--from', ME, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      if (k !== 1) check('the approval succeeded with the nonce named', JSON.parse(sendAp()).status === '0x1' && BigInt(cast('call', sell, 'allowance(address,address)(uint256)', ME, ZAP).split(' ')[0]) === shapeOf(ap).amount)
+      const late = ap; const copy = () => { try { execFileSync('cast', ['send', late.to, late.data, '--nonce', String(nonce), '--from', ME, '--unlocked', '--rpc-url', L], { stdio: 'ignore', timeout: 8000 }); return true } catch { return false } }
+      if (k === 0) execFileSync('cast', ['send', sell, 'transfer(address,uint256)', ZAP, '1', '--from', ME, '--unlocked', '--rpc-url', L], quiet)   // 1 wei left at the zap must block nothing
+      if (k === 3) {
+        // the tokens moved away, then back
+        const all = bal(sell, ME), move = (from, to, v) => execFileSync('cast', ['send', sell, 'transfer(address,uint256)', to, v.toString(), '--from', from, '--unlocked', '--rpc-url', L], quiet)
+        move(ME, P.pool, all); a = await ask(); check(`${what}: the tokens are gone: refused`, a.status === 422 && /no longer hold/.test(a.body.error) && a.body.transactions === undefined, a.body.error); move(P.pool, ME, all)
+      }
+      a = await ask()
+      if (a.status !== 200) throw new Error(`${what}: the sale was refused: ` + JSON.stringify(a.body))
+      const t = a.body.transactions[0], s = shapeOf(t), b = [bal(sell, ME), bal(into, ME)]
+      check(`${what}: then the sale alone, of exactly that amount, simulation ok`, a.body.transactions.length === 1 && s.call === 'zap' && s.amount === shapeOf(ap).amount && a.body.simulation.status === 'ok' && a.body.summary.step === 'sale')
+      if (k === 3) {
+        // the same sale is refused while the pool is pushed past 1% of its average
+        const r = ZAP_ROUTERS[P.venue].router, push = 3000n * 10n ** 18n, pool = P.pool, spot = Number(cast('call', pool, 'slot0()(uint160,int24)').split('\n')[1].split(' ')[0]), target = sqrtRatioAtTick(spot - 130)
+        const whale = '0x00000000000000000000000000000000000a7990'; rpc('anvil_impersonateAccount', whale); rpc('anvil_setBalance', whale, '0x21E19E0C9BAB2400000')
+        execFileSync('cast', ['send', P.token0, 'deposit()', '--value', push.toString(), '--from', whale, '--unlocked', '--rpc-url', L], quiet)
+        execFileSync('cast', ['send', P.token0, 'approve(address,uint256)', r, push.toString(), '--from', whale, '--unlocked', '--rpc-url', L], quiet)
+        execFileSync('cast', ['send', r, 'exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))', `(${P.token0},${P.token1},${P.uniFee},${whale},${push},0,${target})`, '--gas-limit', '12000000', '--from', whale, '--unlocked', '--rpc-url', L], quiet)
+        a = await ask(); check(`${what}: the pool pushed 130 ticks: refused`, a.status === 422 && /more than 1% from its/.test(a.body.error) && a.body.transactions === undefined, a.body.error)
+        // the sale built before the push: its own minimum holds or stops it, never a worse fill
+        let rc = null; try { rc = send2(ME, t) } catch { /* refused at the estimate */ }
+        check('the sale built before the push pays its minimum or sells nothing', rc?.status === '0x1' ? bal(into, ME) - b[1] >= s.minOut : bal(sell, ME) === b[0] && bal(into, ME) === b[1], rc ? `${bal(into, ME) - b[1]} of ${s.minOut}` : 'it would have failed')
+        continue
+      }
+      const rc = send2(ME, t), got = bal(into, ME) - b[1]
+      check(`${what}: sold exactly the amount, what arrived is the forecast and at least the minimum, within the gas estimate`, rc.status === '0x1' && b[0] - bal(sell, ME) === s.amount - (k === 0 ? 1n : 0n) && got === BigInt(a.body.summary.expectedOut) && got >= s.minOut && BigInt(rc.gasUsed) <= BigInt(a.body.gas.estimate), `sold ${b[0] - bal(sell, ME)}, got ${got}, minimum ${s.minOut}, gas ${BigInt(rc.gasUsed)} of ${a.body.gas.estimate}`)
+      check('a late copy of the approval cannot land: its nonce is used', copy() === false && BigInt(cast('call', sell, 'allowance(address,address)(uint256)', ME, ZAP).split(' ')[0]) === 0n)
+      let second = true; try { send2(ME, t) } catch { second = false }
+      check('a second copy of the sale fails', second === false)
+      a = await ask(); check(`${what}: asked again after the sale: refused, nothing to send`, a.status === 422 && /this very sale/.test(a.body.error) && a.body.transactions === undefined, a.body.error)
+    }
+  }
+
+  // --- withdraw: the first open position found from the newest down (all of them: they are few), owned by a wallet, in a pool of the list
   const next = Number(cast('call', DIAMOND, 'nextPositionId()(uint256)'))
   let done = false
-  for (let id = next - 1; id > 0 && id > next - 60 && !done; id--) {
+  for (let id = next - 1; id > 0 && !done; id--) {
     const owner = '0x' + cast('call', DIAMOND, 'getPosition(uint256)', String(id)).slice(2 + 64 + 24, 2 + 128)
     if (/^0x0{40}$/.test(owner)) continue
     fresh()
@@ -574,7 +653,9 @@ try {
         check('a claim of every range: simulation ok, paid at least the sum the answer gave', a.status === 200 && a.body.simulation.status === 'ok' && a.body.summary.inGauge === true && BigInt(a.body.summary.pendingRewards) > 0n && send2(WHO, a.body.transactions[0]).status === '0x1' && bal(rt, WHO) - r0 >= BigInt(a.body.summary.pendingRewards), a.body.error ?? `forecast ${a.body.summary.pendingRewards}, paid ${bal(rt, WHO) - r0}`)
         // one range taken out of the gauge behind the vault's back: neither all nor none
         rpc('anvil_impersonateAccount', DIAMOND); rpc('anvil_setBalance', DIAMOND, '0x8AC7230489E80000')
-        execFileSync('cast', ['send', P.rewardAdapter, 'unstake(uint256)', String(pos(curve.id).ranges[1].tokenId), '--from', DIAMOND, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+        // not at the bare estimate, which can starve the gauge's call, and its outcome is read
+        const unstakeOne = (tokenId) => { const r = JSON.parse(execFileSync('cast', ['send', P.rewardAdapter, 'unstake(uint256)', String(tokenId), '--gas-limit', '3000000', '--from', DIAMOND, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })); if (r.status !== '0x1') throw new Error('the test could not take a range out of the gauge') }
+        unstakeOne(pos(curve.id).ranges[1].tokenId)
         check('the second shell is out of the gauge, the others in', staked(curve.id).join() === 'true,false,true', staked(curve.id).join())
         a = await ask(harvestAnswer, { address: WHO, positionId: String(curve.id) })
         check('a harvest then: refused, the way out named', a.status === 422 && /staking on again, or off/.test(a.body.error), a.body.error)
@@ -585,7 +666,7 @@ try {
         check('staking on puts the missing range back', a.status === 200 && a.body.summary.inGaugeBefore === 'part' && a.body.simulation.status === 'ok' && send2(WHO, a.body.transactions[0]).status === '0x1' && staked(curve.id).every(Boolean), a.body.error)
         // one side of a bid-ask in the gauge: neither side holds the price, so nothing is ever owed and no earlier gauge
         // holds the other. The vault's claim runs and pays nothing: no transaction (Auditor, 2026-12-16)
-        execFileSync('cast', ['send', P.rewardAdapter, 'unstake(uint256)', String(pos(bidAsk.id).ranges[0].tokenId), '--from', DIAMOND, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+        unstakeOne(pos(bidAsk.id).ranges[0].tokenId)
         a = await ask(claimAnswer, { address: WHO, positionId: String(bidAsk.id) })
         check('a claim that runs and pays nothing: refused, no transaction', staked(bidAsk.id).join() === 'false,true' && a.status === 422 && /pay nothing/.test(a.body.error) && a.body.simulation.status === 'ok' && a.body.transactions === undefined, a.body.error)
         a = await ask(stakingAnswer, { address: WHO, positionId: String(bidAsk.id), stake: true })

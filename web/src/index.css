@@ -1,3 +1,11 @@
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; padding: 0; min-height: 100%; background: #0b0f0d; }
 body { -webkit-font-smoothing: antialiased; }
+
+/* the "new version" line: in the page's flow at its very end, and stuck to the foot of the screen above that, so
+   it never covers the last buttons of a page */
+.newversion {
+  position: sticky; bottom: 0; z-index: 20; padding: 10px 16px; text-align: center;
+  font: 14px/1.4 system-ui, sans-serif; color: #e8efe9; background: #14201a; border-top: 1px solid #2c4436;
+}
+.newversion button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }

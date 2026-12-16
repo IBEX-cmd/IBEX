@@ -17,11 +17,12 @@ check('nothing out of scope is listed twice', new Set(OUT_OF_SCOPE.map(low)).siz
 check('pool ids are unique', new Set(POOLS.map((p) => p.poolId)).size === POOLS.length)
 check('pool addresses are unique', new Set(POOLS.map((p) => low(p.pool))).size === POOLS.length)
 const banned = new Set([...OUT_OF_SCOPE, DIAMOND, GAS_BANK].map(low))
-const KEYS = 'pool,poolId,positionAdapter,rewardAdapter,tickSpacing,token0,token1,venue'
+const KEYS = 'pool,poolId,positionAdapter,rewardAdapter,tickSpacing,token0,token1,uniFee,venue'
 for (const p of POOLS) {
   const at = p.poolId
-  check('an entry has exactly the eight fields', Object.keys(p).sort().join(',') === KEYS, at)
+  check('an entry has exactly the nine fields', Object.keys(p).sort().join(',') === KEYS, at)
   check('pool id is 32 bytes of lower-case hex', ID.test(p.poolId), at)
+  check('a Uniswap pool names its fee, an up. pool none', p.venue === 'uni' ? Number.isInteger(p.uniFee) && p.uniFee > 0 && p.uniFee <= 10_000 : p.uniFee === null, at)
   check('venue is up or uni', p.venue === 'up' || p.venue === 'uni', at)
   check("the position adapter is its venue's", p.positionAdapter === POSITION_ADAPTERS[p.venue], at)
   for (const k of ['pool', 'token0', 'token1']) check(`${k} is an address`, ADDR.test(p[k]), at)

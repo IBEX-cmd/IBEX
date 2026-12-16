@@ -93,7 +93,7 @@ export function addressHandler({ answer, keepMs, now = Date.now }) {
 
 /** The shell of a build endpoint: POST, a JSON object of at most 512 bytes whose fields are EXACTLY the ones
  *  named in `fields`, each of one fixed type: 'address' (0x and 40 hex), 'uint' (a whole number as decimal
- *  digits or a JSON integer), 'int' (the same, and it may be negative), 'bool', 'poolId' (0x and 64 hex). An unknown or missing field refuses the whole
+ *  digits or a JSON integer), 'int' (the same, and it may be negative), 'bool', 'poolId' and 'hash' (0x and 64 hex). An unknown or missing field refuses the whole
  *  request (400). No field holds free hex. `answer(values)` gives {status, body}. Callers at once with one
  *  body share one build, and a built answer of ONE transaction is kept two seconds for the same body (Auditor,
  *  2026-12-13: a build is five requests to a public RPC). Never kept: a refusal, a top-up, an answer with
@@ -108,6 +108,7 @@ const FIELD = {
   int: (v) => (typeof v === 'string' && /^(0|-?[1-9][0-9]{0,6})$/.test(v)) || (typeof v === 'number' && Number.isSafeInteger(v) && !Object.is(v, -0)),
   bool: (v) => typeof v === 'boolean',
   poolId: (v) => typeof v === 'string' && /^0x[0-9a-fA-F]{64}$/.test(v),
+  hash: (v) => typeof v === 'string' && /^0x[0-9a-fA-F]{64}$/.test(v),
   side: (v) => v === 'sell' || v === 'buy',
   shape: (v) => v === 'curve' || v === 'bidAsk',
 }

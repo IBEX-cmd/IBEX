@@ -1,5 +1,5 @@
-// The vault's and the gas bank's custom errors by selector, so a simulation's revert can be named. WRITTEN from
-// the contracts' sources (contracts/src/v2, IbexGasBank.sol); crosscheck.mjs holds each against cast.
+// The vault's and the gas bank's custom errors by selector, and the zap's, so a simulation's revert can be named. WRITTEN from
+// the contracts' sources (contracts/src/v2, IbexGasBank.sol, IbexZap.sol); crosscheck.mjs holds each against cast.
 // A revert whose selector is not here is given by its selector alone: revert TEXT is never passed on.
 export const ERRORS = {
   '0xbe714868': 'AlreadyInGauge()',
@@ -91,4 +91,10 @@ export const ERRORS = {
   '0xd92e233d': 'ZeroAddress()',
   '0x56316e87': 'ZeroDeposit()',
   '0xf4791324': 'ZeroLiquidityMinted()',
+  '0xc219ef2c': 'NothingIn()',
+  '0x636dfc38': 'Overspent(uint256,uint256)',
+  '0x274f67d4': 'Residue(address,uint256)',
+  '0xc665406f': 'RouterNotAllowed(address)',
+  '0x4326c980': 'SwapTooLarge()',
+  '0xebca09eb': 'Undersold(uint256,uint256)',
 }

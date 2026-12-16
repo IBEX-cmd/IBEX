@@ -199,7 +199,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 10,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "49d4d745c7d4cb9bcaf7fa25e543043e1a723ca874f7ce5cf6dd514decc02b1e",
@@ -209,7 +210,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 1,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 100
   },
   {
     "poolId": "3cbc03f06ce84be2ffca6dc1272dab8afbb03ecc2fa56613374e277319cb1783",
@@ -219,7 +221,8 @@ const LIST = [
     "token1": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "05116b38f0efd3e6287840df9445aa0223645e387606d9a70f20d2c073f579bf",
@@ -229,7 +232,8 @@ const LIST = [
     "token1": "0xE3FA12dA7fa026B21817f16622E8AE48fA785166",
     "tickSpacing": 2000,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "f68f5b39485eec214ae0fc246a183d9f15eb841ca1a0977fcabf5f3a4fa22071",
@@ -239,7 +243,8 @@ const LIST = [
     "token1": "0xe934e36A439C94017B64a3FecE66AF12099aBF50",
     "tickSpacing": 2000,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "414e0011544e74768f0c40d6114f5a8953068c20fca10c8ce896aa75406752cd",
@@ -249,7 +254,8 @@ const LIST = [
     "token1": "0xc2362AfF2A2a4CC1f48cF3Dab2C4e2605eb94BA3",
     "tickSpacing": 2000,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "a1189dcebd227cd2b23512acb49ab5c97f6bf576b53bb315de85ce3313860643",
@@ -259,7 +265,8 @@ const LIST = [
     "token1": "0x57C0E45cB534413D1C20A4240955d6bB250BB4F1",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "9535983d469bbc523fc2514dce36f05c504ff2166f03b1b3093e91a984fb3b3f",
@@ -269,7 +276,8 @@ const LIST = [
     "token1": "0xe934e36A439C94017B64a3FecE66AF12099aBF50",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "ec28fdf2f654f9fe3111a97a08bdeb8297f451da2009161caca4e1d403f53566",
@@ -279,7 +287,8 @@ const LIST = [
     "token1": "0xe934e36A439C94017B64a3FecE66AF12099aBF50",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "c93c49d8dcf13305616879bb0908af638cf7264ebc92e7c1bb1fe5863376b743",
@@ -289,7 +298,8 @@ const LIST = [
     "token1": "0x39dBED3a2bd333467115dE45665cC57F813C4571",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "f98e11b9e2f8565840a34fa74f4cab6fa68ea562172135e0a52677f7b8558d1d",
@@ -299,7 +309,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 60,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "54eafae2af35f44f7ab6265043861c22ca9ac341a8e0962c74d02bc6154eb8b4",
@@ -309,7 +320,8 @@ const LIST = [
     "token1": "0x45242320DBB855EeA8Fd36804C6487E10E97FCF9",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "ee164f95d8baf9949771afd68ea1b69a3fc32f482661fba6a2d2ea94d440162d",
@@ -319,7 +331,8 @@ const LIST = [
     "token1": "0x2E8c31162b855A2ffa90F6F8634643Ad6F111e18",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "9030653ec7e84c47377ada3b8cdb8619382594b2ac76f73b25fc403750474f64",
@@ -329,7 +342,8 @@ const LIST = [
     "token1": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
     "tickSpacing": 10,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 500
   },
   {
     "poolId": "0f219e2f85df401a5ed5a84eb12bbb16e06656b2c1cf00f5fdd19cd9efbbd51f",
@@ -339,7 +353,8 @@ const LIST = [
     "token1": "0xa30FA36Db767ad9eD3f7a60fC79526fB4d56D344",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "b67e6ff9f7a475367516518ab0e1576ef6b119990d3abdebc7bb015450551085",
@@ -349,7 +364,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 10,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 500
   },
   {
     "poolId": "68c428fbb45d77f745003101f9e505d50288eec246dede22b6fbc0878afc5bb3",
@@ -359,7 +375,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "649685534ef3e7fdd7f458a75f4e7148246a5195b5272ea5910d3abf4e6fb426",
@@ -369,7 +386,8 @@ const LIST = [
     "token1": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "58fbed2960ab0ba84749ccca5d74cfad224ae213dc3f80e5a2c48ab4e9c0c1c2",
@@ -379,7 +397,8 @@ const LIST = [
     "token1": "0xe93237C50D904957Cf27E7B1133b510C669c2e74",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "f974084e5e415d8642595760eb541d95d6def4e356ff7a7812af89a480e3be3a",
@@ -389,7 +408,8 @@ const LIST = [
     "token1": "0x232CDFc415D10b673845D83Dc02ba2eaBe7e30d1",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "1ac174ea9ba3a8f6b713db69084a84b314ac93981db192282075c6033d130657",
@@ -399,7 +419,8 @@ const LIST = [
     "token1": "0x2E8c31162b855A2ffa90F6F8634643Ad6F111e18",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "feb0ec1aba023518ff19ad0e66b7e25fa981954e2681a5b233134c0e6443e72e",
@@ -409,7 +430,8 @@ const LIST = [
     "token1": "0xD7321801CAae694090694Ff55A9323139F043B88",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "d34fd0c6999b66b245bf52b3e1c8762e4e8c207e8b97330e581573e047ac657b",
@@ -419,7 +441,8 @@ const LIST = [
     "token1": "0x385b36Ff682Ab4C76E7c37A66b96aABC466471d5",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "e1d3afd309bcacef10558527f03403b917194338ec22c96379306ea960580ac5",
@@ -429,7 +452,8 @@ const LIST = [
     "token1": "0x39dBED3a2bd333467115dE45665cC57F813C4571",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "98f692f175b22c089e549efaddcc38251e11a211bf9820ee194ef32c38521535",
@@ -439,7 +463,8 @@ const LIST = [
     "token1": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "c2fde21a1ed60e44ac43da19d437e8d00387fd82632e2047b137e2001837d2ed",
@@ -449,7 +474,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "71e435df951f16c1de34e41c85e108edafe7011e7144f35dfc13fcfb5a887871",
@@ -459,7 +485,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "59a9cb264b32716e172d1a8ae8632490d10252fe8fd2c7170aa4b4b28dd4cfa6",
@@ -469,7 +496,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 10,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 500
   },
   {
     "poolId": "da89bf09963ac4ae18e28527bfcba1011d5b47f873b418272cc8149ac515810d",
@@ -479,7 +507,8 @@ const LIST = [
     "token1": "0xCEC185eB182c47d1bA1EFc84e6959e18cd620Be4",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "429d2b2f75b277c01a6d88920ec04bf241848909991c6309c96f18a6b3317eba",
@@ -489,7 +518,8 @@ const LIST = [
     "token1": "0x96765066f6a040a21EB027167D2315B707c82633",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "9c01d5019ce527e9021426b6f0dea4cdbdac68102b33ad36515caefbbe44e68f",
@@ -499,7 +529,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 10,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "cc9a06572cfc9444d006cc665db761ac41ced684feb9b33acd17eca21bf24881",
@@ -509,7 +540,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 2000,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "20a480a2458f1b4288869fb53d90458b9df79a8e22889c9abe474495a59e7db5",
@@ -519,7 +551,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "17eae64bdf5895b5b846107265120cc1f27437685e9a258cb7f4d7eb36196cf0",
@@ -529,7 +562,8 @@ const LIST = [
     "token1": "0xF0C4BF4C582cb3836e98394b1d4e7B7281101bE8",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "992d460db84bb72fd167de0c3b91f719969201a4792492cea4a763706b3d12ba",
@@ -539,7 +573,8 @@ const LIST = [
     "token1": "0xCEC185eB182c47d1bA1EFc84e6959e18cd620Be4",
     "tickSpacing": 10,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "46f63af069c4899cf9730adad7676c5db6ea53ef95aec2b667267d2588fb3724",
@@ -549,7 +584,8 @@ const LIST = [
     "token1": "0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725",
     "tickSpacing": 60,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "04007c7f35957991576c5d0ad2da1dcb6e30d21b04e868f3a9d1e30352be0f0d",
@@ -559,7 +595,8 @@ const LIST = [
     "token1": "0x0E0d2C89a5a019FE1cF762e5e33187631DACC21B",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "440c8c4e53f5cc628c5016084bf620c2b04f72e1ca380bd4b23525e06238feea",
@@ -569,7 +606,8 @@ const LIST = [
     "token1": "0xD7321801CAae694090694Ff55A9323139F043B88",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "fed026523ed862d9a6d0cbe6c7befd1aa00309decbae35944dc4ff6841974729",
@@ -579,7 +617,8 @@ const LIST = [
     "token1": "0x6245e67affA44a23077f0Ea7f981a8DC743a0c47",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "531f56bc009bd699ce56a87a0d9d09515705499d8358dd9ebeb5954289afda3b",
@@ -589,7 +628,8 @@ const LIST = [
     "token1": "0xD5f3879160bc7c32ebb4dC785F8a4F505888de68",
     "tickSpacing": 10,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 500
   },
   {
     "poolId": "0b5a9e343f866f1b1f5ae7061e0cd3131ed4d9cf3e12c30ea32185178fc794ea",
@@ -599,7 +639,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "82e37f45680130f23a0b6ae73605b21572e992d266b9d0426914c8586f9bc52e",
@@ -609,7 +650,8 @@ const LIST = [
     "token1": "0x980dcf6766FA79f5Cf0c4AAdb3ab477ff15a9619",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "7ac3b149eceea0a7617a9b3e0a0147c85c487e3e4e32d7b026994fe676f0e16b",
@@ -619,7 +661,8 @@ const LIST = [
     "token1": "0xe934e36A439C94017B64a3FecE66AF12099aBF50",
     "tickSpacing": 60,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "39f3843796a3e4b2b456cede679269c8a248761ddcadae4c608e55124cceba3d",
@@ -629,7 +672,8 @@ const LIST = [
     "token1": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
     "tickSpacing": 60,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "643a543e60d8e6e9aa9fb482102c466b0fd138076c5531bb57e9ba60d5e381d7",
@@ -639,7 +683,8 @@ const LIST = [
     "token1": "0xC9a981FEE1F9DEc688bb123ccDeCc63D0deBFC4e",
     "tickSpacing": 10,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "9e646cde4e43c2ff5c305fc1602fe2af74461491d7edb4af73f08ff7c62d336d",
@@ -649,7 +694,8 @@ const LIST = [
     "token1": "0xe93237C50D904957Cf27E7B1133b510C669c2e74",
     "tickSpacing": 60,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "6ee91b6a3b00e32c5ee4274c2fdb0025978f0fcea018d4f5288a6719ca0370b2",
@@ -659,7 +705,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 60,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "dd1649bda66fa2bdfb2a76d8a156cf305c78b7f6a8bd8d38008c4bd51364f2fc",
@@ -669,7 +716,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 10,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "cb59044af0f9a867c4f1d530877ca8aca90ab0528448f43af6beb3d2a48b2723",
@@ -679,7 +727,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 60,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "743d1108b90c741afe3838b4eab5ad59230b5db802df9e5c8bbcfbe4eccf358a",
@@ -689,7 +738,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 60,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "a4a63308b9b80df6b2b3fffb77e0a03cab321f240dd7a7348950f060b7d16d80",
@@ -699,7 +749,8 @@ const LIST = [
     "token1": "0x6330D8C3178a418788dF01a47479c0ce7CCF450b",
     "tickSpacing": 60,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "ff63079599d5c356cbddd28776eee562e212874f713abc6f16dbb8e64d6714d1",
@@ -709,7 +760,8 @@ const LIST = [
     "token1": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
     "tickSpacing": 60,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "f03c60cb5f597b1d3fb9bd734a0b214a65166ae57e763ceb07a8d8942b285a61",
@@ -719,7 +771,8 @@ const LIST = [
     "token1": "0xc72b96e0E48ecd4DC75E1e45396e26300BC39681",
     "tickSpacing": 60,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "b2e55bf0a67e8af5231d3afdd7690961b92bcb01caf7f2469e9a7629e52ec848",
@@ -729,7 +782,8 @@ const LIST = [
     "token1": "0xCceE82fE024c36fA15E1005edE3E9e4787e23D09",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "2051e738a1cd3bea8b5793843489ed1f2ec97f733453c4c414d1a6a0e695f160",
@@ -739,7 +793,8 @@ const LIST = [
     "token1": "0xC9a981FEE1F9DEc688bb123ccDeCc63D0deBFC4e",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "fd21188fd2d88b29040ed334723aef41c7fae8d1faedf6e59086487e45869878",
@@ -749,7 +804,8 @@ const LIST = [
     "token1": "0xe8ffd7e24187F72afB08d75B1bb13088A989a791",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "a0d3cf9fef08e3a66baefefc2d55a14d27153dec7c40df07ab3d662d79e40f08",
@@ -759,7 +815,8 @@ const LIST = [
     "token1": "0xe8ffd7e24187F72afB08d75B1bb13088A989a791",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "7d3a48d2aa018155ffe7dec162d6cf691b4f6b98ccbe17ac7b40fb9666017e2f",
@@ -769,7 +826,8 @@ const LIST = [
     "token1": "0xc6911796042b15d7Fa4F6CDe69e245DdCd3d9c31",
     "tickSpacing": 60,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 3000
   },
   {
     "poolId": "a53fa350322abd453864ddec7c2819c729f872e056e00b4e862df37b28829c77",
@@ -779,7 +837,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 10,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "507618bf64541c3cff1d3a5b615779bf607598100b4aaf9b0cb9fa2178e7d83f",
@@ -789,7 +848,8 @@ const LIST = [
     "token1": "0xAa07A0e9209e16aC99708C3EC70159c6eF3128A3",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "5db721c8d4bb3adb6a94dc7bf527380cbede0b783ee0320c4c022460d91651d9",
@@ -799,7 +859,8 @@ const LIST = [
     "token1": "0xAa07A0e9209e16aC99708C3EC70159c6eF3128A3",
     "tickSpacing": 100,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "b1be3cb68a02acf77d9acf3b97bda747f2e4ffd8d270029d115b50caa1525475",
@@ -809,7 +870,8 @@ const LIST = [
     "token1": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "1b7826280dcffbd175e3a9dbb1ae1f708971cb1d9c2cf4c09c51707ba34b3bba",
@@ -819,7 +881,8 @@ const LIST = [
     "token1": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "8a94772e6b89606892de13d8aaf868edeb3479f2ffd7c84af20eaa16e4be80d9",
@@ -829,7 +892,8 @@ const LIST = [
     "token1": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "e8fa9582f2e4b56596d6147e8008e95cbd31c87b1532a568cefeb316998b6fb3",
@@ -839,7 +903,8 @@ const LIST = [
     "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "f78f34d247b464d178ec152de50785a464463181929ed493c7ac52b574104ee9",
@@ -849,7 +914,8 @@ const LIST = [
     "token1": "0xab093dEF657F15dF31b33922A95e047aDd645B29",
     "tickSpacing": 100,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "e29b7bfd6f55d4f35b4f5688f5def9915a9cf71541a827ce28fc444a145c4e79",
@@ -859,7 +925,8 @@ const LIST = [
     "token1": "0xab093dEF657F15dF31b33922A95e047aDd645B29",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "7dfdab57625a75aff7daeb65cb0dcbed476405b9233bd07ff782c3c70f824850",
@@ -869,7 +936,8 @@ const LIST = [
     "token1": "0xc72F232a6869e6CF34dC06129AfFD07F8a2a246A",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "f4c3361b8081c3dff1adfdc4c34d966edaf155d3f6faff3d2f34f6998e4a0eaf",
@@ -879,7 +947,8 @@ const LIST = [
     "token1": "0xc72F232a6869e6CF34dC06129AfFD07F8a2a246A",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "a26009a3245e219a1c19e5a1bc21b998aad1d723e826874a30080ae295040921",
@@ -889,7 +958,8 @@ const LIST = [
     "token1": "0xD9dB30BB0D2b8d2eae3826A1372117E058791e18",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508"
+    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
+    "uniFee": null
   },
   {
     "poolId": "5dca63ff679f3336f42eecf6097bb5f02618367f2020fa269bda1ecc6169f1fc",
@@ -899,7 +969,8 @@ const LIST = [
     "token1": "0xD9dB30BB0D2b8d2eae3826A1372117E058791e18",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   },
   {
     "poolId": "b117b60eba3a7363d24c7fc141e9e4dae8eb91c987e8346948e9408eafa08e4c",
@@ -909,7 +980,8 @@ const LIST = [
     "token1": "0x2cC0FAC44B8252f6B10208B091aFf2c94B4da77D",
     "tickSpacing": 200,
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
-    "rewardAdapter": null
+    "rewardAdapter": null,
+    "uniFee": 10000
   }
 ]
 

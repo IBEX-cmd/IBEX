@@ -5,7 +5,8 @@
 // - every request has its own short timeout (a slow sample in the measurement took 25 s end to end);
 // - publicnode first, the official RPC second; both failed in the same minute twice in a day, so a caller
 //   must be ready for "unread", and never turns it into a zero or a guess.
-// Read calls only: eth_getBlockByNumber, eth_call and, for a build's simulation, eth_estimateGas. No key, no state.
+// Read calls only: eth_getBlockByNumber, eth_call, for a build's simulation eth_estimateGas, and for the sale after
+// a withdrawal that one transaction: its receipt, itself and the wallet's transaction count. No key, no state.
 import { MULTICALL3 } from './addresses.js'
 import { encodeAggregate3, decodeAggregate3, isHex } from './abi.js'
 
@@ -70,6 +71,30 @@ async function simulateOne(endpoint, head, sim, left, opts) {
   }
 }
 
+// One transaction, its receipt, its block's time and how many transactions `address` had sent at the head, all from
+// the endpoint the rest is read from. {known: false} when the endpoint has no receipt for the hash: it has not landed
+// there yet, or there is no such transaction. Anything that does not fit together fails the read on this endpoint.
+const HASH = /^0x[0-9a-f]{64}$/
+async function readTx(endpoint, head, { hash, address }, left, opts) {
+  const ask = (method, params) => {
+    const s = left()
+    if (!(s > 0)) throw new Error('old head')
+    return post(endpoint.url, method, params, { ...opts, timeoutMs: Math.max(1, Math.min(opts.timeoutMs, Math.ceil(s * 1000))) })
+  }
+  const [tx, rc, count] = await Promise.all([ask('eth_getTransactionByHash', [hash]), ask('eth_getTransactionReceipt', [hash]), ask('eth_getTransactionCount', [address, head.number])])
+  if (rc === null) return { known: false }
+  const low = (v) => (typeof v === 'string' ? v.toLowerCase() : v), isAddr = (v) => isHex(v) && v.length === 42
+  if (!tx || !rc || low(tx.hash) !== hash || low(rc.transactionHash) !== hash || !QUANTITY.test(tx.nonce) || !QUANTITY.test(count) || !QUANTITY.test(rc.blockNumber) || !HASH.test(low(rc.blockHash))
+    || !['0x0', '0x1'].includes(rc.status) || !isAddr(tx.from) || !(tx.to === null || isAddr(tx.to)) || !isHex(tx.input) || !Array.isArray(rc.logs)
+    || !rc.logs.every((l) => l && isAddr(l.address) && isHex(l.data) && Array.isArray(l.topics) && l.topics.every((t) => HASH.test(low(t))))) throw new Error('bad answer')
+  // a receipt from past the head this read is made at would mix two states
+  if (BigInt(rc.blockNumber) > BigInt(head.number)) throw new Error('old head')
+  const block = await ask('eth_getBlockByNumber', [rc.blockNumber, false])
+  if (!block || low(block.hash) !== low(rc.blockHash) || !QUANTITY.test(block.timestamp)) throw new Error('bad answer')
+  return { known: true, ok: rc.status === '0x1', from: low(tx.from), to: low(tx.to), input: low(tx.input), nonce: Number(BigInt(tx.nonce)), count: Number(BigInt(count)), time: Number(BigInt(block.timestamp)),
+    logs: rc.logs.map((l) => ({ address: low(l.address), topics: l.topics.map(low), data: low(l.data) })) }
+}
+
 async function readOn(endpoint, stages, opts) {
   const head = await post(endpoint.url, 'eth_getBlockByNumber', ['latest', false], opts)
   if (!head || typeof head !== 'object' || !QUANTITY.test(head.number) || !QUANTITY.test(head.timestamp)) throw new Error('bad head')
@@ -79,11 +104,12 @@ async function readOn(endpoint, stages, opts) {
   // a head from the future by more than the limit is a clock that cannot be trusted either
   if (!(age() >= -MAX_HEAD_AGE_S)) throw new Error('old head')
   const done = []
+  const txRead = opts.txOf ? await readTx(endpoint, head, opts.txOf, () => windowS - age(), opts) : undefined
   let total = 0
   for (const stage of stages) {
     // a later stage's calls depend on what an earlier one answered (a wallet's position ids, then each
     // position): all of them at the SAME block on the SAME endpoint
-    const calls = stage(done)
+    const calls = stage(done, txRead)
     if (!Array.isArray(calls) || (total += calls.length) > (opts.maxCalls ?? MAX_CALLS)) throw new Error('too many calls')
     const results = []
     const size = opts.callsARequest ?? CALLS_A_REQUEST
@@ -114,7 +140,7 @@ async function readOn(endpoint, stages, opts) {
   if (opts.sims) {
     // the head's own base fee, and each simulation at the head's number: same block, same endpoint
     out.baseFeeWei = QUANTITY.test(head.baseFeePerGas) ? BigInt(head.baseFeePerGas) : null
-    const sims = opts.sims(done, { block: out.block, blockTime: time })
+    const sims = opts.sims(done, { block: out.block, blockTime: time }, txRead)
     if (!Array.isArray(sims) || sims.length > MAX_SIMS) throw new Error('too many calls')
     out.sims = []
     for (const sim of sims) out.sims.push(await simulateOne(endpoint, head, sim, () => windowS - age(), opts))
@@ -122,12 +148,12 @@ async function readOn(endpoint, stages, opts) {
   return out
 }
 
-async function firstEndpoint(stages, { fetch, now, endpoints, timeoutMs, abortAfter, sims, maxCalls, callsARequest, sideBySide, deadlineMs = DEADLINE_MS }) {
+async function firstEndpoint(stages, { fetch, now, endpoints, timeoutMs, abortAfter, sims, maxCalls, callsARequest, sideBySide, txOf, deadlineMs = DEADLINE_MS }) {
   const reasons = []
   const endAt = now() + deadlineMs
   for (const endpoint of endpoints) {
     try {
-      return await readOn(endpoint, stages, { fetch, now, timeoutMs, abortAfter, endAt, sims, maxCalls, callsARequest, sideBySide })
+      return await readOn(endpoint, stages, { fetch, now, timeoutMs, abortAfter, endAt, sims, maxCalls, callsARequest, sideBySide, txOf })
     } catch (e) {
       // the reason is one of our own short words, matched WHOLE, or the error's name: never an upstream body or a URL
       // a revert of the head read or of the multicall itself is a failed request, as before
@@ -162,6 +188,15 @@ export async function readAndSimulate(stages, sims, { fetch = globalThis.fetch, 
   abortAfter = (ms) => AbortSignal.timeout(ms) } = {}) {
   if (!Array.isArray(stages) || stages.length === 0 || stages.length > 4 || !stages.every((f) => typeof f === 'function') || typeof sims !== 'function') throw new Error('one to four stages and the simulations')
   return firstEndpoint(stages, { fetch, now, endpoints, timeoutMs, abortAfter, sims })
+}
+
+/** readAndSimulate after ONE transaction of `address` has been read by its `hash` on the same endpoint. Every stage
+ *  and `sims` is told that read as its last argument: {known: false}, or {known: true, ok, from, to, input, nonce,
+ *  count, time, logs} in lower case, `count` being the address's transaction count at the read's block. */
+export async function readTxAndSimulate({ hash, address }, stages, sims, { fetch = globalThis.fetch, now = Date.now, endpoints = ENDPOINTS, timeoutMs = TIMEOUT_MS,
+  abortAfter = (ms) => AbortSignal.timeout(ms) } = {}) {
+  if (!HASH.test(hash) || !Array.isArray(stages) || stages.length === 0 || stages.length > 4 || !stages.every((f) => typeof f === 'function') || typeof sims !== 'function') throw new Error('a hash, one to four stages and the simulations')
+  return firstEndpoint(stages, { fetch, now, endpoints, timeoutMs, abortAfter, sims, txOf: { hash, address } })
 }
 
 /** Reads `calls` ([{to, data}]) at ONE block. Answers {status: 'ok', block, blockTime, source, results:

@@ -12,6 +12,14 @@ export const POSITION_ADAPTERS = {
   up: '0x42e6f1C48e3581998609E368CC4CF2e62c72558f',
   uni: '0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1',
 }
+// The zap (docs/design_agent_zap_out.md): the one contract besides the vault and the gas bank that a built
+// transaction may call, for the sale after a withdrawal and nothing else. Each venue's router and the zap's own
+// number for its kind are fixed here; the zap refuses a router that is not on its list.
+export const ZAP = '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f'
+export const ZAP_ROUTERS = {
+  up: { router: '0xC062b870E813fcA720f1e002c234369Ab3aB9415', kind: 1 },
+  uni: { router: '0xCaf681a66D020601342297493863E78C959E5cb2', kind: 2 },
+}
 // each venue's own position manager (what its position adapter's positionManager() answers): a range's NFT is
 // read on the manager of its pool's venue and on no other address
 export const POSITION_MANAGERS = {
@@ -39,8 +47,7 @@ export const OUT_OF_SCOPE = [
   '0x566dd82ACf511b8d66d7412906ff7c1577E06af6',
   '0xA5C0cdeeB9A30B668500F54520C756B66328b532',
   '0x9c5C56d50578bb7AF74D42B609abA19366e02003',
-  // the zap, the admin satellites v8, v7 and v6, the read tank, the price observer and the V4 price reference
-  '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f',
+  // the admin satellites v8, v7 and v6, the read tank, the price observer and the V4 price reference
   '0xBA69Bec9653abFF0b3b9a458262B9dfc2934dfe3',
   '0x3ef6d78158bbd6f7a2c60c5a16fbbd671430e376',
   '0x0D82A65fB3436Cb9692D777452e102788ffA8c68',

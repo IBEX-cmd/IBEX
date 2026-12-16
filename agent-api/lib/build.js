@@ -7,8 +7,8 @@
 // Built so far (stage 4, first to third group): approve, deposit with two tokens, deposit with one token,
 // withdraw, add funds, the gas tank's top-up and withdrawal, update parameters, staking on or off, harvest and
 // claim. That is every row of that table; the expert stage (docs/design_agent_expert.md) added a stop, a limit order
-// and the two shapes.
-import { CHAIN_ID, DIAMOND, GAS_BANK } from './addresses.js'
+// and the two shapes, and docs/design_agent_zap_out.md the sale after a withdrawal.
+import { CHAIN_ID, DIAMOND, GAS_BANK, ZAP, ZAP_ROUTERS } from './addresses.js'
 import { POOLS, TOKENS } from './pools.js'
 import { word, isAddress } from './abi.js'
 import { MIN_TICK, MAX_TICK } from './ticks.js'
@@ -27,6 +27,7 @@ export const SELECTORS = {
   harvest: '0xddc63262',      // harvest(uint256)
   claim: '0x8fad2627',        // claimStakingRewards(uint256)
   setStop: '0x40442617',      // setStop(uint256,int24,uint16)
+  zap: '0x956da987',          // zap(address,address,uint256,uint256,uint8,address,int24,uint256,uint256), on the zap
   depositShape: '0x8224f9b6', // depositShape(ShapeParams,bool,int24,uint16): the params are 14 plain words
 }
 export const MAX_TOP_UP_WEI = 5n * 10n ** 16n   // 0.05 ETH, the most one response tops a tank up by
@@ -179,6 +180,22 @@ export function shapeTx({ poolId, shape, amount0, amount1, widthSpacings, shells
     + word(flag(autoRebalance, 'autoRebalance') ? 1 : 0) + word(0) + word(0) + word(0) + word(uint(deadline, 1, MAX_DEADLINE, 'deadline')) + word(0) + word(flag(stake, 'stake') ? 1 : 0) + word(0) + word(0)))
 }
 
+// how the zap names a pool: its two tokens, the venue's kind, and the tick spacing (up.) or the fee (Uniswap V3)
+const zapNames = (p) => ({ kind: BigInt(ZAP_ROUTERS[p.venue].kind), router: low(ZAP_ROUTERS[p.venue].router), by: BigInt(p.venue === 'uni' ? p.uniFee : p.tickSpacing) })
+/** The approval before a sale: the ZAP as spender, of exactly the sale's amount. */
+export function zapApproveTx(token, amount) {
+  if (!isAddress(token) || !TOKEN_BY_LOW.has(low(token))) fail('token: not in the list')
+  return checked(tx(TOKEN_BY_LOW.get(low(token)), SELECTORS.approve + addrWord(ZAP) + word(uint(amount, 1, MAX_UINT - 1n, 'amount'))))
+}
+/** The sale after a withdrawal: ALL of `amount` of one token of a listed pool for the other, in that pool, through the
+ *  venue's one router. The minimum is the endpoint's (lib/zap_build.js): here it only has to be more than 0. */
+export function zapTx({ poolId, token, amount, minOut, deadline }) {
+  const p = poolOf(poolId), z = zapNames(p), a = uint(amount, 1, MAX_UINT - 1n, 'amount')
+  if (!isAddress(token) || (low(token) !== low(p.token0) && low(token) !== low(p.token1))) fail('token: not a token of the pool')
+  return checked(tx(ZAP, SELECTORS.zap + addrWord(token) + addrWord(low(token) === low(p.token0) ? p.token1 : p.token0) + word(a) + word(a) + word(z.kind) + addrWord(z.router) + word(z.by)
+    + word(uint(minOut, 1, MAX_UINT, 'minOut')) + word(uint(deadline, 1, MAX_DEADLINE, 'deadline'))))
+}
+
 function checked(t) { shapeOf(t); return t }
 
 /** Rule 1's table for a WHOLE response (Checker, 2026-12-13: one transaction cannot know what the action
@@ -188,10 +205,22 @@ function checked(t) { shapeOf(t); return t }
  *  the response was built for. A withdrawal from the tank comes alone. Added funds name a position, not a pool:
  *  the endpoint says which pool of the list the position is in (`poolId`, read from the vault), and the approvals
  *  are held to that pool's two tokens. A change of settings, a change of staking, a harvest, a claim and a stop pull no token: each
- *  comes alone. Anything else THROWS. Returns the decoded transactions. */
-export function responseShape(transactions, caller, poolId) {
+ *  comes alone. A sale after a withdrawal is its own kind of answer: the endpoint passes `sale`, the pool, the token and
+ *  the amount it read from the withdrawal, and the answer is ONE transaction, the approval to the zap of exactly that
+ *  or the sale of exactly that. Without `sale` nothing that names the zap passes.
+ *  Anything else THROWS. Returns the decoded transactions. */
+export function responseShape(transactions, caller, poolId, sale) {
   if (!Array.isArray(transactions) || transactions.length < 1 || transactions.length > 3) fail('response: count')
   const shapes = transactions.map(shapeOf), action = shapes[shapes.length - 1], approvals = shapes.slice(0, -1)
+  if (sale !== undefined) {
+    if (shapes.length !== 1) fail('response: a sale or its approval comes alone')
+    const p = POOL_BY_ID.get(String(sale?.poolId).toLowerCase()) ?? fail('response: a sale without its pool'), token = low(String(sale.token))
+    if (token !== low(p.token0) && token !== low(p.token1)) fail('response: a sale of a token outside its pool')
+    if (action.call === 'approve' ? action.spender !== ZAP : action.call !== 'zap' || action.poolId !== p.poolId) fail('response: neither this sale nor its approval')
+    if (action.token !== token || action.amount !== sale.amount) fail('response: not exactly what the withdrawal paid')
+    return shapes
+  }
+  if (shapes.some((s) => s.call === 'zap' || s.spender === ZAP)) fail('response: the zap outside a sale')
   if (action.call === 'topUp') {
     if (approvals.length) fail('response: a top-up comes alone')
     if (!isAddress(caller) || action.owner !== low(caller)) fail('response: a top-up into another address\'s tank')
@@ -221,7 +250,7 @@ export function shapeOf(t) {
   if (typeof t.value !== 'string' || !/^(0|[1-9][0-9]{0,17})$/.test(t.value)) fail('shape: value')
   // the target in the ONE spelling this API emits: the vault's, the gas bank's or a listed token's own checksum
   // form. All lower case, or any other mix of cases, is not ours.
-  if (!isAddress(t.to) || (t.to !== DIAMOND && t.to !== GAS_BANK && !Object.hasOwn(TOKENS, t.to))) fail('shape: target')
+  if (!isAddress(t.to) || (t.to !== DIAMOND && t.to !== GAS_BANK && t.to !== ZAP && !Object.hasOwn(TOKENS, t.to))) fail('shape: target')
   if (typeof t.data !== 'string' || !/^0x[0-9a-f]*$/.test(t.data) || (t.data.length - 10) % 64 !== 0 || t.data.length < 10) fail('shape: data')
   const sel = t.data.slice(0, 10), body = t.data.slice(10), n = body.length / 64
   const w = (i) => BigInt('0x' + body.slice(i * 64, i * 64 + 64))
@@ -249,10 +278,22 @@ export function shapeOf(t) {
   if (sel === SELECTORS.approve) {
     if (!Object.hasOwn(TOKENS, t.to)) fail('shape: approve on a token outside the list')
     if (n !== 2) fail('shape: length')
-    if (addr(0) !== low(DIAMOND)) fail('shape: spender')
+    const spender = addr(0) === low(DIAMOND) ? DIAMOND : addr(0) === low(ZAP) ? ZAP : fail('shape: spender')
     const amount = w(1)
     if (amount === 0n || amount === MAX_UINT) fail('shape: approval amount')
-    return { call: 'approve', token: low(t.to), spender: DIAMOND, amount }
+    return { call: 'approve', token: low(t.to), spender, amount }
+  }
+  if (sel === SELECTORS.zap) {
+    if (t.to !== ZAP) fail('shape: target')
+    if (n !== 9) fail('shape: length')
+    const token = addr(0), into = addr(1), amount = w(2), router = addr(5)
+    // the tokens, the kind, the router and the spacing or fee are together those of ONE pool of the list
+    const p = POOLS.find((x) => { const z = zapNames(x); return ((low(x.token0) === token && low(x.token1) === into) || (low(x.token1) === token && low(x.token0) === into)) && z.kind === w(4) && z.router === router && z.by === w(6) }) ?? fail('shape: pool')
+    if (amount === 0n || amount === MAX_UINT) fail('shape: amounts')
+    if (w(3) !== amount) fail('shape: a sale of less than the whole')
+    if (w(7) === 0n) fail('shape: no minimum')
+    if (w(8) === 0n || w(8) > MAX_DEADLINE) fail('shape: deadline')
+    return { call: 'zap', poolId: p.poolId, token, into, amount, minOut: w(7), deadline: w(8) }
   }
   if (t.to !== DIAMOND) fail('shape: target')
   const common = (i) => {

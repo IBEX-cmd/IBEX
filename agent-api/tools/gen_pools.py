@@ -32,6 +32,7 @@ def _v(name, ins, outs):
 
 VAULT = [_v("poolIdsCount", [], ["uint256"]), _v("poolIds", ["uint256"], ["bytes32"]),
          _v("approvedPools", ["bytes32"], ["address", "address", "address", "uint24", "int24", "bool", "address", "address"])]
+POOL = [_v("fee", [], ["uint24"])]
 TOKEN = [_v("symbol", [], ["string"]), _v("decimals", [], ["uint8"])]
 MC = [{"name": "aggregate3", "type": "function", "stateMutability": "payable",
        "inputs": [{"type": "tuple[]", "name": "calls", "components": [
@@ -73,6 +74,12 @@ def read():
                       "tickSpacing": spacing, "positionAdapter": Web3.to_checksum_address(padapter),
                       "rewardAdapter": None if int(radapter, 16) == 0 else Web3.to_checksum_address(radapter)})
         tokens[Web3.to_checksum_address(t0)] = tokens[Web3.to_checksum_address(t1)] = None
+    # a sale through the Uniswap router names the pool by its FEE, so the list holds it, read from the pool itself.
+    # None on up.: its router names the tick spacing, and an up. pool's fee can change (the API reads it live)
+    uni = [p for p in pools if p["venue"] == "uni"]
+    fees = dict(zip([p["poolId"] for p in uni], many([(w3.eth.contract(address=p["pool"], abi=POOL), "fee", []) for p in uni])))
+    for p in pools:
+        p["uniFee"] = fees.get(p["poolId"])
     addrs = sorted(tokens)
     meta = many([(w3.eth.contract(address=a, abi=TOKEN), fn, []) for a in addrs for fn in ("symbol", "decimals")])
     for i, a in enumerate(addrs):

@@ -5,7 +5,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { POOLS, TOKENS } from './lib/pools.js'
-import { DIAMOND, GAS_BANK, OUT_OF_SCOPE } from './lib/addresses.js'
+import { DIAMOND, GAS_BANK, OUT_OF_SCOPE, ZAP, ZAP_ROUTERS } from './lib/addresses.js'
 
 const root = new URL('../web/src/', import.meta.url)
 const net = readFileSync(new URL('net.ts', root), 'utf8'), vd = readFileSync(new URL('vaultdata.ts', root), 'utf8')
@@ -21,8 +21,8 @@ check('the gas bank is the site\'s', low(GAS_BANK) === low(one(/gasBank2: '(0x[0
 {
   const { execFileSync: run } = await import('node:child_process')
   const { TOKENS } = await import('./lib/pools.js')
-  const odd = [DIAMOND, GAS_BANK, ...Object.keys(TOKENS)].filter((a) => run('cast', ['to-check-sum-address', a.toLowerCase()], { encoding: 'utf8' }).trim() !== a)
-  check('the vault, the gas bank and every token are in checksum spelling', odd.length === 0, odd.join())
+  const odd = [DIAMOND, GAS_BANK, ZAP, ...Object.keys(TOKENS)].filter((a) => run('cast', ['to-check-sum-address', a.toLowerCase()], { encoding: 'utf8' }).trim() !== a)
+  check('the vault, the gas bank, the zap and every token are in checksum spelling', odd.length === 0, odd.join())
 }
 for (const k of ['v4Adapter', 'v4HookAdapter', 'v4ObservedAdapter']) {
   const a = one(new RegExp(`${k}: '(0x[0-9a-fA-F]{40})'`), net, k)
@@ -91,7 +91,7 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
   const BSIGS = { approve: 'approve(address,uint256)', deposit: 'deposit(bytes32,uint256,uint256,uint24,uint256,bool,bool,uint256,address,bool)',
     depositOne: 'depositSingleSided(bytes32,address,uint256,uint24,uint256,bool,bool,uint256,address,bool)', withdraw: 'withdraw(uint256,bool)', topUp: 'depositGas(address)', addFunds: 'increaseLiquidity(uint256,uint256,uint256,uint256)', tankWithdraw: 'withdrawGas(uint256)',
     updateParams: 'updateParameters(uint256,uint256,uint24,bool,bool)', setStaking: 'setStaking(uint256,bool)',
-    harvest: 'harvest(uint256)', claim: 'claimStakingRewards(uint256)', setStop: 'setStop(uint256,int24,uint16)',
+    harvest: 'harvest(uint256)', claim: 'claimStakingRewards(uint256)', zap: 'zap(address,address,uint256,uint256,uint8,address,int24,uint256,uint256)', setStop: 'setStop(uint256,int24,uint16)',
     depositShape: 'depositShape((bytes32,uint8,uint256,uint256,int24,uint8,uint8,uint256,bool,bool,bool,uint64,uint256,address),bool,int24,uint16)' }
   check('every builder selector has its signature here', Object.keys(b.SELECTORS).sort().join() === Object.keys(BSIGS).sort().join())
   for (const [k, sig] of Object.entries(BSIGS)) check(`the selector of ${sig}`, b.SELECTORS[k] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
@@ -166,6 +166,42 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
   let wrong = 0
   for (const [sel, sig] of Object.entries(ERRORS)) if (execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim() !== sel) wrong++
   check(`all ${Object.keys(ERRORS).length} error names hash to their selectors`, wrong === 0 && Object.keys(ERRORS).length >= 80, String(wrong))
+}
+// the sale after a withdrawal: the zap, the routers and their kinds are the site's, its selectors and topics are
+// cast's, its calldata too, and the planner answers as the site's own planSellAll over a grid
+{
+  const z = await import('./lib/zap_build.js'), b = await import('./lib/build.js')
+  check('the zap is the site\'s', low(ZAP) === low(one(/usdg: [^]*?\n  zap: '(0x[0-9a-fA-F]{40})' as/, net, 'the mainnet zap')))
+  for (const [v, k] of [['up', 'upRouter'], ['uni', 'uniRouter']]) {
+    check(`the ${v} router is the site's`, low(ZAP_ROUTERS[v].router) === low(one(new RegExp(`  ${k}: '(0x[0-9a-fA-F]{40})' as`), net, k)))
+    check(`the ${v} router's kind is the site's`, vd.includes(v === 'up' ? "up: { addr: NET.upRouter, kind: IS_TESTNET ? 2 : 1 }" : "uni: { addr: NET.uniRouter, kind: 2 }") && ZAP_ROUTERS[v].kind === (v === 'up' ? 1 : 2))
+  }
+  const SIGS = { balanceOf: 'balanceOf(address)', allowance: 'allowance(address,address)', getEthBalance: 'getEthBalance(address)', slot0: 'slot0()', twapInterval: 'twapInterval()', observe: 'observe(uint32[])', fee: 'fee()', liquidity: 'liquidity()', allowedRouter: 'allowedRouter(address)' }
+  const cast = (...a) => execFileSync('cast', a, { encoding: 'utf8' }).trim()
+  check('every sale-build selector has its signature here', Object.keys(z.SELECTORS).sort().join() === Object.keys(SIGS).sort().join())
+  for (const [k, sig] of Object.entries(SIGS)) check(`the sale build's selector of ${sig}`, z.SELECTORS[k] === cast('sig', sig))
+  const TOPICS = { transfer: 'Transfer(address,address,uint256)', burn: 'Burn(address,int24,int24,uint128,uint256,uint256)', withdrawn: 'PositionWithdrawn(uint256,address,uint256,uint256,uint256[])' }
+  check('three topics', Object.keys(z.TOPICS).sort().join() === Object.keys(TOPICS).sort().join())
+  for (const [k, sig] of Object.entries(TOPICS)) check(`the topic of ${sig}`, z.TOPICS[k] === cast('keccak', sig))
+  for (const p of [POOLS.find((x) => x.venue === 'up'), POOLS.find((x) => x.venue === 'uni')]) {
+    const r = ZAP_ROUTERS[p.venue]
+    check(`a sale on ${p.venue} equals cast's calldata`, b.zapTx({ poolId: p.poolId, token: p.token1, amount: 12345678901234567890n, minOut: 987654321n, deadline: 1797000600 }).data
+      === cast('calldata', 'zap(address,address,uint256,uint256,uint8,address,int24,uint256,uint256)', p.token1, p.token0, '12345678901234567890', '12345678901234567890', String(r.kind), r.router, String(p.venue === 'uni' ? p.uniFee : p.tickSpacing), '987654321', '1797000600'))
+    check(`an approval to the zap on ${p.venue} equals cast's`, b.zapApproveTx(p.token0, 55n).data === cast('calldata', 'approve(address,uint256)', ZAP, '55'))
+  }
+  const { stripTypeScriptTypes } = await import('node:module')
+  const site = await import('data:text/javascript,' + encodeURIComponent(stripTypeScriptTypes(readFileSync(new URL('zapout.ts', root), 'utf8'), { mode: 'transform' })))
+  const flow = readFileSync(new URL('ZapOutFlow.tsx', root), 'utf8')
+  check('the site sells at the same slippage, within the same limits and for the same day', /const SLIPPAGE_BPS = 100\b/.test(flow) && z.SLIPPAGE_BPS === 100 && site.ZAP_OUT_AVG_LIMIT_TICKS === z.AVG_LIMIT_TICKS && site.ZAP_OUT_MAX_IMPACT_BPS === z.MAX_IMPACT_BPS && z.MAX_AGE_S === 86_400)
+  let same = 0, sold = 0, kept = 0
+  for (const tick of [-276_324, -196_001, -60, 0, 59, 196_500, 400_000]) for (const d of [-101, -100, -37, 0, 1, 100, 101]) for (const feePips of [88, 500, 3000, 10_000]) for (const liquidity of [0, 1e9, 3.3e15, 7.7e20]) for (const amountIn of [0n, 1n, 29_900_000n, 10n ** 16n, 123_456_789n * 10n ** 12n]) for (const sellToken0 of [true, false]) {
+    const a = { amountIn, sellToken0, tick, avgTick: tick + d, feePips, liquidity }, mine = z.planSale(a)
+    let theirs; try { theirs = site.planSellAll({ ...a, slippageBps: 100 }) } catch (e) { if (!(e instanceof site.SellDeclined)) throw e; theirs = null }
+    if (theirs === null ? !!mine.declined : mine.minOut === theirs.minOut && mine.expectedOut === theirs.expectedOut) same++
+    else if (same + 1 > 0 && fails < 5) check('the planner equals the site\'s', false, JSON.stringify({ ...a, amountIn: String(amountIn) }))
+    if (theirs) sold++; else kept++
+  }
+  check('the planner equals the site\'s over the whole grid, and the grid has sales and refusals', same === 7 * 7 * 4 * 4 * 5 * 2 && sold > 500 && kept > 500, `${same} ${sold} ${kept}`)
 }
 // the stop build: its selectors against cast, its calldata, the vault's limits, and which way round a pool reads
 // against the site's own rule (quoteInToken0, whose body must still be the one this was written from)

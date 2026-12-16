@@ -150,17 +150,14 @@ export function ShapeGlyph({ strategy, shells = 3, sell = false, ranges, width =
     const k = Math.min(MAX_CURVE_RANGES, Math.max(1, shells))
     const w = CURVE_WEIGHTS[k]
     // nested widths w, 2w, 4w…: density at a level = sum of the weights of the shells holding it
-    const unit = width / (2 ** k)
-    const levels: number[] = []
-    for (let i = 0; i < 2 ** k; i++) levels.push(i)
-    for (const i of levels) {
+    // cells of half the core's width, so every shell is centred on the price line; equal neighbours make one bar
+    const cells = 2 ** (k + 1), unit = width / cells
+    for (let i = 0; i < cells; i++) {
       let d = 0
-      for (let s = 0; s < k; s++) {
-        const half = 2 ** s / 2   // shell s spans 2^s units centred
-        const c = 2 ** (k - 1)
-        if (i >= c - half && i < c + half) d += w[s] / 2 ** s
-      }
-      if (d > 0) bars.push({ x0: i * unit, x1: (i + 1) * unit, h: d })
+      for (let s = 0; s < k; s++) if (i >= 2 ** k - 2 ** s && i < 2 ** k + 2 ** s) d += w[s] / 2 ** s
+      const last = bars[bars.length - 1]
+      if (last && last.h === d) last.x1 += unit
+      else if (d > 0) bars.push({ x0: i * unit, x1: (i + 1) * unit, h: d })
     }
     const max = Math.max(...bars.map((b) => b.h), 1)
     bars.forEach((b) => { b.h = Math.max(3, (b.h / max) * (height - 3)) })

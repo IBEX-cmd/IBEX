@@ -72,6 +72,20 @@ for (const k of posFields) check(`the guide names the position field ${k}`, guid
   check('the guide says what is kept and what never is', flat.includes('A refusal, a top-up and an answer with approvals are never kept'))
   for (const k of ['band', 'takes0', 'takes1']) check(`the guide names the deposit field ${k}`, guide.includes('`' + k + '`') && k in D.properties.summary.properties)
 }
+// the sale after a withdrawal: the table's two rows, the zap named once with its address, the notes word for word, the body
+// and the fields of a real answer
+{
+  const { ZAP_NOTES, AVG_LIMIT_TICKS, MAX_IMPACT_BPS, SLIPPAGE_BPS, MAX_AGE_S } = await import('./lib/zap_build.js'), { ZAP } = await import('./lib/addresses.js'), EP = '/api/v1/build/zap-out'
+  const flat = guide.replace(/\s+/g, ' '), b = api.paths[EP].post.requestBody.content['application/json'].schema
+  check('the guide prints the table\'s rows for a sale and its approval', ['| sale | IBEX\'s zap | "0" | `zap(...)`', '| approve for a sale | that token | "0" | `approve(the zap, amount)`'].every((x) => guide.includes(x)))
+  check('the guide names the zap\'s address once, and the API\'s own', guide.split(ZAP).length === 2)
+  for (const [k, text] of Object.entries(ZAP_NOTES)) check(`the guide carries the sale's note "${k}" word for word`, flat.includes(text))
+  check('the sale body: its three fields and nothing else', b.additionalProperties === false && b.required.join() === 'address,withdrawTx,into' && Object.keys(b.properties).join() === b.required.join())
+  check('the guide gives the code\'s limits', flat.includes(`more than ${AVG_LIMIT_TICKS / 100}% from its five-minute average`) && flat.includes(`move the pool's price more than ${MAX_IMPACT_BPS / 100}%`) && flat.includes(`${SLIPPAGE_BPS / 100}% under the better of the fill`) && flat.includes(`more than ${MAX_AGE_S / 3600} hours old`))
+  check('the guide no longer says that this API swaps nothing', !guide.includes('swaps nothing') && flat.includes('this API wraps no ETH. The only swap it builds is the sale after a withdrawal.'))
+  const s = schemaOf(EP, 'post').properties.summary.properties, code = readFileSync(here('lib/zap_build.js'), 'utf8').match(/const summary = \{[\s\S]*?ZAP_NOTES\.once\] \}/)[0]
+  for (const k of Object.keys(s)) check(`the sale's answer and the guide have the field ${k}`, new RegExp(`\\b${k}\\b`).test(code) && (['poolId', 'pool', 'notes', 'positionId'].includes(k) || guide.includes('`' + k + '`')), k)
+}
 // add funds and the gas tank: the table's rows, the notes word for word, the bodies
 {
   const flat = guide.replace(/\s+/g, ' ')
