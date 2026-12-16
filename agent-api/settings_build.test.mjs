@@ -1,6 +1,6 @@
 // The update-parameters build and the staking build (docs/design_agent_api.md, sections 3 to 5) against a made-up
 // chain: rule 1's position checks, unread refuses, nothing is built that would change nothing. No chain is read.
-import { updateParametersAnswer, stakingAnswer, SELECTORS, SETTINGS_NOTES, STAKING_NOTES } from './lib/settings_build.js'
+import { updateParametersAnswer, stakingAnswer, SELECTORS, SETTINGS_NOTES, SHAPE_SETTINGS_NOTES, STAKING_NOTES } from './lib/settings_build.js'
 import { DEPOSIT_NOTES } from './lib/deposit_build.js'
 import { buildHandler } from './lib/handler.js'
 import { shapeOf, responseShape, updateParametersTx, setStakingTx, approveTx, withdrawTx, SELECTORS as BSEL } from './lib/build.js'
@@ -14,8 +14,8 @@ const W = (...v) => v.map((x) => BigInt.asUintN(256, BigInt(x)).toString(16).pad
 const OKD = (hex) => ({ success: true, data: '0x' + hex }), FAIL = { success: false, data: '0x' }
 const WHO = '0x' + '5a'.repeat(20), OTHER = '0x' + '77'.repeat(20), ZERO = '0x' + '0'.repeat(40)
 const G = POOLS.find((p) => p.rewardAdapter), U = POOLS.find((p) => !p.rewardAdapter)
-const position = ({ owner = WHO, pool = G, strategy = 0, width = 750, delay = 900, reb = 1, comp = 0, ranges = 1 } = {}) => OKD(W(0x20, owner, pool.poolId, strategy, width, delay, reb, comp, 0, 0, 0, 1_797_000_000, 3, 1_797_000_500, 0, 0, 0, 0, 19 * 32, 0, ranges)
-  + Array.from({ length: ranges }, (_, i) => W(901 + i, -196500, -195500, 10000, POSITION_MANAGERS[pool.venue])).join(''))
+const position = ({ owner = WHO, pool = G, strategy = 0, width = 750, delay = 900, reb = 1, comp = 0, ranges = 1, weights = [] } = {}) => OKD(W(0x20, owner, pool.poolId, strategy, width, delay, reb, comp, 0, 0, 0, 1_797_000_000, 3, 1_797_000_500, 0, 0, 0, 0, 19 * 32, 0, ranges)
+  + Array.from({ length: ranges }, (_, i) => W(901 + i, -196500, -195500, weights[i] ?? 10000, POSITION_MANAGERS[pool.venue])).join(''))
 
 // --- the builders and the table
 {
@@ -60,7 +60,7 @@ const chainOf = (o = {}) => async (stages, simsOf) => {
     if (s === SELECTORS.minTank) return OKD(W(v.minTank))
     if (s === SELECTORS.getEthBalance) return fail('eth') ? FAIL : OKD(W(v.eth))
     if (s === SELECTORS.approvedPools) return fail('pool') ? FAIL : OKD(W(v.recordOf ?? pool.pool, pool.token0, pool.token1, 3000, pool.tickSpacing, v.active, pool.positionAdapter, v.gauge ?? pool.rewardAdapter ?? 0))
-    if (s === SELECTORS.isStaked) { o.seen && (o.seen.isStaked = c); return fail('staked') ? FAIL : OKD(W(v.staked)) }
+    if (s === SELECTORS.isStaked) { o.seen && (o.seen.isStaked = c); const at = Number(BigInt('0x' + c.data.slice(10))) - 901, x = Array.isArray(v.staked) ? v.staked[at] : v.staked; return fail('staked') || x === null ? FAIL : OKD(W(x)) }
     throw new Error('a call the test does not know: ' + s)
   }
   const done = []
@@ -102,7 +102,7 @@ const stk = (o = {}, body = {}) => stakingAnswer({ address: WHO, positionId: '53
   check('the chain unread: refused', r.status === 422 && r.body.chain.status === 'unread')
   for (const [o, what, re] of [[{ fail: 'position' }, 'the position unread', /could not be read/], [{ position: position({ owner: OTHER }) }, 'another owner', /another address/],
     [{ position: position({ owner: ZERO }) }, 'a closed position', /no such position/], [{ position: OKD(W(0x20, WHO, '0x' + 'ab'.repeat(32), 0, 750, 900, 1, 0, 0, 0, 0, 1, 3, 1, 0, 0, 0, 0, 19 * 32, 0, 0)) }, 'a pool outside the list', /outside/],
-    [{ position: position({ strategy: 1 }) }, 'a shaped position', /plain band/], [{ position: position({ ranges: 2 }) }, 'two ranges', /plain band/]]) {
+    [{ position: position({ ranges: 2 }) }, 'two ranges', /plain band/], [{ position: position({ strategy: 1, ranges: 0 }) }, 'a curve of no range', /plain band/], [{ position: position({ strategy: 1, ranges: 7 }) }, 'a curve of seven ranges', /plain band/]]) {
     const seen2 = {}; r = await upd({ ...o, seen: seen2 })
     check(`${what}: refused, nothing simulated, no transaction`, r.status === 422 && re.test(r.body.error) && r.body.transactions === undefined && seen2.sims.length === 0, `${r.status} ${r.body.error}`)
   }
@@ -155,7 +155,7 @@ const stk = (o = {}, body = {}) => stakingAnswer({ address: WHO, positionId: '53
   }
   for (const stake of [true, false]) {
     for (const [o, what, re] of [[{ fail: 'position' }, 'the position unread', /could not be read/], [{ position: position({ owner: OTHER }) }, 'another owner', /another address/],
-      [{ position: position({ owner: ZERO }) }, 'a closed position', /no such/], [{ position: position({ strategy: 2 }) }, 'a shaped position', /plain band/]]) {
+      [{ position: position({ owner: ZERO }) }, 'a closed position', /no such/], [{ position: position({ ranges: 2 }) }, 'a plain band of two ranges', /this kind of position/]]) {
       r = await stk({ enabled: 0, staked: 0, ...o }, { stake }); check(`stake ${stake}, ${what}: refused`, r.status === 422 && re.test(r.body.error) && r.body.transactions === undefined)
     }
   }
@@ -164,6 +164,35 @@ const stk = (o = {}, body = {}) => stakingAnswer({ address: WHO, positionId: '53
   check('ETH short of the gas: refused', (await stk({ eth: 5n })).status === 422)
   check('position 0: 400', (await stk({}, { positionId: '0' })).status === 400)
   check('the chain unread: refused', (await stk({ status: { status: 'unread', reasons: ['x'] } })).status === 422)
+}
+
+// --- a curve and a bid-ask: the vault's own rules for their settings, and every range asked in the gauge
+{
+  const sp = G.tickSpacing, shape = (o) => position({ width: 10 * sp, ...o }), set = (o, body) => upd({ position: shape(o) }, { widthBps: String(20 * sp), autoCompound: false, ...body })
+  let r = await set({ strategy: 1, ranges: 3, weights: [5000, 3000, 2000] })
+  check('a curve\'s width changed: built, with the notes of a shape', r.status === 200 && shapeOf(r.body.transactions[0]).widthBps === 20 * sp && r.body.summary.notes.includes(SHAPE_SETTINGS_NOTES.moves) && !r.body.summary.notes.includes(SETTINGS_NOTES.moves), JSON.stringify(r.body).slice(0, 300))
+  check('and a bid-ask\'s', (await set({ strategy: 2, ranges: 2, weights: [5000, 5000] })).status === 200)
+  r = await set({ strategy: 1, ranges: 1 }, { autoRebalance: false })
+  check('auto-rebalance off on a shape: said in its own words', r.body.summary.notes.includes(SHAPE_SETTINGS_NOTES.off) && !r.body.summary.notes.includes(DEPOSIT_NOTES.noRebalance))
+  r = await set({ strategy: 1, ranges: 2, weights: [6000, 4000] }, { widthBps: String(20 * sp + 1) })
+  check('a width that is not whole spacings: refused, never rounded', r.status === 422 && /whole number of the pool's tick spacings/.test(r.body.error) && r.body.transactions === undefined)
+  check('auto-compound on a shape: refused', /never compounds/.test((await set({ strategy: 2, ranges: 2 }, { autoCompound: true })).body.error))
+  const most = (shells) => String(Math.floor(24000 / 2 ** (shells - 1) / sp) * sp), over = (shells) => String((Math.floor(24000 / 2 ** (shells - 1) / sp) + 1) * sp)
+  for (const [shells, weights] of [[2, [6000, 4000]], [3, [5000, 3000, 2000]], [4, [4000, 3000, 2000, 1000]]]) {
+    check(`${shells} shells: the widest core the cap lets, and one spacing more refused`, (await set({ strategy: 1, ranges: shells, weights }, { widthBps: most(shells) })).status === 200 && /widest range/.test((await set({ strategy: 1, ranges: shells, weights }, { widthBps: over(shells) })).body.error))
+    check(`${shells} shells: a range of no weight is not counted`, (await set({ strategy: 1, ranges: shells + 1, weights: [...weights, 0] }, { widthBps: most(shells) })).status === 200)
+  }
+  { const t = async (w, o = {}) => (await set({ strategy: 2, ranges: 2, weights: [5000, 5000] }, { widthBps: String(w * G.tickSpacing), delaySeconds: '0', autoRebalance: true, ...o })).body.summary.notes.includes(DEPOSIT_NOTES.tight)
+    check('a bid-ask of one spacing with no delay: said, not for two or with auto-rebalance off', await t(1) && !(await t(2)) && !(await t(1, { autoRebalance: false }))) }
+  check('a bid-ask: the cap is one side\'s', (await set({ strategy: 2, ranges: 2, weights: [5000, 5000] }, { widthBps: most(1) })).status === 200)
+  const st = (staked, stake, o = {}) => stk({ position: position({ strategy: 1, ranges: 3 }), enabled: 1, staked, ...o }, { stake })
+  check('every range in the gauge: staking on refused as done', /already/.test((await st([1, 1, 1], true)).body.error))
+  for (const part of [[0, 1, 1], [1, 0, 1], [1, 1, 0]]) {
+    r = await st(part, true); check(`only some in the gauge (${part}): staking on is built`, r.status === 200 && r.body.summary.inGaugeBefore === 'part', JSON.stringify(r.body).slice(0, 200))
+    check(`and off (${part}), with the choice off`, (await st(part, false, { enabled: 0 })).status === 200)
+  }
+  check('none in it and the choice off: off refused', /off already/.test((await st([0, 0, 0], false, { enabled: 0 })).body.error))
+  check('one of them unread: on refused, off built with a warning', (await st([1, null, 1], true)).status === 422 && (await st([0, null, 0], false, { enabled: 0 })).status === 200)
 }
 
 // --- through the handler: exact fields

@@ -43,8 +43,8 @@ const chainOf = (o = {}) => async (stages, simsOf) => {
     const s = c.data.slice(0, 10); asked.push(s)
     if (s === SELECTORS.getPosition) return fail('position') ? FAIL : (v.position ?? position({ pool }))
     if (s === SELECTORS.getEthBalance) return fail('eth') ? FAIL : OKD(W(v.eth))
-    if (s === SELECTORS.isStaked) { if (c.to !== pool.rewardAdapter || c.data !== s + W(901)) throw new Error('the wrong gauge or range was asked'); return fail('staked') ? FAIL : OKD(W(v.staked)) }
-    if (s === SELECTORS.pendingRewards) return fail('pending') ? FAIL : OKD(W(v.pending))
+    if (s === SELECTORS.isStaked) { const at = Number(BigInt('0x' + c.data.slice(10))) - 901; if (c.to !== pool.rewardAdapter || at < 0 || at > 5) throw new Error('the wrong gauge or range was asked'); const x = Array.isArray(v.staked) ? v.staked[at] : v.staked; return fail('staked') || x === null ? FAIL : OKD(W(x)) }
+    if (s === SELECTORS.pendingRewards) { const x = Array.isArray(v.pending) ? v.pending[Number(BigInt('0x' + c.data.slice(10))) - 901] : v.pending; return fail('pending') || x === null ? FAIL : OKD(W(x)) }
     if (s === SELECTORS.rewardToken) return fail('token') ? FAIL : OKD(W(RT))
     throw new Error('a call the test does not know: ' + s)
   }
@@ -52,7 +52,7 @@ const chainOf = (o = {}) => async (stages, simsOf) => {
   for (const st of stages) done.push(st(done).map(ans))
   const list = simsOf(done, { blockTime: 1_797_001_000 })
   if (o.seen) { o.seen.sims = list; o.seen.asked = asked }
-  const sims = list.map((s, i) => (v.sims ?? [])[i] ?? (s.kind === 'call' ? { outcome: 'ok', data: '0x' } : { outcome: 'ok', gas: 250_000n }))
+  const sims = list.map((s, i) => (v.sims ?? [])[i] ?? (s.kind === 'call' ? { outcome: 'ok', data: '0x' + W(v.earned ?? 5_000n) } : { outcome: 'ok', gas: 250_000n }))
   return { status: 'ok', block: 137_000_000, blockTime: 1_797_001_000, source: 'test', baseFeeWei: v.noFee ? null : 10n ** 8n, stages: done, sims }
 }
 const hv = (o = {}, body = {}) => harvestAnswer({ address: WHO, positionId: '53', ...body }, { readAndSimulate: chainOf(o) })
@@ -65,6 +65,7 @@ const cl = (o = {}, body = {}) => claimAnswer({ address: WHO, positionId: '53', 
   check('harvest, not in the gauge: one transaction, simulated and estimated from the caller', r.status === 200 && shapeOf(r.body.transactions[0]).call === 'harvest' && seen.sims.length === 2 && seen.sims.every((s) => s.from === WHO && s.to === DIAMOND)
     && r.body.simulation.status === 'ok' && r.body.gas.estimate === '250000' && r.body.summary.inGauge === false)
   check('its notes, and no forecast of amounts', r.body.summary.notes.join('|') === [HARVEST_NOTES.pays, HARVEST_NOTES.amounts, HARVEST_NOTES.skipped].join('|') && r.body.summary.pendingRewards === undefined)
+  check('a harvest is not judged by a figure: its call answers none', (await hv({ sims: [{ outcome: 'ok', data: '0x' }] })).status === 200 && (await hv({ earned: 0n })).status === 200)
   check('a harvest asks the gauge about the range only', !seen.asked.includes(SELECTORS.pendingRewards) && !seen.asked.includes(SELECTORS.rewardToken))
   r = await hv({ staked: 1 })
   check('in its gauge: refused, pointed to the claim, no transaction', r.status === 422 && /claim/.test(r.body.error) && r.body.transactions === undefined)
@@ -92,6 +93,16 @@ const cl = (o = {}, body = {}) => claimAnswer({ address: WHO, positionId: '53', 
   check('and when no gauge holds it: refused by the vault\'s own name', r.status === 422 && r.body.simulation.error === 'NotStaked()' && r.body.transactions === undefined)
   r = await cl({ pending: 0n })
   check('nothing earned yet: refused, nothing to send', r.status === 422 && /nothing to claim/.test(r.body.error) && r.body.transactions === undefined)
+  // the vault's own answer to the simulated claim: what it paid. It runs "ok" when that is nothing
+  for (const [what, o] of [['the gauge unread', { fail: 'staked' }], ['its figure unread', { fail: 'pending' }], ['the gauge does not hold it', { staked: 0, pending: 0n }], ['a pool without a gauge in the list', { pool: U }], ['the gauge reports rewards', {}]]) {
+    r = await cl({ ...o, earned: 0n }); check(`the simulated claim pays nothing, ${what}: refused, nothing to send`, r.status === 422 && (['the gauge reports rewards', 'the gauge unread'].includes(what) ? /would not pay them at this block: try again later/ : /pay nothing at this block: nothing to claim now/).test(r.body.error) && r.body.transactions === undefined && r.body.simulation.status === 'ok' && r.body.checks.at(-1).result === 'refused', r.body.error)
+    r = await cl({ ...o, earned: 1n }); check(`it pays something, ${what}: built, no warning about it`, r.status === 200 && !r.body.checks.some((c) => c.check === 'simulation'))
+  }
+  const told = (r) => r.status === 200 && r.body.transactions.length === 1 && r.body.checks.some((c) => c.check === 'simulation' && c.result === 'warning' && /may pay nothing/.test(c.detail))
+  for (const [what, sim] of [['the simulation unread', { outcome: 'unread' }], ['an answer of no word', { outcome: 'ok', data: '0x' }], ['an answer of two words', { outcome: 'ok', data: '0x' + W(0, 0) }]]) {
+    check(`${what} and the gauge's figure unread: built, and said that it may pay nothing`, told(await cl({ fail: 'pending', sims: [sim] })))
+    check(`${what} and the gauge reports rewards: built without that warning`, (r = await cl({ sims: [sim] })).status === 200 && !told(r))
+  }
   r = await cl({ fail: 'pending' })
   check('the gauge\'s figure unread: built, with a warning and no forecast note', r.status === 200 && r.body.summary.pendingRewards === 'unread' && !r.body.summary.notes.includes(CLAIM_NOTES.forecast) && r.body.checks.find((c) => c.check === 'rewards').result === 'warning')
   r = await cl({ fail: 'token' })
@@ -106,12 +117,38 @@ const cl = (o = {}, body = {}) => claimAnswer({ address: WHO, positionId: '53', 
   check('the vault says not staked: refused by name', r.status === 422 && r.body.simulation.error === 'NotStaked()')
 }
 
+// --- a curve and a bid-ask: every range is asked, never the first alone
+{
+  const P = position({ strategy: 1, ranges: 3 }), gauge = (r) => r.body.checks.find((c) => c.check === 'gauge')
+  let r = await hv({ position: P, staked: [0, 0, 0] })
+  check('no range in the gauge: the harvest is built', r.status === 200 && r.body.summary.inGauge === false)
+  for (const part of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) { r = await hv({ position: P, staked: part }); check(`one range in it (${part}): the harvest is refused, the way out named`, r.status === 422 && /staking on again, or off/.test(r.body.error) && r.body.transactions === undefined) }
+  check('all in it: pointed to the claim', /collected with a claim/.test((await hv({ position: P, staked: [1, 1, 1] })).body.error))
+  check('one range unread: built with a warning, said unread', gauge(await hv({ position: P, staked: [0, null, 0] })).result === 'warning')
+  r = await cl({ position: P, staked: [1, 1, 1], pending: [5n, 0n, 7n] })
+  check('a claim adds up what every range has earned', r.status === 200 && r.body.summary.pendingRewards === '12' && r.body.summary.rewardToken === RT && r.body.summary.inGauge === true && r.body.summary.notes.includes(CLAIM_NOTES.forecast))
+  check('the first range with nothing: still built', (await cl({ position: P, staked: [1, 1, 1], pending: [0n, 0n, 7n] })).status === 200)
+  check('every range with nothing: refused', /nothing to claim/.test((await cl({ position: P, staked: [1, 1, 1], pending: 0n })).body.error))
+  r = await cl({ position: P, staked: [1, 0, 1], pending: [5n, 900n, 7n] })
+  check('some in the gauge: the sum counts those alone, and says so', r.status === 200 && r.body.summary.pendingRewards === '12' && r.body.summary.inGauge === 'part' && /some of the/.test(gauge(r).detail))
+  r = await cl({ position: P, staked: [1, 0, 1], pending: [0n, 900n, 0n] })
+  check('some in the gauge with nothing earned there: a warning, the simulation decides', r.status === 200 && r.body.summary.pendingRewards === '0' && r.body.checks.find((c) => c.check === 'rewards').result === 'warning')
+  r = await cl({ position: P, staked: [1, 0, 1], pending: 0n, earned: 0n })
+  check('and refused when the simulated claim pays nothing: no earlier gauge holds the range either (Auditor, 2026-12-16)', r.status === 422 && /pay nothing/.test(r.body.error) && r.body.transactions === undefined)
+  check('its simulation unread: built, and said that it may pay nothing', /may pay nothing/.test((await cl({ position: P, staked: [1, 0, 1], pending: 0n, sims: [{ outcome: 'unread' }] })).body.checks.find((c) => c.check === 'simulation')?.detail))
+  r = await cl({ position: P, staked: [1, 0, 1], pending: 0n, sims: [{ outcome: 'reverted', data: '0x039f2e18' }] })
+  check('and refused when the simulation says so', r.status === 422 && r.body.transactions === undefined)
+  r = await cl({ position: P, staked: [1, 1, 1], pending: [0n, null, 0n] })
+  check('one figure unread: the sum is unread and the claim is built', r.status === 200 && r.body.summary.pendingRewards === 'unread')
+  check('a range out of the gauge with an unread figure does not matter', (await cl({ position: P, staked: [1, 0, 1], pending: [5n, null, 7n] })).body.summary.pendingRewards === '12')
+}
+
 // --- both: rule 1, the gas, the handler
 for (const [ask, name] of [[hv, 'harvest'], [cl, 'claim']]) {
   let r
   for (const [o, what, re] of [[{ fail: 'position' }, 'the position unread', /could not be read/], [{ position: position({ owner: OTHER }) }, 'another owner', /another address/], [{ position: position({ owner: ZERO }) }, 'a closed position', /no such position/],
     [{ position: OKD(W(0x20, WHO, '0x' + 'ab'.repeat(32), 0, 750, 900, 1, 0, 0, 0, 0, 1, 3, 1, 0, 0, 0, 0, 19 * 32, 0, 0)) }, 'a pool outside the list', /outside/],
-    [{ position: position({ strategy: 1 }) }, 'a shaped position', /plain band/], [{ position: position({ ranges: 2 }) }, 'two ranges', /plain band/]]) {
+    [{ position: position({ ranges: 2 }) }, 'a plain band of two ranges', /this kind of position/], [{ position: position({ strategy: 3, ranges: 2 }) }, 'an order of two ranges', /this kind of position/], [{ position: position({ strategy: 2, ranges: 7 }) }, 'a shape of seven ranges', /this kind of position/]]) {
     const seen = {}; r = await ask({ ...o, seen })
     check(`${name}, ${what}: refused, nothing simulated, no gauge asked`, r.status === 422 && re.test(r.body.error) && r.body.transactions === undefined && seen.sims.length === 0 && seen.asked.length === 2, `${r.status} ${r.body.error}`)
   }

@@ -21,7 +21,7 @@ const P = POOLS.find((p) => p.venue === 'up'), U = POOLS.find((p) => p.token1 !=
 // getPosition's answer as the vault encodes it
 const position = ({ owner = WHO, poolId = P.poolId, strategy = 0, closeOnFill = 0, expiry = 0, sellSide = 0, width = 4200, delay = 3600, ranges = [{ id: 385994, lower: 93800, upper: 98000, manager: POSITION_MANAGERS.up }] } = {}) =>
   W(0x20, BigInt(owner), BigInt(poolId), strategy, width, delay, 1, 0, closeOnFill, expiry, 0, 1_796_984_202, 7, 1_797_000_000, 0, 0, 0, sellSide, 19 * 32, 0,
-    ranges.length, ...ranges.flatMap((r) => [r.id, neg(r.lower), neg(r.upper), 10000, BigInt(r.manager)]))
+    ranges.length, ...ranges.flatMap((r) => [r.id, neg(r.lower), neg(r.upper), r.weight ?? 10000, BigInt(r.manager)]))
 const nft = (pool, lower, upper, liq) => W(0, 0, BigInt(pool.token0), BigInt(pool.token1), pool.tickSpacing, neg(lower), neg(upper), liq, 0, 0, 0, 0)
 const SQRT = sqrtRatioAtTick(95249), L = 10816440088556765105n
 // a chain in three stages; `over` may replace any stage's results
@@ -122,6 +122,8 @@ const ask = (chain = {}, f = files(), readDepth = depthOf()) => positionsAnswer(
   check('a range on another venue\'s manager: not read there, unread', a.positions[0].ranges[0].liquidity === UNREAD && a.positions[0].amount0 === UNREAD)
   const two = [{ id: 1, lower: 93800, upper: 98000, manager: POSITION_MANAGERS.up }, { id: 2, lower: 93800, upper: 98000, manager: POSITION_MANAGERS.up }]
   a = await ask({ b: [position({ strategy: 1, ranges: two }), W(1), W(0, 0, 0)] })
+  check('a shape\'s ranges carry their share, 0 for a range of what it could not hold; a plain band\'s do not', await (async () => { const x = await ask({ b: [position({ strategy: 2, ranges: [{ ...two[0], weight: 5000 }, { ...two[1], weight: 0 }] }), W(1), W(0, 0, 0)] }); const y = await ask({}); return x.positions[0].ranges.map((r) => r.weightBps).join() === '5000,0' && !('weightBps' in y.positions[0].ranges[0]) })())
+  throws('a share over the whole: not a position', () => decodePosition(position({ strategy: 1, ranges: [{ ...two[0], weight: 10001 }] }).data))
   check('two ranges: the totals are their sum', a.positions[0].strategy === 'curve' && a.positions[0].ranges.length === 2 && a.positions[0].amount0 === (2n * amountsFor(L, 93800, 98000, SQRT)[0]).toString())
   a = await ask({ b: [position({ strategy: 1, ranges: two }), W(1), W(0, 0, 0)], c: [W(SQRT, neg(95249)), OBS(95249), nft(P, 93800, 98000, L), FAIL] })
   check('one of two ranges unread: no total is given', a.positions[0].ranges[0].amount0 !== UNREAD && a.positions[0].ranges[1].amount0 === UNREAD && a.positions[0].amount0 === UNREAD)

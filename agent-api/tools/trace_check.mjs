@@ -1,5 +1,5 @@
 // Vercel packs each endpoint with @vercel/nft, which also works out constant expressions and can stop on one the
-// tests run without trouble: the deployment of 855d3f8 failed that way (2026-12-15) after every test had passed. This
+// tests run without trouble: one deployment failed that way (2026-12-15) after every test had passed. This
 // runs the same package over every endpoint before a push. NFT_PATH is the path of a local copy of it; Vercel may use
 // another version.
 //   NFT_PATH=.../node_modules/@vercel/nft node agent-api/tools/trace_check.mjs

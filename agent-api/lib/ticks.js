@@ -74,3 +74,30 @@ export function orderRange(tick, spacing, spacings, above) {
   if (!(lower < upper)) throw new Error('not a range')
   return [lower, upper]
 }
+
+/** The share of the money each range of a curve is offered, in bps, by the number of shells (LibShapes). */
+export const CURVE_WEIGHTS = { 1: [10_000], 2: [6_000, 4_000], 3: [5_000, 3_000, 2_000], 4: [4_000, 3_000, 2_000, 1_000] }
+/** The ranges of a shape as the vault lays them at a deposit (StrategyFacet._ranges): a curve's shells centred on
+ *  the AVERAGE, each twice as wide as the last; a bid-ask's lower range under the lesser of the average and the live
+ *  tick, its upper range over the greater. [{tickLower, tickUpper, weightBps}]. `shells` is 0 for a bid-ask. */
+export function shapeRanges(kind, spot, average, spacing, spacings, shells) {
+  if (kind === 'bidAsk') {
+    const b = orderRange(Math.min(spot, average), spacing, spacings, false), a = orderRange(Math.max(spot, average), spacing, spacings, true)
+    return [b, a].map(([tickLower, tickUpper]) => ({ tickLower, tickUpper, weightBps: 5_000 }))
+  }
+  if (kind !== 'curve' || !Object.hasOwn(CURVE_WEIGHTS, shells)) throw new Error('not a shape')
+  return CURVE_WEIGHTS[shells].map((weightBps, i) => { const [tickLower, tickUpper] = centredBand(average, spacing, spacings * 2 ** i * spacing); return { tickLower, tickUpper, weightBps } })
+}
+/** What each range takes of the two amounts offered to the mints, in the vault's order (StrategyFacet._mintAll): a
+ *  curve splits each token by weight and its last shell is offered all that is left; a bid-ask's lower range is
+ *  offered token1, its upper range token0. [[amount0, amount1]], rounded down: a mint takes up to one unit more. */
+export function shapeTakes(kind, ranges, amount0, amount1, sqrtPriceX96) {
+  let left0 = amount0, left1 = amount1
+  return ranges.map((r, i) => {
+    const last = i + 1 === ranges.length, part = (all, left) => (last ? left : (all * BigInt(r.weightBps)) / 10_000n)
+    const [o0, o1] = kind === 'bidAsk' ? (i === 0 ? [0n, amount1] : [amount0, 0n]) : [part(amount0, left0), part(amount1, left1)]
+    const t = taken(o0, o1, r.tickLower, r.tickUpper, sqrtPriceX96)
+    left0 -= t[0]; left1 -= t[1]
+    return t
+  })
+}

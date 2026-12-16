@@ -58,7 +58,7 @@ export function decodePosition(data) {
     lastRebalanceTime: num(data, w(12), (1n << 32n) - 1n),
     sellSide: boolAt(data, w(16)),       // a limit order's contract side: true holds token0
     ranges: Array.from({ length: n }, (_, k) => { const at = w(HEAD_WORDS) + 1 + 5 * k; return {
-      tokenId: wordAt(data, at), tickLower: tickAt(data, at + 1), tickUpper: tickAt(data, at + 2), manager: addressAt(data, at + 4) } }),
+      tokenId: wordAt(data, at), tickLower: tickAt(data, at + 1), tickUpper: tickAt(data, at + 2), weightBps: num(data, at + 3, 10_000n), manager: addressAt(data, at + 4) } }),
   }
 }
 
@@ -185,7 +185,9 @@ export async function positionsAnswer(who, { readStages, readFile, readDepth, no
       let amounts = UNREAD
       if (liquidity !== UNREAD && sqrt !== UNREAD) { try { amounts = amountsFor(liquidity, r.tickLower, r.tickUpper, sqrt) } catch { amounts = UNREAD } }
       if (amounts === UNREAD) whole = false; else { sum0 += amounts[0]; sum1 += amounts[1] }
-      return { tokenId: r.tokenId.toString(), tickLower: r.tickLower, tickUpper: r.tickUpper, liquidity: liquidity === UNREAD ? UNREAD : liquidity.toString(),
+      return { tokenId: r.tokenId.toString(), tickLower: r.tickLower, tickUpper: r.tickUpper,
+        // a shape's only: the vault's weight for the range (what a curve's range was offered, not what it took); 0 = a range for what the shape could not hold
+        ...(p.strategy === 'curve' || p.strategy === 'bidAsk' ? { weightBps: r.weightBps } : {}), liquidity: liquidity === UNREAD ? UNREAD : liquidity.toString(),
         amount0: amounts === UNREAD ? UNREAD : amounts[0].toString(), amount1: amounts === UNREAD ? UNREAD : amounts[1].toString() }
     })
     // what the ranges hold at the pool's price, in each token's smallest unit, before any exit fee; fees and

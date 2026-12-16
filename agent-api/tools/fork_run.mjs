@@ -13,6 +13,7 @@ import { updateParametersAnswer, stakingAnswer } from '../lib/settings_build.js'
 import { harvestAnswer, claimAnswer } from '../lib/earnings_build.js'
 import { stopSetAnswer, stopClearAnswer } from '../lib/stop_build.js'
 import { limitOrderAnswer } from '../lib/limit_build.js'
+import { shapeAnswer } from '../lib/shape_build.js'
 import { quoteIs0, roles } from '../lib/orient.js'
 import { sqrtRatioAtTick } from '../lib/ticks.js'
 import { decodePosition, decodeStop } from '../lib/positions_read.js'
@@ -39,8 +40,9 @@ try {
   const here = { endpoints: [{ name: 'fork', url: L, windowS: 30 }] }
   const read = (stages, sims) => readAndSimulate(stages, sims, here)
   const bal = (token, who) => BigInt(cast('call', token, 'balanceOf(address)(uint256)', who).split(' ')[0])
-  // 1.3 times the estimate, as the guide tells an agent: exactly the estimate can starve the gauge's call (Auditor)
-  const gasFor = (who, tx) => (BigInt(cast('estimate', tx.to, tx.data, '--value', tx.value, '--from', who)) * 13n / 10n).toString()
+  // 1.5 times the estimate, as the guide tells an agent: exactly the estimate can starve the gauge's call (Auditor),
+  // and 1.3 times fell short of an unstake whose gauge began to owe rewards after the estimate (2026-12-15)
+  const gasFor = (who, tx) => (BigInt(cast('estimate', tx.to, tx.data, '--value', tx.value, '--from', who)) * 3n / 2n).toString()
   const send2 = (who, tx) => JSON.parse(execFileSync('cast', ['send', tx.to, tx.data, '--gas-limit', gasFor(who, tx), '--value', tx.value, '--from', who, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
   const send = (who, tx) => JSON.parse(execFileSync('cast', ['send', tx.to, tx.data, '--gas-limit', gasFor(who, tx), '--from', who, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
 
@@ -71,10 +73,13 @@ try {
     check('the transaction succeeded', receipt.status === '0x1')
     check('the gas used is within the estimate', BigInt(receipt.gasUsed) <= BigInt(b.gas.estimate), `${BigInt(receipt.gasUsed)} of ${b.gas.estimate}`)
     const got = [bal(s.token0.address, owner) - before[0], bal(s.token1.address, owner) - before[1]]
-    // the payout is the forecast, plus whatever fees were waiting; the price did not move on the fork
+    // the payout is the forecast, plus whatever fees were waiting; the price did not move on the fork. The room for the
+    // fees is 5% of what the WHOLE position is worth, in each token: an order holds one token and earns fees in both
+    const sq = BigInt(cast('call', s.pool, 'slot0()(uint160)').split(' ')[0].split('\n')[0]), P0 = BigInt(s.principal0), P1 = BigInt(s.principal1)
+    const whole = [P0 + (P1 << 192n) / (sq * sq), P1 + ((P0 * sq * sq) >> 192n)]
     for (const k of [0, 1]) {
-      const want = BigInt(s[`payout${k}`]), cap = BigInt(s[`principal${k}`]) * 105n / 100n + 10n
-      check(`token${k}: paid at least the forecast and no more than the principal plus 5%`, got[k] >= want - 10n && got[k] <= cap, `forecast ${want}, paid ${got[k]}`)
+      const want = BigInt(s[`payout${k}`]), cap = [P0, P1][k] + whole[k] / 20n + 10n
+      check(`token${k}: paid at least the forecast and no more than the principal plus 5% of the position`, got[k] >= want - 10n && got[k] <= cap, `forecast ${want}, paid ${got[k]}`)
     }
     const after = '0x' + cast('call', DIAMOND, 'getPosition(uint256)', String(id)).slice(2 + 64 + 24, 2 + 128)
     check('the position is closed: it has no owner', /^0x0{40}$/.test(after))
@@ -217,6 +222,10 @@ try {
         check('set on but not in the gauge: staking on is built, simulation ok', k.status === 200 && k.body.simulation.status === 'ok' && k.body.summary.inGaugeBefore === false, JSON.stringify(k.body).slice(0, 300))
         send2(ME, k.body.transactions[0])
       }
+      // still the block that put it in: the gauge owes nothing yet, and an estimate made now counts no rewards
+      const owed = () => cast('call', GP.rewardAdapter, 'pendingRewards(uint256)(uint256)', tid).split(' ')[0], owedFirst = owed()
+      const offData = execFileSync('cast', ['calldata', 'setStaking(uint256,bool)', String(gid), 'false'], { encoding: 'utf8' }).trim()
+      const bareGas = BigInt(JSON.parse(rpc('eth_estimateGas', JSON.stringify({ from: ME, to: DIAMOND, data: offData }), 'latest')))
       check('the position is in the gauge, and set to be', inGauge() && chosen())
       fresh(); k = await ask(true)
       check('staking on when it is staked already: refused', k.status === 422 && /already/.test(k.body.error), k.body.error)
@@ -224,8 +233,12 @@ try {
       check('a stranger\'s staking off: refused', k.status === 422 && k.body.error === 'the position belongs to another address', k.body.error)
       fresh(); k = await ask(false)
       check('staking off: one transaction, simulation ok', k.status === 200 && responseShape(k.body.transactions, ME)[0].call === 'setStaking' && k.body.simulation.status === 'ok' && k.body.summary.inGaugeBefore === true, JSON.stringify(k.body).slice(0, 300))
-      let rc = send2(ME, k.body.transactions[0])
-      check('it left the gauge and the choice is off, within the gas estimate', rc.status === '0x1' && BigInt(rc.gasUsed) <= BigInt(k.body.gas.estimate) && !inGauge() && !chosen(), `status ${rc.status}, in gauge ${inGauge()}, chosen ${chosen()}; ${BigInt(rc.gasUsed)} of ${k.body.gas.estimate}`)
+      // the worst case on purpose: 1.5 times the estimate that counted no rewards, once the gauge owes some.
+      // Real seconds, not a jump: the sections after this one need the fork's clock to stay the machine's
+      await new Promise((r) => setTimeout(r, 20_000)); fresh()
+      const offGas = bareGas * 3n / 2n, owedNow = owed()
+      let rc = JSON.parse(cast('send', k.body.transactions[0].to, k.body.transactions[0].data, '--gas-limit', offGas.toString(), '--from', ME, '--unlocked', '--json'))
+      check('it left the gauge and the choice is off, with 1.5 times an estimate that counted no rewards', owedFirst === '0' && owedNow !== '0' && bareGas < BigInt(k.body.gas.estimate) && k.body.transactions[0].data === offData && rc.status === '0x1' && !inGauge() && !chosen(), `status ${rc.status}, in gauge ${inGauge()}, chosen ${chosen()}; ${BigInt(rc.gasUsed)} of ${k.body.gas.estimate}, without rewards ${bareGas}, sent ${offGas}`)
       fresh(); k = await ask(false)
       check('staking off again: refused, nothing to send', k.status === 422 && /already/.test(k.body.error), k.body.error)
       fresh(); k = await ask(true)
@@ -493,6 +506,127 @@ try {
           check(`${name}, as a percent of the price then: the figure the answer gave`, sum.side === 'buy' && Math.abs(pct - sum.order.filledPercentOfPrice) < 0.1, `paid ${pct.toFixed(2)}%, answer ${sum.order.filledPercentOfPrice}%`)
         } else if (code === '5') check(`${name} in the quote token`, closed && gotT > 0n, `sold for ${gotT}, and ${gotH} back`)
         else check(`${name} what it held`, closed && gotH >= net(BigInt(sum.order.holdsAtStart)) * 999n / 1000n, `held ${sum.order.holdsAtStart}, paid ${gotH} and ${gotT} of the other`)
+      }
+    }
+  }
+  // --- a curve of each number of shells and a bid-ask, in a pool whose quote is token1 (with a gauge) and one whose
+  // quote is token0. Opened through the builder; every range and every mint is held to the answer's forecast. Last,
+  // because the clock has been moved: the reader is given the fork's own time.
+  {
+    const sym = (a) => TOKENS[a].symbol, KEEPER = cast('call', GAS_BANK, 'bot()(address)')
+    const headTs = () => Number(execFileSync('cast', ['block', 'latest', '-f', 'timestamp', '--rpc-url', L], { encoding: 'utf8' }).trim())
+    let offMs = 0
+    const tick2 = () => { rpc('evm_mine'); offMs = headTs() * 1000 - Date.now() }
+    const rd = { readAndSimulate: (s, m) => readAndSimulate(s, m, { ...here, now: () => Date.now() + offMs }), readFile: async () => ({ status: 'unread', reason: 'fork' }) }
+    const ask = async (f, b) => { let a; for (let i = 0; i < 8; i++) { tick2(); a = await f(b, rd); if (!/chain could not be read|gas could not be estimated/.test(a.body.error ?? '') && !(a.body.simulation?.status === 'unread' && !a.body.simulation.note)) break } return a }   // a simulation or an estimate on cold state can take longer than the reader waits
+    const pos = (id) => decodePosition(cast('call', DIAMOND, 'getPosition(uint256)', String(id)))
+    const INC = execFileSync('cast', ['keccak', 'IncreaseLiquidity(uint256,uint128,uint256,uint256)'], { encoding: 'utf8' }).trim()
+    const near = (a, b) => { const d = a > b ? a - b : b - a; return d <= 2n + b / 1_000_000n }
+    const G1 = POOLS.find((p) => p.rewardAdapter && sym(p.token0) === 'WETH' && sym(p.token1) === 'USDG')
+    const Q0 = POOLS.filter((p) => p.venue === 'uni' && sym(p.token0) === 'WETH' && sym(p.token1) === 'PONS').map((p) => ({ p, liq: BigInt(cast('call', p.pool, 'liquidity()(uint128)').split(' ')[0]) })).sort((x, y) => (x.liq < y.liq ? 1 : -1))[0].p
+    for (const [k, P] of [G1, Q0].entries()) {
+      const WHO = '0x00000000000000000000000000000000000a70' + (50 + k), inv = quoteIs0(P), sp = P.tickSpacing
+      console.log(`shapes in ${sym(P.token0)} / ${sym(P.token1)} ${P.pool}: the quote is token${inv ? 0 : 1}, spacing ${sp}`)
+      check('this pool is the orientation it stands for', inv === (k === 1))
+      for (const a of [WHO, P.pool, KEEPER]) { rpc('anvil_impersonateAccount', a); rpc('anvil_setBalance', a, '0x21E19E0C9BAB2400000') }
+      const sq = BigInt(cast('call', P.pool, 'slot0()(uint160)').split(' ')[0].split('\n')[0]), A0 = 3n * 10n ** 16n, A1 = (A0 * sq * sq) >> 192n
+      execFileSync('cast', ['send', P.token0, 'deposit()', '--value', (A0 * 12n).toString(), '--from', WHO, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+      execFileSync('cast', ['send', P.token1, 'transfer(address,uint256)', WHO, (A1 * 8n).toString(), '--from', P.pool, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+      const open = async (o) => {
+        const body = { address: WHO, poolId: P.poolId, amount0: A0.toString(), amount1: A1.toString(), delaySeconds: '3', autoRebalance: true, stake: !!P.rewardAdapter, ...o }
+        let a
+        for (let i = 0; i < 5; i++) {
+          a = await ask(shapeAnswer, body)
+          if (a.body.transactions?.length && (a.status === 422 || a.body.transactions.length > 1)) { for (const t of a.status === 422 ? a.body.transactions : a.body.transactions.slice(0, -1)) send2(WHO, t); continue }
+          break
+        }
+        if (a.status !== 200) throw new Error(`${o.shape} ${o.shells ?? ''} was refused: ${a.body.error}`)
+        const name = `${o.shape}${o.shells ? ' of ' + o.shells : ''}`, id = Number(cast('call', DIAMOND, 'nextPositionId()(uint256)')), b = [bal(P.token0, WHO), bal(P.token1, WHO)], s = a.body.summary
+        check(`${name}: one transaction, simulation ok`, responseShape(a.body.transactions, WHO).length === 1 && a.body.simulation.status === 'ok', JSON.stringify(a.body.simulation))
+        const rc = send2(WHO, a.body.transactions[0]), p = pos(id)
+        check(`${name}: the vault holds it as asked`, rc.status === '0x1' && p.owner === WHO && p.strategy === o.shape && p.widthBps === s.widthBps && p.autoRebalance && !p.autoCompound && p.delaySeconds === 3)
+        check(`${name}: every range to the tick, and its share`, p.ranges.length === s.ranges.length && p.ranges.every((r, i) => r.tickLower === s.ranges[i].tickLower && r.tickUpper === s.ranges[i].tickUpper && r.weightBps === s.ranges[i].weightBps), JSON.stringify(p.ranges.map((r) => [r.tickLower, r.tickUpper, r.weightBps])))
+        // what each mint took, from the position manager's own events, beside the forecast of each range
+        const took = p.ranges.map((r) => { const l = rc.logs.find((x) => x.topics[0] === INC && BigInt(x.topics[1]) === BigInt(r.tokenId)), w = l.data.slice(2).match(/.{64}/g).map((x) => BigInt('0x' + x)); return [w[1], w[2]] })
+        check(`${name}: every mint took what the answer said`, took.every((t, i) => near(t[0], BigInt(s.ranges[i].takes0)) && near(t[1], BigInt(s.ranges[i].takes1))), `${took.map((t) => t.join('/')).join(' ')} against ${s.ranges.map((r) => r.takes0 + '/' + r.takes1).join(' ')}`)
+        const paid = [b[0] - bal(P.token0, WHO), b[1] - bal(P.token1, WHO)], cost = (i) => { const u = took.reduce((x, t) => x + t[i], 0n); return u + (u * BigInt(s.entryFeeBps)) / (10_000n - BigInt(s.entryFeeBps)) }
+        check(`${name}: the wallet paid what they took and the entry fee on it, never over the amounts offered`, [0, 1].every((i) => near(paid[i], cost(i)) && paid[i] <= [A0, A1][i]), `${paid} against ${cost(0)},${cost(1)}`)
+        check(`${name}: within the gas estimate`, BigInt(rc.gasUsed) <= BigInt(a.body.gas.estimate), `${BigInt(rc.gasUsed)} of ${a.body.gas.estimate}`)
+        return { id, s, name }
+      }
+      const widest = (shells) => String(Math.max(1, Math.min(8, Math.floor(24000 / 2 ** (shells - 1) / sp))) * sp)
+      const all = []
+      for (const shells of [1, 2, 3, 4]) all.push(await open({ shape: 'curve', shells: String(shells), widthBps: widest(shells) }))
+      all.push(await open({ shape: 'bidAsk', widthBps: widest(2) }))
+      const bidAsk = all.at(-1), one = (n, what) => what === 'bid' ? (inv ? 1 : 0) : (inv ? 0 : 1)
+      check('the bid holds the quote token and the ask the base token', BigInt(bidAsk.s.ranges[one(0, 'bid')][inv ? 'takes0' : 'takes1']) > 0n && bidAsk.s.ranges[one(0, 'bid')].part === 'bid' && BigInt(bidAsk.s.ranges[one(0, 'ask')][inv ? 'takes1' : 'takes0']) > 0n && bidAsk.s.ranges[one(0, 'ask')].part === 'ask')
+      const curve = all[2], other = '0x000000000000000000000000000000000000dEaD'
+      const staked = (id) => pos(id).ranges.map((r) => cast('call', P.rewardAdapter, 'isStaked(uint256)(bool)', String(r.tokenId)) === 'true')
+      if (P.rewardAdapter) {
+        check('opened with staking on: every range of each is in the gauge', all.every((x) => staked(x.id).every(Boolean)))
+        let a = await ask(stakingAnswer, { address: WHO, positionId: String(curve.id), stake: true })
+        check('staking on again: refused, nothing to do', a.status === 422 && /already/.test(a.body.error), a.body.error)
+        a = await ask(harvestAnswer, { address: WHO, positionId: String(curve.id) })
+        check('a harvest of a staked curve: pointed to the claim', a.status === 422 && /collected with a claim/.test(a.body.error), a.body.error)
+        // rewards: the core is in range, the gauge pays with time
+        rpc('evm_increaseTime', '120'); a = await ask(claimAnswer, { address: WHO, positionId: String(curve.id) })
+        const rt = cast('call', P.rewardAdapter, 'rewardToken()(address)'), r0 = bal(rt, WHO)
+        check('a claim of every range: simulation ok, paid at least the sum the answer gave', a.status === 200 && a.body.simulation.status === 'ok' && a.body.summary.inGauge === true && BigInt(a.body.summary.pendingRewards) > 0n && send2(WHO, a.body.transactions[0]).status === '0x1' && bal(rt, WHO) - r0 >= BigInt(a.body.summary.pendingRewards), a.body.error ?? `forecast ${a.body.summary.pendingRewards}, paid ${bal(rt, WHO) - r0}`)
+        // one range taken out of the gauge behind the vault's back: neither all nor none
+        rpc('anvil_impersonateAccount', DIAMOND); rpc('anvil_setBalance', DIAMOND, '0x8AC7230489E80000')
+        execFileSync('cast', ['send', P.rewardAdapter, 'unstake(uint256)', String(pos(curve.id).ranges[1].tokenId), '--from', DIAMOND, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+        check('the second shell is out of the gauge, the others in', staked(curve.id).join() === 'true,false,true', staked(curve.id).join())
+        a = await ask(harvestAnswer, { address: WHO, positionId: String(curve.id) })
+        check('a harvest then: refused, the way out named', a.status === 422 && /staking on again, or off/.test(a.body.error), a.body.error)
+        rpc('evm_increaseTime', '60'); a = await ask(claimAnswer, { address: WHO, positionId: String(curve.id) })
+        const r1 = bal(rt, WHO)
+        check('a claim then: what the two others earned', a.status === 200 && a.body.summary.inGauge === 'part' && a.body.simulation.status === 'ok' && send2(WHO, a.body.transactions[0]).status === '0x1' && bal(rt, WHO) - r1 >= BigInt(a.body.summary.pendingRewards) && bal(rt, WHO) > r1, a.body.error)
+        a = await ask(stakingAnswer, { address: WHO, positionId: String(curve.id), stake: true })
+        check('staking on puts the missing range back', a.status === 200 && a.body.summary.inGaugeBefore === 'part' && a.body.simulation.status === 'ok' && send2(WHO, a.body.transactions[0]).status === '0x1' && staked(curve.id).every(Boolean), a.body.error)
+        // one side of a bid-ask in the gauge: neither side holds the price, so nothing is ever owed and no earlier gauge
+        // holds the other. The vault's claim runs and pays nothing: no transaction (Auditor, 2026-12-16)
+        execFileSync('cast', ['send', P.rewardAdapter, 'unstake(uint256)', String(pos(bidAsk.id).ranges[0].tokenId), '--from', DIAMOND, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+        a = await ask(claimAnswer, { address: WHO, positionId: String(bidAsk.id) })
+        check('a claim that runs and pays nothing: refused, no transaction', staked(bidAsk.id).join() === 'false,true' && a.status === 422 && /pay nothing/.test(a.body.error) && a.body.simulation.status === 'ok' && a.body.transactions === undefined, a.body.error)
+        a = await ask(stakingAnswer, { address: WHO, positionId: String(bidAsk.id), stake: true })
+        check('staking on puts that side back', a.status === 200 && send2(WHO, a.body.transactions[0]).status === '0x1' && staked(bidAsk.id).every(Boolean), a.body.error)
+        a = await ask(stakingAnswer, { address: WHO, positionId: String(bidAsk.id), stake: false })
+        check('staking off takes both sides of a bid-ask out', a.status === 200 && a.body.simulation.status === 'ok' && send2(WHO, a.body.transactions[0]).status === '0x1' && staked(bidAsk.id).every((x) => !x), a.body.error)
+      }
+      // settings: the vault's own rules for a shape, refused here before it would refuse them
+      const upd = (id, o) => ask(updateParametersAnswer, { address: WHO, positionId: String(id), widthBps: widest(4), delaySeconds: '0', autoRebalance: true, autoCompound: false, ...o })
+      for (const [what, o] of [['a width that is not whole spacings', { widthBps: String(sp + 1) }], ['a curve over the cap', { widthBps: String((Math.floor(24000 / 4 / sp) + 1) * sp) }]]) {
+        const raw = execFileSync('cast', ['calldata', 'updateParameters(uint256,uint256,uint24,bool,bool)', String(curve.id), '0', o.widthBps, 'true', 'false'], { encoding: 'utf8' }).trim()
+        let takes = true; try { cast('call', DIAMOND, raw, '--from', WHO) } catch { takes = false }
+        const a = await upd(curve.id, o); check(`${what}: the vault refuses it and so does the builder, before`, !takes && a.status === 422 && a.body.transactions === undefined && a.body.simulation === undefined, a.body.error)
+      }
+      for (const x of [curve, bidAsk]) { const w = String(Number(widest(3)) > sp ? Number(widest(3)) - sp : sp * 2), a = await upd(x.id, { widthBps: w, delaySeconds: '1' }); check(`${x.name}: new settings written, the ranges where they were`, a.status === 200 && a.body.simulation.status === 'ok' && send2(WHO, a.body.transactions[0]).status === '0x1' && pos(x.id).widthBps === Number(w) && pos(x.id).ranges[0].tickLower === x.s.ranges[0].tickLower, a.body.error) }
+      check('a stranger\'s: refused', /another address/.test((await ask(updateParametersAnswer, { address: other, positionId: String(curve.id), widthBps: widest(4), delaySeconds: '0', autoRebalance: true, autoCompound: false })).body.error))
+      // the keeper moves each group: the price is pushed past every core and the bid-ask's side, on both averages
+      const router = cast('call', DIAMOND, 'zapRoute(address)(address,uint8)', P.positionAdapter).split('\n')[0].trim(), sell = P.token0, push = 5000n * 10n ** 18n
+      const target = Math.min(...all.flatMap((x) => [pos(x.id).ranges[0].tickLower])) - 3 * sp
+      execFileSync('cast', ['send', sell, 'deposit()', '--value', push.toString(), '--from', WHO, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+      execFileSync('cast', ['send', sell, 'approve(address,uint256)', router, push.toString(), '--from', WHO, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+      const isUp = P.venue === 'up', f = isUp ? sp : cast('call', P.pool, 'fee()(uint24)').split(' ')[0]
+      execFileSync('cast', isUp ? ['send', router, 'exactInputSingle((address,address,int24,address,uint256,uint256,uint256,uint160))', `(${P.token0},${P.token1},${f},${WHO},9999999999,${push},0,${sqrtRatioAtTick(target)})`, '--gas-limit', '12000000', '--from', WHO, '--unlocked', '--rpc-url', L]
+        : ['send', router, 'exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))', `(${P.token0},${P.token1},${f},${WHO},${push},0,${sqrtRatioAtTick(target)})`, '--gas-limit', '12000000', '--from', WHO, '--unlocked', '--rpc-url', L], { stdio: 'ignore' })
+      const spot = Number(cast('call', P.pool, 'slot0()(uint160,int24)').split('\n')[1].split(' ')[0])
+      check('the price is past every core and the whole side', all.every((x) => spot < pos(x.id).ranges[0].tickLower), `${spot}`)
+      rpc('evm_increaseTime', '400'); rpc('evm_mine')
+      for (const x of all) {
+        const act = (code) => { const d = execFileSync('cast', ['calldata', 'executeAndCharge(uint256,uint8)', String(x.id), code], { encoding: 'utf8' }).trim(), lim = Math.ceil(Number(cast('estimate', GAS_BANK, d, '--from', KEEPER)) * 1.3); return JSON.parse(execFileSync('cast', ['send', GAS_BANK, d, '--gas-limit', String(lim), '--from', KEEPER, '--unlocked', '--json', '--rpc-url', L], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })) }
+        const t1 = act('1'); rpc('evm_increaseTime', '5'); rpc('evm_mine')
+        const t2 = act('2'), p = pos(x.id), used = Number(BigInt(t2.gasUsed))
+        check(`${x.name}: the keeper moved it, and it is still the owner's`, t1.status === '0x1' && t2.status === '0x1' && p.owner === WHO && p.rebalances === 1 && p.ranges.length >= 1 && p.ranges.length <= 6, JSON.stringify(p.ranges.map((r) => [r.tickLower, r.tickUpper, r.weightBps])))
+        check(`${x.name}: the move's gas is near the figure of the answer, never far over it`, used <= x.s.move.gas * 1.35, `${used} against ${x.s.move.gas}`)
+        // after a move the group may have fewer ranges, or one for what it could not hold: the other builds still read it
+        if (P.rewardAdapter && x !== bidAsk) { const a = await ask(stakingAnswer, { address: WHO, positionId: String(x.id), stake: false }); check(`${x.name}, moved: staking off takes every range out`, a.status === 200 && a.body.simulation.status === 'ok' && send2(WHO, a.body.transactions[0]).status === '0x1' && staked(x.id).every((y) => !y), a.body.error) }
+        let a = await upd(x.id, { widthBps: widest(4) === String(p.widthBps) ? String(sp) : widest(4), delaySeconds: '900' })
+        check(`${x.name}, moved: new settings still take`, a.status === 200 && a.body.simulation.status === 'ok' && send2(WHO, a.body.transactions[0]).status === '0x1' && pos(x.id).delaySeconds === 900, a.body.error)
+        rpc('evm_increaseTime', '61')
+        a = await ask(withdrawAnswer, { address: WHO, positionId: String(x.id) }); const b = [bal(P.token0, WHO), bal(P.token1, WHO)]
+        const rc = a.status === 200 ? send2(WHO, a.body.transactions[0]) : {}, got = [bal(P.token0, WHO) - b[0], bal(P.token1, WHO) - b[1]]
+        check(`${x.name}, moved: withdrawn whole, what the answer forecast after the fee, or more`, rc.status === '0x1' && /^0x0{40}$/.test(pos(x.id).owner) && a.body.simulation.status === 'ok' && [0, 1].every((i) => got[i] + 2n + got[i] / 1_000_000n >= BigInt(a.body.summary[`payout${i}`])) && got.some((v) => v > 0n), a.body.error ?? `${got} against ${a.body.summary.payout0},${a.body.summary.payout1}`)
       }
     }
   }

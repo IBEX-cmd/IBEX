@@ -206,6 +206,41 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
   check('the width is rounded as on the site', form.includes('const widthSpacings = Math.max(1, Math.round(effWidth / vp.tickSpacing))') && readFileSync(new URL('./lib/limit_build.js', import.meta.url), 'utf8').includes('Math.max(1, Math.round(widthBps / pool.tickSpacing))'))
   check('an expiry of a year at most, as on the site', form.includes('Number(expiryH) <= 24 * 365') && t.MAX_EXPIRY_S === 365 * 86_400)
 }
+// the curve and bid-ask build: its calldata against cast, its ranges and its split against the vault's own lines and
+// the site's, the gas of a move against the site's
+{
+  const t = await import('./lib/shape_build.js'), b = await import('./lib/build.js'), k = await import('./lib/ticks.js')
+  const SIGS = { paused: 'paused()', entryFeeBps: 'entryFeeBps()', exitFeeBps: 'exitFeeBps()', approvedPools: 'approvedPools(bytes32)', tank: 'tank(address)', minTank: 'MIN_TANK_WEI()', balanceOf: 'balanceOf(address)', allowance: 'allowance(address,address)', getEthBalance: 'getEthBalance(address)',
+    slot0: 'slot0()', twapInterval: 'twapInterval()', observe: 'observe(uint32[])' }
+  check('every shape selector has its signature here', Object.keys(t.SELECTORS).sort().join() === Object.keys(SIGS).sort().join())
+  for (const [x, sig] of Object.entries(SIGS)) check(`shape: the selector of ${sig}`, t.SELECTORS[x] === execFileSync('cast', ['sig', sig], { encoding: 'utf8' }).trim())
+  const SHAPE = 'depositShape((bytes32,uint8,uint256,uint256,int24,uint8,uint8,uint256,bool,bool,bool,uint64,uint256,address),bool,int24,uint16)', Z = '0x' + '0'.repeat(40), P = POOLS[0]
+  for (const [shape, shells, delay, reb, stake] of [['curve', 1, 0, false, true], ['curve', 4, 604800, true, false], ['bidAsk', 0, 900, true, true]]) {
+    const mine = b.shapeTx({ poolId: P.poolId, shape, amount0: 123456789n, amount1: 987654321n, widthSpacings: 3, shells, delaySeconds: delay, autoRebalance: reb, deadline: 1_797_000_600, stake }).data
+    check(`depositShape equals cast's calldata (${shape} ${shells})`, mine === execFileSync('cast', ['calldata', '--', SHAPE, `(${P.poolId},${shape === 'curve' ? 1 : 2},123456789,987654321,3,${shells},0,${delay},${reb},false,false,0,1797000600,${Z})`, String(stake), '0', '0'], { encoding: 'utf8' }).trim())
+  }
+  const sq = (x) => x.replace(/\s+/g, ' '), here2 = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8')
+  const lib = sq(here2('contracts/src/v2/libraries/LibShapes.sol')), strat = sq(here2('contracts/src/v2/facets/StrategyFacet.sol')), shapes = here2('web/src/shapes.tsx'), funds = sq(here2('contracts/src/v2/facets/FundsFacet.sol'))
+  const weights = [...lib.slice(lib.indexOf('function _curveWeights')).matchAll(/w = \[uint16\(([\d_]+)\), ([\d_]+), ([\d_]+), ([\d_]+)\]/g)].map((m) => m.slice(1).map((v) => Number(v.replace(/_/g, ''))).filter((v) => v))
+  check('the weights of a curve are the vault\'s', weights.length === 4 && weights.every((w) => k.CURVE_WEIGHTS[w.length].join() === w.join()), JSON.stringify(weights))
+  check('a curve\'s shells double, centred as a band', lib.includes('(int24 lo, int24 hi) = centred(tick, spacing, width); r[i] = Range(lo, hi, w[i]); width *= 2;') && lib.includes('int24 below = (n - 1) / 2; (lo, hi) = _clamp(base - below * spacing, base - below * spacing + n * spacing, spacing);'))
+  check('a curve lies around the average and needs the live price in its core', strat.includes('r = LibShapes.curve(twap, pc.tickSpacing, p.widthSpacings, p.shells);') && strat.includes('if (spot < r[0].lower || spot >= r[0].upper) revert TWAPSpotDivergence();'))
+  check('a bid-ask\'s two ranges', strat.includes('r[0] = LibShapes.limit(dn, pc.tickSpacing, p.widthSpacings, LibShapes.Side.Buy)[0]; r[1] = LibShapes.limit(up, pc.tickSpacing, p.widthSpacings, LibShapes.Side.Sell)[0];'))
+  check('the split of the amounts', strat.includes('a0 = i + 1 == n ? rem0 : actual0 * r.weightBps / LibShapes.BPS; a1 = i + 1 == n ? rem1 : actual1 * r.weightBps / LibShapes.BPS;') && strat.includes('if (i == 0) a1 = actual1; else a0 = actual0;') && strat.includes('if (liq == 0) revert ZeroLiquidityMinted();'))
+  check('the vault\'s cap on the widest shell, at a deposit and at a change of settings', strat.includes('if (uint256(coreBps) << (p.shells - 1) > s.maxRangeWidthBps) revert ShapeTooWide();') && funds.includes('if (pos.ranges[i].weightBps != 0) shells++; if (uint256(newRangeWidthBps) << (shells - 1) > s.maxRangeWidthBps) revert InvalidShapeWidth();') && funds.includes('newRangeWidthBps % uint24(spacing) != 0) revert InvalidShapeWidth();'))
+  // the site's own functions, run on the same inputs
+  const { stripTypeScriptTypes } = await import('node:module')
+  const site = await import('data:text/javascript,' + encodeURIComponent(stripTypeScriptTypes(shapes.slice(shapes.indexOf('export interface ShapeRange'), shapes.indexOf('/** What the deposit form')))))
+  const flat = (r) => r.map((x) => [x.tickLower ?? x.lower, x.tickUpper ?? x.upper, x.weightBps].join()).join(' ')
+  let seen = 0, wrong = ''
+  for (const p of POOLS) for (const tick of [-201001, -1, 0, 94013]) for (const w of [1, 2, 5, 20]) {
+    for (const n of [1, 2, 3, 4]) { seen++; if (flat(k.shapeRanges('curve', tick, tick, p.tickSpacing, w, n)) !== flat(site.curveRanges(tick, p.tickSpacing, w, n))) wrong ||= `curve ${[p.tickSpacing, tick, w, n]}` }
+    seen++; if (flat(k.shapeRanges('bidAsk', tick, tick, p.tickSpacing, w, 0)) !== flat(site.bidAskRanges(tick, p.tickSpacing, w))) wrong ||= `bid-ask ${[p.tickSpacing, tick, w]}`
+  }
+  check('every range equals what the site\'s own code draws, in every pool\'s spacing', seen === POOLS.length * 80 && !wrong, wrong)
+  const recut = sq(shapes.slice(shapes.indexOf('export function recutGas'), shapes.indexOf('export function recutCostWei') + 400))
+  check('the gas of a move and what the bank adds are the site\'s', recut.includes('return 250_000 + 1_300_000 * Math.max(1, ranges)') && recut.includes('BigInt(gas + 60_000) * price') && t.moveGas(3) === 4_150_000 && t.BANK_OVERHEAD_GAS === 60_000, recut.slice(0, 500))
+}
 // --- the four values of a closed position's `how` are the ones the box's job can write (scripts/closed_positions.py)
 {
   const { HOWS } = await import('./lib/positions_read.js')

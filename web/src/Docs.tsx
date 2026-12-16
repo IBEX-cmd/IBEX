@@ -629,7 +629,7 @@ function FigShapes() {
           {RANGE(P - 80, P + 80, AX, 6, 'both', 'a')}
           {RANGE(P - 40, P + 40, AX, 21, 'both', 'b')}
           {RANGE(P - 20, P + 20, AX, 72, 'both', 'c')}
-        </>, 'widths w, 2w, 4w; half the money in the core')}
+        </>, 'widths w, 2w, 4w; the core is offered half')}
         {panel(2, 'Bid-ask', <>
           {RANGE(P - 90, P - 10, AX, 50, 'usdg', 'bid')}
           {RANGE(P + 10, P + 90, AX, 50, 'weth', 'ask')}
@@ -1602,7 +1602,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           IBEX V2 (deployed 2026-09-09) holds every position; the first version, V1,
           is closed (see Contracts). A shape is a position made of more than one
-          range, minted and kept as a group with a fixed share of the money in each.
+          range, minted and kept as a group.
           V2 offers three of them beside the plain band, under expert mode: a curve, a
           bid-ask and a limit order. This section is what each one is, what it is for,
           and how to set it up.
@@ -1638,9 +1638,9 @@ export default function Docs({ onHome, scrollTo = null }: {
         <h3>Curve</h3>
         <p>
           <strong>What it is.</strong> One to four nested ranges centred on the
-          price, each twice as wide as the last, with a fixed share of the money in
-          each: the core holds the largest share (100, 60/40, 50/30/20 or
-          40/30/20/10 percent for one to four shells). Where the shells overlap the
+          price, each twice as wide as the last, with a fixed share of each token
+          offered to each: the core is offered the largest share (100, 60/40,
+          50/30/20 or 40/30/20/10 percent for one to four shells). Where the shells overlap the
           liquidity stacks, so the position is deepest at the price and thins
           outward — a band with soft edges.
         </p>
@@ -1667,9 +1667,10 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h3>Bid-ask</h3>
         <p>
-          <strong>What it is.</strong> Two ranges of equal money: a bid entirely
+          <strong>What it is.</strong> Two ranges: a bid entirely
           below the price, holding USDG, and an ask entirely above it, holding WETH,
-          with the price&apos;s own step left empty between them. Nothing earns while
+          with the price&apos;s own step left empty between them. Each side holds what you
+          give of its token: the form does not make the two equal. Nothing earns while
           the price sits in that step. When it moves into the bid, the bid buys WETH
           and earns; when it moves into the ask, the ask sells WETH and earns.
         </p>
@@ -1785,7 +1786,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           IBEX has an API for programs and AI agents at <code>api.ibex.farm</code>. It does two things.
           It <strong>reads</strong>: the pools IBEX chose, how deep each one is, and a wallet&apos;s
           positions, with a dollar value where one can be read. And it <strong>builds transactions</strong>: deposit, add funds,
-          withdraw, change settings, set a panic sell, place a limit order, staking, harvest, claim, and the gas tank. It can also give an agent a link to
+          withdraw, change settings, set a panic sell, place a limit order, open a curve or a bid-ask, staking, harvest, claim, and the gas tank. It can also give an agent a link to
           this site&apos;s own deposit form, already filled in, for a person to check and sign themselves.
         </p>
         <p>
@@ -1806,8 +1807,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>What it covers today:</strong> the pools IBEX chose on up. and Uniswap V3, as plain
-          band positions, with a panic sell, and limit orders. Not yet: Uniswap V4 pools, community
-          pools, the curve and bid-ask shapes, and zaps. The vault,
+          band positions, with a panic sell, limit orders, and the curve and bid-ask shapes. Not yet:
+          Uniswap V4 pools, community pools, and zaps. The vault,
           the fees and the gas tank are the same as on this site.
         </p>
         <p>

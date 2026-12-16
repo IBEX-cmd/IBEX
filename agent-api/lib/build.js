@@ -6,7 +6,8 @@
 //
 // Built so far (stage 4, first to third group): approve, deposit with two tokens, deposit with one token,
 // withdraw, add funds, the gas tank's top-up and withdrawal, update parameters, staking on or off, harvest and
-// claim. That is every row of the table.
+// claim. That is every row of that table; the expert stage (docs/design_agent_expert.md) added a stop, a limit order
+// and the two shapes.
 import { CHAIN_ID, DIAMOND, GAS_BANK } from './addresses.js'
 import { POOLS, TOKENS } from './pools.js'
 import { word, isAddress } from './abi.js'
@@ -37,7 +38,8 @@ export const MAX_UINT = (1n << 256n) - 1n
 const MAX_DEADLINE = 4_102_444_800n
 // an order's expiry is after its deadline and at most a year and a day past it
 const MAX_EXPIRY_PAST_DEADLINE_S = 366n * 86_400n
-const LIMIT = 3n             // the vault's Strategy.Limit; a curve (1) and a bid-ask (2) are not built yet
+const CURVE = 1n, BID_ASK = 2n, LIMIT = 3n             // the vault's Strategy
+const MAX_SHELLS = 4
 
 const POOL_BY_ID = new Map(POOLS.map((p) => [p.poolId.toLowerCase(), p]))
 const low = (a) => a.toLowerCase()
@@ -168,6 +170,15 @@ export function limitOrderTx({ poolId, token, amount, widthSpacings, closeOnFill
     + word(flag(stake, 'stake') ? 1 : 0) + word(BigInt.asUintN(256, BigInt(stopTick))) + word(uint(stopSlippageBps, 0, MAX_STOP_BPS, 'stopSlippageBps'))))
 }
 
+/** depositShape for a curve (`shells` 1 to 4) or a bid-ask (`shells` 0): both tokens, always. Never compounded, no
+ *  order's fields, no stop (the vault takes none on a shape), no referral address. */
+export function shapeTx({ poolId, shape, amount0, amount1, widthSpacings, shells, delaySeconds, autoRebalance, deadline, stake }) {
+  const p = poolOf(poolId), kind = shape === 'curve' ? CURVE : shape === 'bidAsk' ? BID_ASK : fail('shape: not a curve or a bid-ask')
+  return checked(tx(DIAMOND, SELECTORS.depositShape + p.poolId.slice(2).toLowerCase() + word(kind) + word(uint(amount0, 1, MAX_UINT, 'amount0')) + word(uint(amount1, 1, MAX_UINT, 'amount1'))
+    + word(uint(widthSpacings, 1, MAX_WIDTH_BPS, 'widthSpacings')) + word(uint(shells, 0, MAX_SHELLS, 'shells')) + word(0) + word(uint(delaySeconds, 0, MAX_DELAY_S, 'delaySeconds'))
+    + word(flag(autoRebalance, 'autoRebalance') ? 1 : 0) + word(0) + word(0) + word(0) + word(uint(deadline, 1, MAX_DEADLINE, 'deadline')) + word(0) + word(flag(stake, 'stake') ? 1 : 0) + word(0) + word(0)))
+}
+
 function checked(t) { shapeOf(t); return t }
 
 /** Rule 1's table for a WHOLE response (Checker, 2026-12-13: one transaction cannot know what the action
@@ -190,7 +201,7 @@ export function responseShape(transactions, caller, poolId) {
   if (action.call === 'approve' || approvals.some((s) => s.call !== 'approve')) fail('response: one action, last')
   const p = action.call === 'addFunds' ? (typeof poolId === 'string' && POOL_BY_ID.get(poolId.toLowerCase())) || fail('response: added funds without the position\'s pool')
     : action.poolId ? POOL_BY_ID.get(action.poolId) : null
-  const pulls = action.call === 'deposit' || action.call === 'addFunds' ? new Map([[low(p.token0), action.amount0], [low(p.token1), action.amount1]])
+  const pulls = ['deposit', 'addFunds', 'curve', 'bidAsk'].includes(action.call) ? new Map([[low(p.token0), action.amount0], [low(p.token1), action.amount1]])
     : action.call === 'depositOne' || action.call === 'limitOrder' ? new Map([[action.token, action.amount]]) : new Map()
   const seen = new Set()
   for (const a of approvals) {
@@ -302,6 +313,20 @@ export function shapeOf(t) {
   if (sel === SELECTORS.depositShape) {
     if (n !== 17) fail('shape: length')
     const p = POOL_BY_ID.get('0x' + hexw(0)) ?? fail('shape: pool')
+    if (w(1) === CURVE || w(1) === BID_ASK) {
+      const curve = w(1) === CURVE, shells = w(5), deadline = w(12)
+      if (w(2) === 0n || w(3) === 0n) fail('shape: amounts')
+      if (curve ? shells < 1n || shells > BigInt(MAX_SHELLS) : shells !== 0n) fail('shape: shells')
+      // the widest range under the vault's cap: a curve's last shell is the core doubled `shells` - 1 times
+      if (w(4) === 0n || w(4) > BigInt(MAX_WIDTH_BPS) || (w(4) * BigInt(p.tickSpacing)) << (curve ? shells - 1n : 0n) > BigInt(MAX_WIDTH_BPS)) fail('shape: width')
+      if (w(7) > BigInt(MAX_DELAY_S)) fail('shape: delay')
+      if (w(6) !== 0n || w(10) !== 0n || w(11) !== 0n) fail('shape: an order\'s field on a shape')
+      if (w(9) !== 0n) fail('shape: auto-compound on a shape')
+      if (deadline === 0n || deadline > MAX_DEADLINE) fail('shape: deadline')
+      if (w(13) !== 0n) fail('shape: referral address')
+      if (w(15) !== 0n || w(16) !== 0n) fail('shape: a stop on a shape')
+      return { call: curve ? 'curve' : 'bidAsk', poolId: p.poolId, amount0: w(2), amount1: w(3), widthSpacings: Number(w(4)), shells: Number(shells), delaySeconds: Number(w(7)), autoRebalance: bool(8), deadline, stake: bool(14) }
+    }
     if (w(1) !== LIMIT) fail('shape: strategy')
     // the vault's side: 1 = Sell holds token0, 0 = Buy holds token1. Exactly that one amount.
     const sells0 = bool(6), amount = sells0 ? w(2) : w(3), token = low(sells0 ? p.token0 : p.token1)

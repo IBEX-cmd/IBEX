@@ -314,9 +314,10 @@ export async function sendTx(req: {
   // fractionally too little, the stake runs out of gas, and the catch swallows
   // it. The deposit then succeeds while silently earning no emissions, which is
   // how the first live position ended up unstaked. Unused gas is refunded, so
-  // the headroom costs nothing.
+  // the headroom costs nothing. 1.5 times, not 1.3: taking a position out of its gauge has needed 1.4 times an
+  // estimate made while the gauge owed it nothing (measured on a fork, 2026-12-16).
   const gas = await client.estimateContractGas({ ...req, account } as any)
-  const hash = await wc.writeContract({ ...(request as any), gas: (gas * 130n) / 100n })
+  const hash = await wc.writeContract({ ...(request as any), gas: (gas * 150n) / 100n })
   opts?.onSent?.(hash)   // signed and sent: the caller can say it is now waiting on the chain, not the wallet
   let rcpt
   try {

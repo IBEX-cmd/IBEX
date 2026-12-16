@@ -109,6 +109,7 @@ const FIELD = {
   bool: (v) => typeof v === 'boolean',
   poolId: (v) => typeof v === 'string' && /^0x[0-9a-fA-F]{64}$/.test(v),
   side: (v) => v === 'sell' || v === 'buy',
+  shape: (v) => v === 'curve' || v === 'bidAsk',
 }
 /** Does `body` hold EXACTLY the fields named in `fields`, each of its type? The build shell's own rule, and
  *  the MCP link tool's. `together` names fields that may be left out, all of them or none. */

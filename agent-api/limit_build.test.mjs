@@ -42,7 +42,7 @@ const good = { poolId: Q1.poolId, token: Q1.token0, amount: 5n, widthSpacings: 2
     ['a flag that is text', { closeOnFill: 'true' }], ['an allowance under the vault\'s', { stopSlippageBps: 9 }], ['a tick with no allowance', { stopSlippageBps: 0 }], ['a tick out of range', { stopTick: 887273 }], ['a stop on an order that buys', { token: Q1.token1 }], ['a pool outside the list', { poolId: '0x' + '9'.repeat(64) }]])
     throws(`refuses ${what}`, () => limitOrderTx({ ...good, ...o }))
   const put = (i, v) => ({ ...t, data: t.data.slice(0, 10 + i * 64) + W(v) + t.data.slice(74 + i * 64) })
-  for (const [what, i, v] of [['a curve', 1, 1], ['a bid-ask', 1, 2], ['a plain band', 1, 0], ['both amounts', 3, 5], ['shells', 5, 1], ['the side turned', 6, 0], ['a side of 2', 6, 2], ['a delay', 7, 1], ['auto-rebalance', 8, 1], ['auto-compound', 9, 1], ['a deadline of 0', 12, 0], ['a referral address', 13, 5], ['a stop tick not sign-extended', 15, (1n << 24n) - 5n]])
+  for (const [what, i, v] of [['a curve with one amount', 1, 1], ['a bid-ask with one amount', 1, 2], ['a plain band', 1, 0], ['both amounts', 3, 5], ['shells', 5, 1], ['the side turned', 6, 0], ['a side of 2', 6, 2], ['a delay', 7, 1], ['auto-rebalance', 8, 1], ['auto-compound', 9, 1], ['a deadline of 0', 12, 0], ['a referral address', 13, 5], ['a stop tick not sign-extended', 15, (1n << 24n) - 5n]])
     throws(`the table refuses ${what}`, () => shapeOf(put(i, v)))
   check('the table\'s own word changes are read', shapeOf(put(14, 1)).stake === true)
   throws('a word more', () => shapeOf({ ...t, data: t.data + W(0) })); throws('with ETH', () => shapeOf({ ...t, value: '1' })); throws('to the gas bank', () => shapeOf({ ...t, to: GAS_BANK }))
@@ -214,7 +214,7 @@ for (const [name, c] of [['paused', { paused: 1 }], ['listed', { active: 0 }], [
     const r = await f({ ...b, ...o }, { readAndSimulate: chain(3, staked) })
     check(`${what} takes an order`, r.status === 200, JSON.stringify(r.body).slice(0, 300))
   }
-  for (const [what, st, rg] of [['a curve', 1, 2], ['a bid-ask', 2, 2], ['a curve of one shell', 1, 1]]) check(`none of them takes ${what}`, /plain band or a limit order/.test((await harvestAnswer(b, { readAndSimulate: chain(st, 0, rg) })).body.error) && (await claimAnswer(b, { readAndSimulate: chain(st, 1, rg) })).status === 422 && (await stakingAnswer({ ...b, stake: true }, { readAndSimulate: chain(st, 0, rg) })).status === 422)
+  for (const [what, st, rg] of [['a curve', 1, 2], ['a bid-ask', 2, 2], ['a curve of one shell', 1, 1]]) check(`all of them take ${what}`, (await harvestAnswer(b, { readAndSimulate: chain(st, 0, rg) })).status === 200 && (await claimAnswer(b, { readAndSimulate: chain(st, 1, rg) })).status === 200 && (await stakingAnswer({ ...b, stake: true }, { readAndSimulate: chain(st, 0, rg) })).status === 200)
   check('update-parameters refuses an order', /withdraw it and place a new one/.test((await updateParametersAnswer({ ...b, widthBps: '500', delaySeconds: '0', autoRebalance: false, autoCompound: false }, { readAndSimulate: chain(3, 0) })).body.error))
 }
 check('the average of a flat price', averageTick(0n, BigInt.asUintN(56, -201000n * 300n), 300) === -201000)

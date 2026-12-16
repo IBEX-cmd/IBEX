@@ -26,10 +26,22 @@ export const SETTINGS_NOTES = {
   moves: 'This call changes the settings only. The band stays where it is; a new width is used the next time the band is moved, as a whole number of the pool\'s tick spacings, at least one.',
   rebalanceOn: 'With auto-rebalance on the keeper moves the band to the price once the price has been outside it for the delay. A band of one token placed to fill at a price is moved instead of being left to fill.',
 }
+// The same for a curve or a bid-ask, which has ranges and no one band.
+export const SHAPE_SETTINGS_NOTES = {
+  moves: 'This call changes the settings only. The ranges stay where they are; a new width, which is the core\'s of a curve and one side\'s of a bid-ask, is used the next time the group is moved.',
+  off: 'With auto-rebalance off the keeper never moves the ranges. Once the price has left them they earn nothing until you move or close the position.',
+}
 export const STAKING_NOTES = {
   on: 'With staking on, the position earns the gauge\'s rewards instead of the pool\'s swap fees, and its exit can wait on the gauge. The vault refuses this call if the gauge does not take the position.',
   off: 'With staking off, the position earns the pool\'s swap fees and none of the gauge\'s rewards. This call takes it out of the gauge and pays you the rewards earned so far, and the keeper keeps it out from then on. The vault refuses this call if the gauge does not release the position.',
 }
+
+export const isShape = (pos) => pos.strategy === 'curve' || pos.strategy === 'bidAsk'
+const MAX_SHAPE_RANGES = 6      // four shells and two ranges for what they could not hold (ShapeKeeperFacet)
+/** Every range's own yes or no, as one word: all, none, part, or unread when any of them is. */
+export const overRanges = (flags) => (flags.length === 0 || flags.some((x) => x === UNREAD) ? UNREAD : flags.every(Boolean) ? 'all' : flags.some(Boolean) ? 'part' : 'none')
+/** The same in an answer: true, false, "part" or "unread". */
+export const inGaugeOut = (w) => (w === 'all' ? true : w === 'none' ? false : w)
 
 /** Rule 1 for a call that names a position: null, or why it is refused. */
 export function notYours(pos, who, what, plain = 'this API changes a plain band position only', kinds = ['spot']) {
@@ -37,7 +49,8 @@ export function notYours(pos, who, what, plain = 'this API changes a plain band 
   if (pos.owner === ZERO) return 'no such position, or already closed'
   if (pos.owner !== who) return 'the position belongs to another address'
   if (!BY_ID.get(pos.poolId)) return 'the position is in a pool outside this API\'s list'
-  if (!kinds.includes(pos.strategy) || pos.ranges.length !== 1) return plain
+  // a curve or a bid-ask has one range or more; a plain band and an order exactly one
+  if (!kinds.includes(pos.strategy) || !(pos.ranges.length === 1 || (isShape(pos) && pos.ranges.length >= 1 && pos.ranges.length <= MAX_SHAPE_RANGES))) return plain
   return null
 }
 export const whyCheck = (why) => [{ check: /belongs|no such/.test(why) ? 'owner' : 'position', result: 'refused', detail: why }]
@@ -65,6 +78,16 @@ export function judged(chain, at, checks, eth, what) {
 }
 export const simsOf = (who, tx) => [{ kind: 'call', from: who, to: tx.to, data: tx.data }, { kind: 'estimate', from: who, to: tx.to, data: tx.data }]
 
+/** What the vault refuses, or would keep without using, in a shape's settings: null, or why (FundsFacet.updateParameters). */
+function shapeSettings(pos, pool, after) {
+  if (after.autoCompound) return 'a shape never compounds: autoCompound must be false'
+  if (after.widthBps % pool.tickSpacing !== 0) return `a shape's width must be a whole number of the pool's tick spacings: a multiple of ${pool.tickSpacing}`
+  // the shells are the ranges with a weight: a range for what the shape could not hold has none
+  const shells = pos.strategy === 'curve' ? pos.ranges.filter((r) => r.weightBps !== 0).length : 1
+  if (shells < 1 || after.widthBps * 2 ** (shells - 1) > MAX_WIDTH_BPS) return `the curve's widest range would be over 24000: its width is the core's doubled ${shells - 1} times`
+  return null
+}
+
 export async function updateParametersAnswer(req, { readAndSimulate }) {
   const who = req.address.toLowerCase(), id = BigInt(req.positionId)
   const widthBps = Number(req.widthBps), delaySeconds = Number(req.delaySeconds)
@@ -77,7 +100,8 @@ export async function updateParametersAnswer(req, { readAndSimulate }) {
   const stage = () => [{ to: DIAMOND, data: SEL.getPosition + word(id) }, { to: GAS_BANK, data: SEL.tank + word(BigInt(who)) }, { to: GAS_BANK, data: SEL.minTank },
     { to: MULTICALL3, data: SEL.getEthBalance + word(BigInt(who)) }]
   const sims = ([a]) => {
-    pos = get(a[0], decodePosition); why = notYours(pos, who, 'no setting is changed', pos !== UNREAD && pos.strategy === 'limit' ? 'an order\'s settings cannot be changed: withdraw it and place a new one' : undefined)
+    pos = get(a[0], decodePosition); why = notYours(pos, who, 'no setting is changed', pos !== UNREAD && pos.strategy === 'limit' ? 'an order\'s settings cannot be changed: withdraw it and place a new one' : undefined, ['spot', 'curve', 'bidAsk'])
+    if (!why && isShape(pos)) why = shapeSettings(pos, BY_ID.get(pos.poolId), after)
     same = !why && pos.widthBps === widthBps && pos.delaySeconds === delaySeconds && pos.autoRebalance === after.autoRebalance && pos.autoCompound === after.autoCompound
     return why || same ? [] : simsOf(who, tx)
   }
@@ -94,10 +118,10 @@ export async function updateParametersAnswer(req, { readAndSimulate }) {
   const j = judged(chain, at, checks, f.eth, 'changing the settings')
   if (j.stop) return j.stop
   responseShape([tx], who)
-  const notes = [SETTINGS_NOTES.all, SETTINGS_NOTES.moves]
+  const shape = isShape(pos), notes = [SETTINGS_NOTES.all, shape ? SHAPE_SETTINGS_NOTES.moves : SETTINGS_NOTES.moves]
   if (after.autoRebalance && delaySeconds === 0 && widthBps < 2 * pool.tickSpacing) notes.push(DEPOSIT_NOTES.tight)
-  if (after.autoRebalance && !before.autoRebalance) notes.push(SETTINGS_NOTES.rebalanceOn)
-  if (!after.autoRebalance) notes.push(DEPOSIT_NOTES.noRebalance)
+  if (!shape && after.autoRebalance && !before.autoRebalance) notes.push(SETTINGS_NOTES.rebalanceOn)
+  if (!after.autoRebalance) notes.push(shape ? SHAPE_SETTINGS_NOTES.off : DEPOSIT_NOTES.noRebalance)
   if (after.autoRebalance) notes.push(DEPOSIT_NOTES.keeper)
   return { status: 200, body: { chainId: CHAIN_ID, address: who, positionId: id.toString(), chain: at, transactions: [tx],
     summary: { poolId: pool.poolId, pool: pool.pool, tickSpacing: pool.tickSpacing, before, after, notes },
@@ -113,7 +137,7 @@ export async function stakingAnswer(req, { readAndSimulate }) {
     { to: GAS_BANK, data: SEL.tank + word(BigInt(who)) }, { to: GAS_BANK, data: SEL.minTank }, { to: MULTICALL3, data: SEL.getEthBalance + word(BigInt(who)) }]
   const stageB = ([a]) => {
     pos = get(a[0], decodePosition); pool = null
-    why = notYours(pos, who, 'staking is not changed', 'this API changes the staking of a plain band or a limit order only', ['spot', 'limit'])
+    why = notYours(pos, who, 'staking is not changed', 'this API does not change the staking of this kind of position', ['spot', 'limit', 'curve', 'bidAsk'])
     // a pool the list shows without a gauge refuses staking ON only. OFF stays the way out for a position still
     // in a gauge the pool no longer names (RewardsFacet.setStaking pays it through the adapter that held it;
     // Checker, 2026-12-13): there the gauge cannot be asked, and only the vault's own choice is read
@@ -121,7 +145,7 @@ export async function stakingAnswer(req, { readAndSimulate }) {
     if (why) return []
     pool = BY_ID.get(pos.poolId)
     const calls = [{ to: DIAMOND, data: SEL.approvedPools + pool.poolId.slice(2) }]
-    if (pool.rewardAdapter) calls.push({ to: pool.rewardAdapter, data: SEL.isStaked + word(pos.ranges[0].tokenId) })
+    if (pool.rewardAdapter) for (const r of pos.ranges) calls.push({ to: pool.rewardAdapter, data: SEL.isStaked + word(r.tokenId) })
     return calls
   }
   const sims = ([a, b]) => {
@@ -130,7 +154,7 @@ export async function stakingAnswer(req, { readAndSimulate }) {
     f = { enabled: get(a[1], flag), paused: get(a[2], flag), tank: get(a[3], one), minTank: get(a[4], one), eth: get(a[5], one),
       // the vault's record must be this pool's own (word 0), and its gauge the list's (word 7)
       record: get(b[0], (d) => { if (d.length !== 2 + 8 * 64 || addressAt(d, 0) !== pool.pool.toLowerCase()) throw new Error('another record'); return { listed: boolAt(d, 5), gauge: addressAt(d, 7) } }),
-      staked: pool.rewardAdapter ? get(b[1], flag) : UNREAD }
+      staked: pool.rewardAdapter ? overRanges(pos.ranges.map((_, i) => get(b[1 + i], flag))) : UNREAD }
     checks = [{ check: 'owner', result: 'ok', detail: 'the vault names your address as the position\'s owner' }]
     const add = (check, ok, detail) => { checks.push({ check, result: ok ? 'ok' : 'refused', detail }); if (!ok && !stop) stop = detail }
     if (stake) {
@@ -140,13 +164,13 @@ export async function stakingAnswer(req, { readAndSimulate }) {
       else { add('listed', f.record.listed, f.record.listed ? 'the vault lists the pool' : 'the vault has delisted the pool: no position is staked')
         add('gauge', f.record.gauge === pool.rewardAdapter.toLowerCase(), f.record.gauge === pool.rewardAdapter.toLowerCase() ? 'the vault names the pool\'s gauge' : 'the vault names another gauge, or none, for this pool') }
       if (f.enabled === UNREAD || f.staked === UNREAD) add('change', false, 'whether the position is staked could not be read')
-      else add('change', !(f.enabled && f.staked), f.enabled && f.staked ? 'the position is staked already: nothing to send' : 'the position is not in the gauge now')
+      else add('change', !(f.enabled && f.staked === 'all'), f.enabled && f.staked === 'all' ? 'the position is staked already: nothing to send' : f.staked === 'part' ? 'only some of the position\'s ranges are in the gauge now' : 'the position is not in the gauge now')
     } else {
       // staking off is the way out of a gauge: it is refused only when a successful read says there is nothing to do
       if (!pool.rewardAdapter && f.enabled === false) add('change', false, 'staking is off already: nothing to send')
       else if (!pool.rewardAdapter) checks.push({ check: 'change', result: 'warning', detail: 'this API\'s list names no gauge for this pool, so whether a gauge still holds the position could not be read; the call is built all the same' })
       else if (f.enabled === UNREAD || f.staked === UNREAD) checks.push({ check: 'change', result: 'warning', detail: 'whether the position is staked could not be read; the call is built all the same' })
-      else add('change', f.enabled || f.staked, f.enabled || f.staked ? 'the position is staked, or set to be' : 'staking is off already and the position is not in the gauge: nothing to send')
+      else add('change', f.enabled || f.staked !== 'none', f.enabled || f.staked !== 'none' ? 'the position is staked, or set to be' : 'staking is off already and the position is not in the gauge: nothing to send')
     }
     checks.push(tankCheck(f))
     return stop ? [] : simsOf(who, tx)
@@ -160,6 +184,6 @@ export async function stakingAnswer(req, { readAndSimulate }) {
   if (j.stop) return j.stop
   responseShape([tx], who)
   return { status: 200, body: { chainId: CHAIN_ID, address: who, positionId: id.toString(), chain: at, transactions: [tx],
-    summary: { poolId: pool.poolId, pool: pool.pool, stake, stakingSetBefore: f.enabled, inGaugeBefore: f.staked, notes: [stake ? STAKING_NOTES.on : STAKING_NOTES.off] },
+    summary: { poolId: pool.poolId, pool: pool.pool, stake, stakingSetBefore: f.enabled, inGaugeBefore: inGaugeOut(f.staked), notes: [stake ? STAKING_NOTES.on : STAKING_NOTES.off] },
     simulation: j.simulation, gas: j.gas, checks, whatOkDoesNotMean: WHAT_OK_DOES_NOT_MEAN } }
 }

@@ -4,7 +4,8 @@ IBEX is a liquidity vault on Robinhood Chain (chain id 4663). This API lets a pr
 wallet's positions and its gas tank, and builds the unsigned transactions that open a position and close one. It
 never signs and never sends: you do, from your own address. It also builds the transactions that add funds to a
 position, that change a position's settings or its staking, that set or take off its panic sell, that place a
-limit order, that collect what a position has earned, and that top up or withdraw from your gas tank.
+limit order, that open a curve or a bid-ask, that collect what a position has earned, and that top up or withdraw
+from your gas tank.
 
 ## Before anything else
 
@@ -90,8 +91,12 @@ Body: `{"address": "0x…"}`, the wallet to read, and no other field. Answers:
     does nothing for it. `parkedList` says when that list was written; older than an hour it is not believed
     and `parked` is "unread".
 - For a position in a pool of this API: `tick` (the pool's), `ranges` (each with `tokenId`, `tickLower`,
-  `tickUpper`, `liquidity`, `amount0`, `amount1`) and the totals `amount0`, `amount1`: what the ranges hold at
-  the pool's price, before the exit fee. Fees and rewards not yet collected are not in them.
+  `tickUpper`, `liquidity`, `amount0`, `amount1`, and on a curve or a bid-ask `weightBps`) and the totals `amount0`,
+  `amount1`: what the ranges hold at the pool's price, before the exit fee. Fees and rewards not yet collected
+  are not in them.
+- `weightBps` is the vault's own setting for a range, not what the range holds: `amount0` and `amount1` say that. In
+  a curve it is the part of each token the range was offered. A new bid-ask always has 5000 and 5000, whatever each
+  side was given. It is 0 for a range that holds what the shape could not place.
 - `valueUsd` on such a position: `amount0` and `amount1` at the dollar prices of the depth answer below,
   before the exit fee, without fees and rewards not yet collected. It is "unread" when a token has no dollar
   price there, when no depth read is at hand yet (ask again a few seconds later), or when the pool's price
@@ -158,16 +163,16 @@ it does not follow IBEX's rules: do not send it.
 | harvest | the vault | "0" | `harvest(positionId)` for your own position, alone in the answer |
 | claim | the vault | "0" | `claimStakingRewards(positionId)` for your own position, alone in the answer |
 | limit order | the vault | "0" | `depositShape(...)`: one order, no referral address, last in the answer |
+| curve or bid-ask | the vault | "0" | `depositShape(...)`: one shape, no referral address, no stop, last |
 | stop | the vault | "0" | `setStop(positionId, stopTick, slippageBps)`, or with two zeros to take it off, alone |
 | approve | a token of that pool | "0" | `approve(the vault, amount)`, before the action, at most once a token |
 | top-up | the gas bank | at most 0.05 ETH | `depositGas(your address)`: your own gas tank, alone in the answer |
 | tank withdrawal | the gas bank | "0" | `withdrawGas(amount)`: at most what your tank holds, alone in the answer |
 
-An approval's amount is exactly what the deposit, the order or the added funds in the same answer take of that
-token. A
-tank withdrawal names no recipient: the gas bank pays the address that sends it. The gas bank is where
-the positions answer reads your tank from; its top-up is the only transaction that carries ETH. No answer
-holds an unlimited approval, an approval to any address but the vault, or a transfer.
+An approval's amount is exactly what the deposit, the order, the shape or the added funds in the same answer
+take of that token. A tank withdrawal names no recipient: the gas bank pays the address that sends it. The gas
+bank is where the positions answer reads your tank from; its top-up is the only transaction that carries ETH. No
+answer holds an unlimited approval, an approval to any address but the vault, or a transfer.
 
 Every build answer also holds:
 
@@ -177,9 +182,11 @@ Every build answer also holds:
   reason. "unread": it could not be simulated; that says nothing either way.
 - `gas`: `estimate` (gas units), `baseFeeWei`, `needWei` (the estimate at twice the base fee) and `balanceWei`
   (your ETH), or "unread".
-  Send about 30% more gas than `estimate`: it is the least that worked at that block, and with a limit of
-  exactly that a call that uses a gauge can fail, or a deposit can land without being staked. Unused gas is not
-  charged. `needWei` does not count that extra: hold 1.3 times `needWei` to be sure.
+  Send about half as much gas again as `estimate` (1.5 times it). It is the least that worked at that block:
+  with a limit of exactly that a call that uses a gauge can fail, or a deposit can land without being staked,
+  and taking a position out of its gauge has needed 40% more once the gauge owed it rewards. Unused gas is not
+  charged. `needWei` does not count that extra: hold 1.5 times `needWei` to be sure. If more than a minute has
+  passed since the answer, build again before you send: the estimate can have become too low.
 - `checks`: each check and how it came out: "ok", "warning" or "refused", with a `detail`.
 - `whatOkDoesNotMean`: fixed text on every build answer. Read it once; it does not change between answers.
 
@@ -302,7 +309,7 @@ here, not a refusal.
 Body, exactly these six fields: `address` (your wallet), `positionId`, `widthBps` (1 to 24000), `delaySeconds`
 (0 to 604800), `autoRebalance` and `autoCompound` (true or false). Answers one transaction. Refused (HTTP 422,
 no transaction) when the position could not be read, is not yours, is in a pool outside the pools answer or is
-not a plain band position; when the four settings are the position's already; when the simulation shows the call
+a limit order; when the four settings are the position's already; when the simulation shows the call
 would fail (the answer names the failure); or when your ETH does not cover the gas. A gas tank under the minimum
 is a warning here, not a refusal.
 
@@ -312,6 +319,11 @@ is a warning here, not a refusal.
   `before` is what the vault holds now, `after` what it would hold.
 - This call changes the settings only. The band stays where it is; a new width is used the next time the band
   is moved, as a whole number of the pool's tick spacings, at least one.
+- For a curve or a bid-ask the vault has rules of its own, and breaking one is a refusal: `widthBps` is the core's
+  width of a curve or one side's of a bid-ask, and must be a multiple of the pool's `tickSpacing`; a curve's widest
+  range, its core doubled once for each shell after the first, must be at most 24000; `autoCompound` must be false.
+- This call changes the settings only. The ranges stay where they are; a new width, which is the core's of a curve
+  and one side's of a bid-ask, is used the next time the group is moved. (For a curve or a bid-ask.)
 - With auto-rebalance on the keeper moves the band to the price once the price has been outside it for the
   delay. A band of one token placed to fill at a price is moved instead of being left to fill. (Said in `notes`
   when the call turns auto-rebalance on.)
@@ -322,8 +334,8 @@ is a warning here, not a refusal.
 
 Body, exactly these three fields: `address` (your wallet), `positionId` and `stake` (true or false). Answers one
 transaction. Refused (HTTP 422, no transaction) when the position could not be read, is not yours, is in a pool
-outside the pools answer or is neither a plain band nor a limit order; when the simulation shows the call would
-fail (the answer names the failure); or when your ETH does not cover the gas.
+outside the pools answer; when the simulation shows the call would fail (the answer names the failure); or when
+your ETH does not cover the gas.
 
 Staking on is refused whenever a check fails or could not be read: the pool has no gauge, the vault is paused,
 the pool is delisted, the vault names another gauge for the pool, or the position is in the gauge already.
@@ -333,7 +345,8 @@ pool for which this API names no gauge it is built with a warning, unless the va
 already.
 
 - `summary`: the pool, `stake`, `stakingSetBefore` (the choice the vault holds now), `inGaugeBefore` (whether
-  the gauge holds the position now; "unread" when it could not be read) and `notes`.
+  the gauge holds the position now; "part" when it holds only some ranges of a curve or a bid-ask; "unread" when
+  it could not be read) and `notes`.
 - With staking on, the position earns the gauge's rewards instead of the pool's swap fees, and its exit can
   wait on the gauge. The vault refuses this call if the gauge does not take the position.
 - With staking off, the position earns the pool's swap fees and none of the gauge's rewards. This call takes
@@ -344,12 +357,13 @@ already.
 
 Body, exactly these two fields: `address` (your wallet) and `positionId`. Answers one transaction that collects
 the swap fees of a position that is not in a gauge. Refused (HTTP 422, no transaction) when the position could
-not be read, is not yours, is in a pool outside the pools answer or is neither a plain band nor a limit order;
-when the position is in its gauge (its earnings are the gauge's rewards: use the claim); when the simulation
+not be read, is not yours or is in a pool outside the pools answer; when the position is in its gauge (its
+earnings are the gauge's rewards: use the claim); when only some ranges of a curve or a bid-ask are in the gauge
+(the vault harvests none then: turn staking on again, or off, first); when the simulation
 shows the call would fail, which is also how you learn there are no fees to collect yet (`NoFeesToHarvest()`);
 or when your ETH does not cover the gas.
 
-- `summary`: the pool, its two tokens, `inGauge` and `notes`.
+- `summary`: the pool, its two tokens, `inGauge` (true, false or "unread") and `notes`.
 - This collects the swap fees the position has earned so far and pays them to you. The band and what you
   deposited are not touched.
 - This API does not forecast the amounts. The simulation says only whether there are fees to collect at this
@@ -361,12 +375,15 @@ or when your ETH does not cover the gas.
 
 Body, exactly these two fields: `address` (your wallet) and `positionId`. Answers one transaction that collects
 the rewards of a position that is in its gauge. Refused (HTTP 422, no transaction) when the position could not
-be read, is not yours, is in a pool outside the pools answer or is neither a plain band nor a limit order; when
-the gauge that holds it reports nothing earned yet; when the simulation shows the call would fail, which is also
-how you learn that no gauge holds the position (`NotStaked()`, or `NoRewardAdapter()` in a pool without a gauge:
-its swap fees are collected with a harvest); or when your ETH does not cover the gas.
+be read, is not yours or is in a pool outside the pools answer; when the gauge that holds it reports nothing
+earned yet, over all its ranges (with only some of a shape's ranges in it, that is a warning); when the
+simulated claim pays nothing; when the simulation shows the call would fail, which is also how you learn that no
+gauge holds the position (`NotStaked()`, or `NoRewardAdapter()` in a pool without a gauge: its swap fees are
+collected with a harvest); or when your ETH does not cover the gas.
 
-- `summary`: the pool, `inGauge`, `pendingRewards`, `rewardToken` (an address, or "unread") and `notes`.
+- `summary`: the pool, `inGauge` (true, false, "part" when the gauge holds only some ranges of a curve or a
+  bid-ask, or "unread"), `pendingRewards` (of the ranges it holds, added up), `rewardToken` (an address, or
+  "unread") and `notes`.
 - This collects the rewards the position has earned in its gauge so far and pays them to you in the gauge's
   reward token. The position stays in the gauge.
 - `pendingRewards` is what the gauge reports as earned at this block, in the smallest unit of `rewardToken`: a
@@ -524,6 +541,72 @@ The positions answer shows an order with `strategy` "limit" and an `order` of it
 change the stop of one that sells. `update-parameters` and `add-funds` do not take an order: cancel it and place
 a new one.
 
+
+## POST /api/v1/build/shape
+
+Opens a curve or a bid-ask. Body, exactly these nine fields: `address` (your wallet), `poolId` (from the pools
+answer), `shape` ("curve" or "bidAsk"), `amount0` and `amount1` (decimal strings, in each token's smallest unit;
+neither may be 0), `widthBps` (the width of a curve's core, or of one side of a bid-ask), `delaySeconds` (0 to
+604800), `autoRebalance` and `stake` (true or false). For a curve a tenth: `shells`, from 1 to 4, the number of
+ranges. Read `shapes` in the knowledge base first.
+
+`widthBps` is built as a whole number of the pool's tick spacings, the nearest, at least one. The widest range
+must be at most 24000: in a curve each shell is twice as wide as the one inside it, so a curve of 4 can have a core
+of 3000 at most.
+
+Answers the approvals your wallet still lacks, each of exactly its amount, then the deposit of the shape. As with a
+deposit, a first one is two round trips: send the approvals, wait until they have landed, then ask again with the
+same body. Only that second answer has simulated the shape.
+
+A shape is refused (HTTP 422, no transaction that opens it) whenever a check fails or could not be read: the pool is
+not in the list; the vault is paused or the pool delisted; the fees, your balances, your allowances, the price or
+its average could not be read; a balance is short; the pool's price is too far from its five-minute average, or, for
+a curve, outside the core; one of the ranges would take nothing of your amounts; the ranges together would take
+under 25 dollars; the simulation shows it would fail (the answer names the failure); your ETH does not cover the
+gas. With a gas tank under `gasTankMinWei` the answer is refused too and holds one transaction, the top-up of
+0.01 ETH.
+
+These are warnings in `checks`, not refusals: one keeper move would cost more than 1% of the position at this
+block's gas fee; a gas tank under 0.01 ETH.
+
+- `summary`: the pool, `token0`, `token1`, `baseToken`, `quoteToken`, `shape`, `amount0`, `amount1`,
+  `entryFeeBps`, `entryFeeMax0`, `entryFeeMax1`, `exitFeeBps`, `live`, `average`, `widthBps` as built, `shells`
+  (null for a bid-ask), `tickSpacing`, `ranges`, `takes0`, `takes1`, `delaySeconds`, `autoRebalance`, `stake`,
+  `move`, `deadline` (ten minutes after `chain.blockTime`) and `notes`.
+- `ranges`: each with `part` ("core", "shell 2" and so on, or "bid" and "ask"), `tickLower`, `tickUpper`,
+  `weightBps`, `from` and `to` (the lower and the upper price, of the base token in the quote token and the other
+  way round), `takes0` and `takes1`. `weightBps` is as in the positions answer: read `takes0` and `takes1` for how
+  your money is split.
+- `move`, when `autoRebalance` is true: what one keeper move would cost you: `gas`, `costWei` at this block's gas fee
+  and `percentOfPosition` (or "unread"). A rough figure from the number of ranges: a curve in a gauge that comes out
+  of a move with one range more has used about a fifth more, and a bid-ask, counted as two ranges, usually builds one
+  and uses less.
+- A curve is one to four ranges laid around the pool's five-minute average price, each twice as wide as the one
+  inside it. The innermost, the core, is offered the largest share of your amounts. (For a curve.)
+- A bid-ask is two ranges of the same width beside the price: a bid below it that holds the quote token and buys as
+  the price falls through it, and an ask above it that holds the base token and sells as the price rises through
+  it. While the price is between the two, nothing earns. (For a bid-ask.)
+- The vault lays the ranges when your transaction lands, takes what they need of each token and returns the rest in
+  the same transaction. `ranges` shows where they would lie at this block and what each would take: a forecast. The
+  entry fee is charged on what they take, so the fee shown is the most it can be.
+- Once the price has been outside the core for the delay, the keeper takes the whole group apart and builds it again
+  around the price. If it holds mostly one token by then, the ranges are laid on one side of the price, and what is
+  left of the other token gets a range of its own. (For a curve with auto-rebalance on.)
+- Once the price has been past one whole side for the delay, the group holds one token. The keeper then builds one
+  range of that token beside the price, and from then on there is one range at a time. (For a bid-ask with
+  auto-rebalance on.)
+- A move does not swap and pays no entry fee. It is paid from your gas tank, costs the same for a small position as
+  for a large one, and costs more the more ranges it builds: a curve of three or four costs several times a plain
+  band's move. What a move cannot place again, under 1% of the position, is paid to you less the exit fee. (With
+  auto-rebalance on.)
+- With auto-rebalance off the keeper never moves the ranges. Once the price has left them they earn nothing until
+  you move or close the position. (With it off.)
+- A shape never compounds and takes no added funds and no stop.
+- The notes of a deposit about staking, about the keeper, about a narrow band with no delay and about this API's
+  price check are said here too, in the same words, when they apply.
+
+`withdraw` closes a shape, `harvest`, `claim` and `staking` take it whole, all its ranges together, and
+`update-parameters` changes its settings. `add-funds` and `stop-set` do not take one.
 
 ## POST /api/v1/build/tank-top-up
 

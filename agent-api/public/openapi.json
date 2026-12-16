@@ -855,6 +855,10 @@
                     },
                     "amount1": {
                      "type": "string"
+                    },
+                    "weightBps": {
+                     "type": "integer",
+                     "description": "Only on a curve or a bid-ask: the vault's own setting for the range, not what it holds. In a curve, the part of each token it was offered; 5000 and 5000 on a new bid-ask, whatever each side was given; 0 for a range that holds what the shape could not place."
                     }
                    }
                   }
@@ -1606,7 +1610,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"
@@ -2032,7 +2036,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"
@@ -2407,7 +2411,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"
@@ -2785,7 +2789,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"
@@ -2851,7 +2855,7 @@
       "description": "POST only."
      },
      "422": {
-      "description": "Refused: the position could not be read, is not the caller's own plain band position in a pool of the list, the settings are the position's already, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
+      "description": "Refused: the position could not be read, is not the caller's own plain band, curve or bid-ask in a pool of the list, the settings are the position's already, they break the vault's rules for a curve or a bid-ask, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
      },
      "429": {
       "description": "More than 30 requests a minute from one IP address."
@@ -3052,6 +3056,7 @@
               },
               {
                "enum": [
+                "part",
                 "unread"
                ]
               }
@@ -3111,7 +3116,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"
@@ -3177,7 +3182,7 @@
       "description": "POST only."
      },
      "422": {
-      "description": "Refused: the position could not be read, is not the caller's own plain band or limit order in a gauged pool of the list, a check of staking on failed or could not be read, there is nothing to change, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
+      "description": "Refused: the position could not be read, is not the caller's own in a gauged pool of the list, a check of staking on failed or could not be read, there is nothing to change, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
      },
      "429": {
       "description": "More than 30 requests a minute from one IP address."
@@ -3434,7 +3439,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"
@@ -3500,7 +3505,7 @@
       "description": "POST only."
      },
      "422": {
-      "description": "Refused: the position could not be read, is not the caller's own plain band or limit order in a pool of the list, is in its gauge, the simulation shows the call would fail (`simulation.error` names it, `NoFeesToHarvest()` when there is nothing to collect), or the ETH does not cover the gas. No transaction."
+      "description": "Refused: the position could not be read, is not the caller's own in a pool of the list, is in its gauge (all of it or only some ranges), the simulation shows the call would fail (`simulation.error` names it, `NoFeesToHarvest()` when there is nothing to collect), or the ETH does not cover the gas. No transaction."
      },
      "429": {
       "description": "More than 30 requests a minute from one IP address."
@@ -3682,6 +3687,7 @@
               },
               {
                "enum": [
+                "part",
                 "unread"
                ]
               }
@@ -3747,7 +3753,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"
@@ -3813,7 +3819,7 @@
       "description": "POST only."
      },
      "422": {
-      "description": "Refused: the position could not be read, is not the caller's own plain band or limit order in a pool of the list, is not in a gauge, the gauge reports nothing earned, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
+      "description": "Refused: the position could not be read, is not the caller's own in a pool of the list, the gauge that holds all of it reports nothing earned, the simulated claim pays nothing, the simulation shows the call would fail (`simulation.error` names it), or the ETH does not cover the gas. No transaction."
      },
      "429": {
       "description": "More than 30 requests a minute from one IP address."
@@ -4334,7 +4340,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"
@@ -4671,7 +4677,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"
@@ -5344,7 +5350,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"
@@ -5408,6 +5414,684 @@
      },
      "422": {
       "description": "Refused: a check failed or could not be read (the pool is in the list and listed; the vault is not paused; the fees, the balance, the allowance and the price; at least 25 dollars; the price within the vault's limit of its average; the gas tank; a stop's side, distance, allowance and route), the ETH does not cover the gas, or the simulation shows the order would fail (`simulation.error` names it). No order transaction; with a gas tank under the minimum the answer holds the top-up alone."
+     },
+     "429": {
+      "description": "More than 30 requests a minute from one IP address."
+     },
+     "500": {
+      "description": "The answer could not be built."
+     }
+    }
+   }
+  },
+  "/api/v1/build/shape": {
+   "post": {
+    "operationId": "buildShape",
+    "summary": "The unsigned transactions that open a curve or a bid-ask: the approvals still lacking, then the deposit of the shape. Nothing is signed or sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "address",
+         "poolId",
+         "shape",
+         "amount0",
+         "amount1",
+         "widthBps",
+         "delaySeconds",
+         "autoRebalance",
+         "stake"
+        ],
+        "properties": {
+         "address": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "The wallet that will send the transactions. The zero address is refused (400)."
+         },
+         "poolId": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{64}$"
+         },
+         "shape": {
+          "type": "string",
+          "enum": [
+           "curve",
+           "bidAsk"
+          ]
+         },
+         "amount0": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ],
+          "description": "Of token0, in its smallest unit. Not 0: both shapes take both tokens."
+         },
+         "amount1": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ],
+          "description": "Of token1, in its smallest unit. Not 0: both shapes take both tokens."
+         },
+         "widthBps": {
+          "oneOf": [
+           {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24000
+           },
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           }
+          ],
+          "description": "The width of a curve's core, or of one side of a bid-ask; built as a whole number of the pool's tick spacings. The widest range must be at most 24000."
+         },
+         "shells": {
+          "oneOf": [
+           {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+           },
+           {
+            "type": "string",
+            "pattern": "^[1-4]$"
+           }
+          ],
+          "description": "For a curve only, and needed there: the number of ranges."
+         },
+         "delaySeconds": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,77})$"
+           },
+           {
+            "type": "integer",
+            "minimum": 0
+           }
+          ]
+         },
+         "autoRebalance": {
+          "type": "boolean"
+         },
+         "stake": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The built transactions.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "chainId",
+          "address",
+          "chain",
+          "transactions",
+          "summary",
+          "simulation",
+          "gas",
+          "checks",
+          "whatOkDoesNotMean"
+         ],
+         "properties": {
+          "chainId": {
+           "type": "integer",
+           "const": 4663
+          },
+          "address": {
+           "type": "string"
+          },
+          "chain": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "block",
+              "blockTime",
+              "source"
+             ],
+             "properties": {
+              "status": {
+               "const": "ok"
+              },
+              "block": {
+               "type": "integer"
+              },
+              "blockTime": {
+               "type": "integer",
+               "description": "Seconds."
+              },
+              "source": {
+               "type": "string",
+               "enum": [
+                "publicnode",
+                "official"
+               ]
+              }
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "status",
+              "reasons"
+             ],
+             "properties": {
+              "status": {
+               "const": "unread"
+              },
+              "reasons": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           ]
+          },
+          "transactions": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 3,
+           "items": {
+            "type": "object",
+            "required": [
+             "to",
+             "data",
+             "value",
+             "chainId"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "to": {
+              "type": "string"
+             },
+             "data": {
+              "type": "string"
+             },
+             "value": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,17})$"
+             },
+             "chainId": {
+              "type": "integer",
+              "const": 4663
+             }
+            }
+           }
+          },
+          "summary": {
+           "type": "object",
+           "required": [
+            "forecast",
+            "poolId",
+            "pool",
+            "token0",
+            "token1",
+            "baseToken",
+            "quoteToken",
+            "shape",
+            "amount0",
+            "amount1",
+            "entryFeeBps",
+            "entryFeeMax0",
+            "entryFeeMax1",
+            "exitFeeBps",
+            "live",
+            "average",
+            "widthBps",
+            "shells",
+            "tickSpacing",
+            "ranges",
+            "takes0",
+            "takes1",
+            "delaySeconds",
+            "autoRebalance",
+            "stake",
+            "move",
+            "deadline",
+            "notes"
+           ],
+           "properties": {
+            "forecast": {
+             "const": "estimate"
+            },
+            "poolId": {
+             "type": "string"
+            },
+            "pool": {
+             "type": "string"
+            },
+            "token0": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "token1": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "baseToken": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "quoteToken": {
+             "type": "object",
+             "required": [
+              "address",
+              "symbol",
+              "decimals"
+             ],
+             "properties": {
+              "address": {
+               "type": "string"
+              },
+              "symbol": {
+               "type": "string"
+              },
+              "decimals": {
+               "type": "integer"
+              }
+             }
+            },
+            "shape": {
+             "type": "string",
+             "enum": [
+              "curve",
+              "bidAsk"
+             ]
+            },
+            "amount0": {
+             "type": "string"
+            },
+            "amount1": {
+             "type": "string"
+            },
+            "entryFeeBps": {
+             "type": "integer"
+            },
+            "entryFeeMax0": {
+             "type": "string"
+            },
+            "entryFeeMax1": {
+             "type": "string"
+            },
+            "exitFeeBps": {
+             "type": "integer"
+            },
+            "live": {
+             "type": "object",
+             "required": [
+              "tick",
+              "quotePerBase",
+              "basePerQuote"
+             ],
+             "properties": {
+              "tick": {
+               "type": "integer"
+              },
+              "quotePerBase": {
+               "type": "string"
+              },
+              "basePerQuote": {
+               "type": "string"
+              }
+             }
+            },
+            "average": {
+             "type": "object",
+             "required": [
+              "tick",
+              "quotePerBase",
+              "basePerQuote"
+             ],
+             "properties": {
+              "tick": {
+               "type": "integer"
+              },
+              "quotePerBase": {
+               "type": "string"
+              },
+              "basePerQuote": {
+               "type": "string"
+              }
+             }
+            },
+            "widthBps": {
+             "type": "integer",
+             "description": "As built: the core's, or one side's."
+            },
+            "shells": {
+             "oneOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "tickSpacing": {
+             "type": "integer"
+            },
+            "ranges": {
+             "type": "array",
+             "minItems": 1,
+             "maxItems": 4,
+             "items": {
+              "type": "object",
+              "required": [
+               "part",
+               "tickLower",
+               "tickUpper",
+               "weightBps",
+               "from",
+               "to",
+               "takes0",
+               "takes1"
+              ],
+              "properties": {
+               "part": {
+                "type": "string",
+                "enum": [
+                 "core",
+                 "shell 2",
+                 "shell 3",
+                 "shell 4",
+                 "bid",
+                 "ask"
+                ]
+               },
+               "tickLower": {
+                "type": "integer"
+               },
+               "tickUpper": {
+                "type": "integer"
+               },
+               "weightBps": {
+                "type": "integer"
+               },
+               "from": {
+                "type": "object",
+                "required": [
+                 "quotePerBase",
+                 "basePerQuote"
+                ],
+                "properties": {
+                 "quotePerBase": {
+                  "type": "string"
+                 },
+                 "basePerQuote": {
+                  "type": "string"
+                 }
+                }
+               },
+               "to": {
+                "type": "object",
+                "required": [
+                 "quotePerBase",
+                 "basePerQuote"
+                ],
+                "properties": {
+                 "quotePerBase": {
+                  "type": "string"
+                 },
+                 "basePerQuote": {
+                  "type": "string"
+                 }
+                }
+               },
+               "takes0": {
+                "type": "string"
+               },
+               "takes1": {
+                "type": "string"
+               }
+              }
+             }
+            },
+            "takes0": {
+             "type": "string"
+            },
+            "takes1": {
+             "type": "string"
+            },
+            "delaySeconds": {
+             "type": "integer"
+            },
+            "autoRebalance": {
+             "type": "boolean"
+            },
+            "stake": {
+             "type": "boolean"
+            },
+            "move": {
+             "oneOf": [
+              {
+               "type": "object",
+               "required": [
+                "gas",
+                "costWei",
+                "percentOfPosition"
+               ],
+               "properties": {
+                "gas": {
+                 "type": "integer"
+                },
+                "costWei": {
+                 "type": "string"
+                },
+                "percentOfPosition": {
+                 "oneOf": [
+                  {
+                   "type": "number"
+                  },
+                  {
+                   "type": "string",
+                   "const": "unread"
+                  }
+                 ]
+                }
+               },
+               "description": "What one keeper move would cost, roughly."
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "deadline": {
+             "type": "integer"
+            },
+            "notes": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "simulation": {
+           "type": "object",
+           "required": [
+            "status",
+            "block",
+            "blockTime"
+           ],
+           "properties": {
+            "status": {
+             "type": "string",
+             "enum": [
+              "ok",
+              "reverted",
+              "unread"
+             ]
+            },
+            "block": {
+             "type": "integer"
+            },
+            "blockTime": {
+             "type": "integer"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "gas": {
+           "oneOf": [
+            {
+             "type": "object",
+             "required": [
+              "estimate",
+              "baseFeeWei",
+              "needWei",
+              "balanceWei"
+             ],
+             "properties": {
+              "estimate": {
+               "type": "string",
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
+              },
+              "baseFeeWei": {
+               "type": "string"
+              },
+              "needWei": {
+               "type": "string"
+              },
+              "balanceWei": {
+               "type": "string"
+              }
+             }
+            },
+            {
+             "const": "unread"
+            }
+           ]
+          },
+          "checks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "check",
+             "result",
+             "detail"
+            ],
+            "properties": {
+             "check": {
+              "type": "string"
+             },
+             "result": {
+              "type": "string",
+              "enum": [
+               "ok",
+               "warning",
+               "refused"
+              ]
+             },
+             "detail": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "whatOkDoesNotMean": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The body is not exactly the nine fields, or those nine and `shells`."
+     },
+     "405": {
+      "description": "POST only."
+     },
+     "422": {
+      "description": "Refused: a check failed or could not be read (the pool is in the list and listed; the vault is not paused; the fees, the balances, the allowances, the price and its average; the price within the vault's limit of its average, and inside a curve's core; every range takes something; at least 25 dollars; the gas tank), the widest range is over 24000, the ETH does not cover the gas, or the simulation shows the deposit would fail (`simulation.error` names it). No transaction that opens the shape; with a gas tank under the minimum the answer holds the top-up alone."
      },
      "429": {
       "description": "More than 30 requests a minute from one IP address."
@@ -5639,7 +6323,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"
@@ -5934,7 +6618,7 @@
              "properties": {
               "estimate": {
                "type": "string",
-               "description": "Gas units, the least that worked at that block. Send about 30% more."
+               "description": "Gas units, the least that worked at that block. Send about half as much again."
               },
               "baseFeeWei": {
                "type": "string"

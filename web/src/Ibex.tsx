@@ -54,8 +54,9 @@ const DELAYS = [
 // "expert mode means expert mode")
 const DELAY_MAX_S = 7 * 86400
 const WIDTH_MAX_BPS = 24000
-/** ETH kept back from any wrap, for gas */
-const GAS_DUST = parseUnits('0.0002', 18)
+/** ETH kept back from any wrap, for gas: a staked curve of four sends with a limit of about 7 million gas, about
+ *  0.00021 ETH at 1.5 times a base fee of 0.02 gwei (Checker, 2026-12-16) */
+const GAS_DUST = parseUnits('0.0003', 18)
 /** A typed number: a phone keyboard in a comma locale types "0,5", which
  *  parseUnits rejects — every button then greyed out with no reason (user on
  *  mobile, 2026-09-09). Commas become dots on the way in. */
@@ -1075,8 +1076,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     if (a0 < 0n || a1 < 0n || (a0 === 0n && a1 === 0n)) return undefined
     const [n0, n1] = [Number(a0), Number(a1)]
     const [h0, h1] = [n0 / 10 ** vp.token0.decimals * priceInfo.price, n1 / 10 ** vp.token1.decimals]   // both in token1
-    let worth = h0 + h1                         // a zap, a one-sided range order and a limit order use all of it
-    if (shape === STRATEGY_CURVE || shape === STRATEGY_BIDASK) worth = 2 * Math.min(h0, h1)   // the two sides are cut to match
+    let worth = h0 + h1                         // a zap, a one-sided range order, a limit order and a bid-ask (a flank for each token) use all of it
+    if (shape === STRATEGY_CURVE) worth = 2 * Math.min(h0, h1)   // the two sides are cut to match
     else if (shape === STRATEGY_SPOT && a0 > 0n && a1 > 0n && !zapping) {
       const r = pool ? centeredRange(pool.tick, vp.tickSpacing, effWidth) : null
       if (!pool || !r) return undefined
@@ -1377,7 +1378,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     const params = {
       poolId: vp.poolId, strategy: shape, amount0Desired: a0, amount1Desired: a1,
       widthSpacings, shells: shape === STRATEGY_CURVE ? shells : 0, side: contractSell ? 1 : 0,
-      rebalanceDelay: BigInt(delay), autoSnuggle: auto, autoCompound: comp,
+      rebalanceDelay: BigInt(delay), autoSnuggle: auto, autoCompound: false,
       closeOnFill: shape === STRATEGY_LIMIT ? closeOnFill : false, expiry, deadline, ref,
     }
     await sendTx({
@@ -1770,7 +1771,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         {shape !== STRATEGY_LIMIT && (
           <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto-rebalance</label>
         )}
-        <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> Auto-compound</label>
+        {/* only a plain band compounds: on a shape the vault keeps the choice and never uses it */}
+        {shape === STRATEGY_SPOT && (
+          <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> Auto-compound</label>
+        )}
       </div>
       {vp.gauged && (() => {   // every shape: the flag rides on depositShape too
         // the numbers behind the choice: this band's measured emissions against the swap
@@ -1999,7 +2003,9 @@ function ParamsEditor({ p, vp, run, busy, onDone }: {
       <label><span>Delay</span>
         <DelayField s={delay} onChange={setDelay} /></label>
       <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto-rebalance</label>
-      <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> Auto-compound</label>
+      {p.strategy === STRATEGY_SPOT && (
+        <label className="check"><input type="checkbox" checked={comp} onChange={(e) => setComp(e.target.checked)} /> Auto-compound</label>
+      )}
       <button className="act" disabled={bad || !!busy}
         onClick={() => run('Saving parameters', () => sendTx({
           ...VAULT2_TARGET, functionName: 'updateParameters',
@@ -4013,7 +4019,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                             live position misread them exactly that way. These
                             match the checkbox labels that set them. */}
                         {isLimit ? null : p.autoSnuggle ? <span className="chip on">Auto-rebalance</span> : <span className="chip">Manual</span>}
-                        {p.autoCompound && <span className="chip on">Auto-compound</span>}
+                        {p.autoCompound && p.strategy === STRATEGY_SPOT && <span className="chip on">Auto-compound</span>}
                         {/* the choice can be UNKNOWN (the read failed): then no chip claims a side and
                             the stake / switch / claim-fees buttons stay hidden, so nothing here can
                             reverse a choice the app cannot see (gate 2 2026-09-17) */}
