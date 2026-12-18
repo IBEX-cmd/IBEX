@@ -2,8 +2,10 @@
 // and 5.2. Run: `node zap2.test.mjs` (Node 23.6+ reads the .ts directly). Part of `npm run build`.
 import assert from 'node:assert/strict'
 if (!process.features?.typescript) { console.log('zap2: SKIPPED, this Node does not read .ts files'); process.exit(0) }
-const { planTwoPool, chooseSwapPool, SwapDeclined, sizeOwnSwap, swapWindow, sqrtLimitX96, sqrtPriceAfter, OWN_SWAP_ROOM_TICKS, bandUses } = await import('./src/zap2.ts')
+const { planTwoPool: plan2, chooseSwapPool, SwapDeclined, EdgeDeclined, sizeOwnSwap, swapWindow, sqrtLimitX96, sqrtPriceAfter, OWN_SWAP_ROOM_TICKS, bandUses, saleCostBps } = await import('./src/zap2.ts')
 
+// the band stays where it is unless a test says how it moves with the price
+const planTwoPool = (a) => plan2({ range: () => a, ...a })
 let checks = 0
 const ok = (cond, what) => { checks++; assert.ok(cond, what) }
 const near = (got, want, rel, what) => { checks++; assert.ok(Math.abs(got - want) <= Math.abs(want) * rel, `${what}: got ${got}, want ${want} (±${rel * 100}%)`) }
@@ -183,6 +185,19 @@ declined(() => planTwoPool({ ...base, bal0: 10_000n * E18, bal1: 0n, swapLiquidi
     checks++; assert.throws(() => sizeOwnSwap({ ...bal(6), book: away, win, range: range(600, 10), cost: 0 }), SwapDeclined)
     ok(sizeOwnSwap({ ...bal(60), book: away, win, range: range(600, 10), cost: 0 })?.sellToken0 === sell0, 'and a larger one is sized')
   }
+  // the price a fifth of a tick above the band's edge, token0 to sell towards it: the only fit is at the edge, where the next
+  // trade leaves the band nothing to take. Declined in a deep pool, and passed over for the next spacing in a thin one
+  {
+    const at = t0 + 0.2, sp = sq(at), one = range(60, 60), w = swapWindow({ fairTick: t0, boundTicks: 111, formMidTick: t0, formLimitPct: 5 })
+    const pool = (liq) => ({ tick: t0, sqrtP: sp, liq, net: new Map([[t0 - 600, liq], [t0 + 600, -liq]]) })
+    const bal = { bal0: BigInt(Math.floor(1e8 / sp ** 2)), bal1: 0n, win: w, range: one, cost: 0.003 }
+    checks++; assert.throws(() => sizeOwnSwap({ ...bal, book: pool(1e19) }), EdgeDeclined)
+    // with the next fit past what the pool can take, the reason given is the edge, not the size of that one
+    const tight = swapWindow({ fairTick: t0, boundTicks: 30, formMidTick: t0, formLimitPct: 5 })
+    checks++; assert.throws(() => sizeOwnSwap({ ...bal, win: tight, book: pool(1e15) }), EdgeDeclined)
+    const thin = pool(8e14), r = sizeOwnSwap({ ...bal, book: thin }), x = sqrtPriceAfter(thin, w, true, Number(r.amountIn))
+    ok(tickAt(x) < t0 - 0.5 && Number(r.amountIn) / Number(bal.bal0) > 0.04, 'the next spacing has a fit that holds')
+  }
   // one spacing of 60 with the price 57 up: a tiny swap is all the band needs, and without it the band takes nothing or
   // half (Auditor LOW at bcb8c13). Both routes make that swap; a pool with no room says so
   {
@@ -206,7 +221,11 @@ declined(() => planTwoPool({ ...base, bal0: 10_000n * E18, bal1: 0n, swapLiquidi
   // and a plan never sells everything (Auditor LOW at c5a9fb4)
   for (const up of [0.02, 0.3, 0.5, 1.4, 3.5, 10.5, 30.5, 57.5, 59.9]) for (const only0 of [true, false]) {
     const x = sq(t0 + up), p = x * x, [bal0, bal1] = only0 ? [BigInt(Math.floor(1e9 / p)), 0n] : [0n, BigInt(1e9)]
-    const pl = planTwoPool({ bal0, bal1, v4SqrtP: x, tickLower: t0, tickUpper: t0 + 60, swapTick: t0, swapFeePips: 100, swapLiquidity: 1e19, avgTick: t0, slippageBps: 100 })
+    const args = { bal0, bal1, v4SqrtP: x, tickLower: t0, tickUpper: t0 + 60, range: range(60, 60), swapTick: t0, swapFeePips: 100, swapLiquidity: 1e19, avgTick: t0, slippageBps: 100 }
+    // half a tick from either edge the next trade moves the band to the next spacing, which takes next to nothing of what the
+    // swap leaves (Auditor LOW at 1ab03fa)
+    if (up <= 0.5 || up > 59.5) { checks++; assert.throws(() => planTwoPool(args), EdgeDeclined); continue }
+    const pl = planTwoPool(args)
     const rr = (1 / x - 1 / sq(t0 + 60)) / (x - sq(t0)), a = Number(pl.amountIn)
     ok(pl.amountIn < (only0 ? bal0 : bal1), 'never all of it')
     ok(bandUses(only0 ? Number(bal0) - a : pl.expectedOut, only0 ? pl.expectedOut : 1e9 - a, rr, p) > 0.99, `the band uses nearly all: ${up} ${only0}`)
@@ -235,6 +254,62 @@ declined(() => planTwoPool({ ...base, bal0: 10_000n * E18, bal1: 0n, swapLiquidi
   }
   checks++; assert.throws(() => sizeOwnSwap({ bal0: E18, bal1: 0n, book, win: none, range: range(600, 10), cost: 0 }), (e) => e instanceof SwapDeclined && e.most.amount === 0n)
   ok(sizeOwnSwap({ bal0: 0n, bal1: 0n, book, win, range: range(600, 10), cost: 0 }) === null, 'nothing to sell')
+}
+
+// what a panic sell or a stop on a V4 pool would cost if it sold now (docs/design_v4_stop.md, section 3)
+{
+  const L = 1e15, tick = 1000, sqrtP = sq(1000.5), P = sqrtP ** 2
+  // what a pool of constant liquidity pays for a sale, less what it keeps: the quoter's part, in closed form
+  const pays = (sell0, amount, liq = L, keeps = 0) => (1 - keeps) * (sell0 ? liq * (sqrtP - 1 / (1 / sqrtP + amount / liq)) : liq * (1 / sqrtP - 1 / (sqrtP + amount / liq)))
+  const cost = ({ keeps = 0, ...o }) => {
+    const a = { sqrtP, sell0: true, amount: 1e8, fairTick: 1000.5, ...o }
+    return saleCostBps({ paid: pays(a.sell0, a.amount, L, keeps), ...a })
+  }
+  near(cost({ keeps: 0.003 }), 30, 1e-3, 'a sale too small to move the price costs the fee')
+  near(cost({ keeps: 0.003, sell0: false }), 30, 1e-3, 'and the same the other way')
+  for (const sell0 of [true, false]) {
+    const amount = 0.2 * L * (sell0 ? 1 / sqrtP : sqrtP)      // moves the price by about a third
+    near(cost({ sell0, amount }), (1 - 1 / 1.2) * 1e4, 1e-9, 'a sale that moves the price far has a figure, its average')
+  }
+  // the floor is built on whichever price pays the seller more: a gap costs him one way only
+  const up = cost({ fairTick: 1100.5 }), down = cost({ fairTick: 900.5 })
+  near(up, (1 - 1.0001 ** -100) * 1e4, 1e-3, 'the market above the pool: selling token0 here falls short by the gap')
+  ok(Math.abs(down) < 0.01, 'the market below the pool: the pool is the better price, no shortfall')
+  ok(Math.abs(cost({ fairTick: 1100.5, sell0: false })) < 0.01, 'selling token1: the other way round')
+  near(cost({ fairTick: 900.5, sell0: false }), (1 - 1.0001 ** -100) * 1e4, 1e-3, 'selling token1 with the market below')
+  // a hook that takes 8% of this sale shows in what the quoter says
+  near(cost({ keeps: 0.08 }), 800, 1e-3, 'what a hook takes')
+  // the position's own liquidity is in the quote and not there to sell into
+  const mine = 0.9 * L, band = { lower: 900, upper: 1100, liq: mine }
+  const net = new Map([[900, mine], [1100, -mine]]), book = { tick, sqrtP, liq: L, net }, own = { ...band, book }
+  for (const sell0 of [true, false]) {
+    const amount = 0.002 * L * (sell0 ? 1 / sqrtP : sqrtP), keeps = 0.01
+    near(cost({ sell0, amount, keeps, own }), cost({ sell0, amount, paid: pays(sell0, amount, 0.1 * L, keeps) }), 1e-6, 'own liquidity left out')
+    ok(cost({ sell0, amount, keeps }) < cost({ sell0, amount, keeps, own }), 'and counting it would flatter the sale')
+    ok(cost({ sell0, own: { ...band, book: { tick, sqrtP, liq: mine, net } } }) === Infinity, 'the only position in the pool has nobody to sell to')
+    // the book is followed 40% down: past that, with the own position's liquidity gone, there is no figure
+    const all = 0.1 * L * (sell0 ? 1 / sq(1000.5 - 5000) - 1 / sqrtP : sq(1000.5 + 5000) - sqrtP)
+    ok(cost({ sell0, amount: all * 1.001, own }) < cost({ sell0, amount: all * 1.5, own }) && cost({ sell0, amount: all * 2.1, own }) === Infinity, 'a sale past the book that was read')
+    // a thin pool whose last part sells far down: still a figure, the same as without a position of one's own there
+    const far = { lower: 900, upper: 1100, liq: 0, book: { tick, sqrtP, liq: L, net: new Map(sell0 ? [[0, L * 0.999]] : [[2000, -L * 0.999]]) } }
+    const near2 = L * (sell0 ? 1 / sq(0) - 1 / sqrtP : sq(2000) - sqrtP) * 1.02
+    near(cost({ sell0, amount: near2, own: far }), cost({ sell0, amount: near2 }), 1e-9, 'a small part past the book leaves a figure')
+  }
+  ok(net.get(900) === mine, 'the book that was passed in is not changed')
+  // others only between 700 and 1300, and they take almost all of it: the rest would sell into the own position alone
+  for (const sell0 of [true, false]) for (const [lower, upper] of [[500, 1500], [-9000, 11000]]) {
+    const thin = { lower, upper, liq: L, book: { tick, sqrtP, liq: 2 * L, net: new Map([[lower, L], [700, L], [1300, -L], [upper, -L]]) } }
+    const room = L * (sell0 ? 1 / sq(700) - 1 / sqrtP : sq(1300) - sqrtP)
+    const at = (amount) => cost({ sell0, amount, paid: pays(sell0, amount, 2 * L), own: thin })
+    for (const k of [0.5, 0.999]) ok(Number.isFinite(at(room * k)), 'what the others take whole has a figure')
+    for (const k of [1.001, 1.03]) ok(at(room * k) === Infinity, 'what the others almost take is not taken')
+  }
+  // nobody's liquidity at the end of the book, yet the quoter was paid in full: there is some further on, and a figure
+  ok(Number.isFinite(cost({ amount: L * (1 / sq(700) - 1 / sqrtP) * 1.1, own: { lower: 900, upper: 1100, liq: 0.1 * L,
+    book: { tick, sqrtP, liq: 1.1 * L, net: new Map([[700, L], [900, 0.1 * L], [1100, -0.1 * L]]) } } })), 'the quoter found more past the book')
+  // out of range, its liquidity lies on the way of nothing this sale reaches
+  const below = { lower: 600, upper: 800, liq: mine, book: { tick, sqrtP, liq: L, net: new Map([[600, mine], [800, -mine]]) } }
+  near(cost({ amount: 0.002 * L / sqrtP, own: below }), cost({ amount: 0.002 * L / sqrtP }), 1e-9, 'own liquidity the sale does not reach changes nothing')
 }
 
 console.log(`zap2: ${checks} checks passed`)

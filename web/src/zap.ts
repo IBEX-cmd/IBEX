@@ -5,9 +5,8 @@
  *  mint will actually ask of us — not an idealised one. Getting this slightly
  *  wrong is harmless (the vault refunds whatever it can't use); getting the
  *  band wrong would not be, which is why it is a port and not a rewrite.
+ *  No imports, so `node zap.test.mjs` reads it directly (as zap2.ts).
  */
-
-import { positionAmounts } from './vaultdata'
 
 const MIN_TICK = -887272
 const MAX_TICK = 887272
@@ -73,10 +72,14 @@ export function centeredRange(currentTick: number, spacing: number, widthBps: nu
 }
 
 /** token0:token1 ratio one unit of liquidity needs here. Infinity = all
- *  token0 (price below the band); 0 = all token1 (above it). */
+ *  token0 (price below the band); 0 = all token1 (above it). `tick` may carry
+ *  its fraction, here and below: near the edge of a one-spacing band half a
+ *  tick changes the ratio a lot. */
 export function rangeRatio(tick: number, ta: number, tb: number): number {
-  const { amount0: a0, amount1: a1 } = positionAmounts(1n, tick, ta, tb)
-  return a1 === 0 ? Infinity : a0 / a1
+  if (tick <= ta) return Infinity
+  if (tick >= tb) return 0
+  const [sp, sa, sb] = [sqrtRatio(tick), sqrtRatio(ta), sqrtRatio(tb)]
+  return (1 / sp - 1 / sb) / (sp - sa)
 }
 
 /** What a mint into [ta, tb] at this tick takes of (bal0, bal1), raw units: the side the band
@@ -87,44 +90,6 @@ export function mintUses(bal0: number, bal1: number, tick: number, ta: number, t
   if (r === 0) return { used0: 0, used1: bal1 }
   const used1 = Math.min(bal1, bal0 / r)
   return { used0: used1 * r, used1 }
-}
-
-export interface ZapPlan {
-  sellToken0: boolean
-  amountIn: number   // raw units of the token being sold; 0 = nothing to do
-  post0: number      // expected balances after the swap
-  post1: number
-}
-
-/** The single swap that leaves (bal0, bal1) in the band's ratio.
- *  Assumes the swap does not move the pool price — fine at retail size. Past
- *  that the estimate drifts optimistic, and the swap's own minOut floor is
- *  what stops a bad fill (the zap reverts rather than filling wide). Fee is
- *  taken on the input side. */
-export function zapQuote(
-  bal0: number, bal1: number, tick: number,
-  tickLower: number, tickUpper: number, feePips: number,
-): ZapPlan {
-  const p = Math.pow(sqrtRatio(tick), 2)     // token1 per token0, raw units
-  const f = 1 - feePips / 1e6
-  const r = rangeRatio(tick, tickLower, tickUpper)
-
-  if (r === Infinity) {                       // below the band: want all token0
-    if (bal1 <= 0) return { sellToken0: false, amountIn: 0, post0: bal0, post1: bal1 }
-    return { sellToken0: false, amountIn: bal1, post0: bal0 + (bal1 * f) / p, post1: 0 }
-  }
-  if (r === 0) {                              // above the band: want all token1
-    if (bal0 <= 0) return { sellToken0: true, amountIn: 0, post0: bal0, post1: bal1 }
-    return { sellToken0: true, amountIn: bal0, post0: 0, post1: bal1 + bal0 * f * p }
-  }
-
-  const have = bal1 > 0 ? bal0 / bal1 : Infinity
-  if (have > r) {                             // too much token0 — sell token0
-    const s = Math.max(0, Math.min((bal0 - r * bal1) / (1 + r * p * f), bal0))
-    return { sellToken0: true, amountIn: s, post0: bal0 - s, post1: bal1 + s * f * p }
-  }
-  const t = Math.max(0, Math.min((r * bal1 - bal0) / (r + f / p), bal1))
-  return { sellToken0: false, amountIn: t, post0: bal0 + (t * f) / p, post1: bal1 - t }
 }
 
 /** Where the pool ends up after selling `amountIn` into it, within the current
@@ -139,7 +104,7 @@ function postSwapTick(
   const eff = amountIn * (1 - feePips / 1e6)
   const spNew = sellToken0 ? 1 / (1 / sp + eff / L) : sp + eff / L
   if (!(spNew > 0) || !isFinite(spNew)) return tick
-  return Math.round((2 * Math.log(spNew)) / Math.log(1.0001))
+  return (2 * Math.log(spNew)) / Math.log(1.0001)
 }
 
 /** The most price impact a zap will quote for (3%). Beyond it planZap throws
@@ -154,64 +119,94 @@ export class ZapDeclined extends Error {}
  *  The swap moves the price, and the vault mints its band around the price it
  *  finds AFTER the swap — so solving at the pre-swap tick systematically buys
  *  too much of the other side. The first live zap bought ~25% more WETH than
- *  the band could use and had it refunded. So iterate: solve, work out where
- *  the swap lands the price, re-solve against the band that will actually be
- *  minted there. Converges in two or three passes; falls back to the naive
- *  single-pass answer when pool depth is unknown. */
+ *  the band could use and had it refunded. So it looks for the SMALLEST sale
+ *  that leaves the balances in the ratio of the band minted at the price that
+ *  sale leaves behind (as sizeOwnSwap in zap2.ts; until 2026-12-16 it solved and
+ *  re-solved, which near the edge of a narrow band could settle on a far larger
+ *  sale or miss). Unknown depth models no impact. `tick` is the exact price in
+ *  ticks, fraction included (fetchZapPoolState's `at`). */
 export function planZap(args: {
   bal0: bigint; bal1: bigint
   tick: number; spacing: number; widthBps: number; feePips: number
   slippageBps: number; liquidity?: number
 }): { sellToken0: boolean; amountIn: bigint; minOut: bigint; tickLower: number; tickUpper: number } | null {
-  let workTick = args.tick
-  let band = centeredRange(workTick, args.spacing, args.widthBps)
-  if (!band) return null
-  let q = zapQuote(Number(args.bal0), Number(args.bal1), workTick,
-                   band.tickLower, band.tickUpper, args.feePips)
-  // the swap's own modelled impact, from the real starting tick; past
-  // ZAP_MAX_IMPACT_BPS the plan is declined with the reason (gate 2 2026-09-17)
-  const impactOf = (t: number) => Math.abs(Math.pow(1.0001, t - args.tick) - 1)
-  const declineIfWide = (t: number) => {
-    const impact = impactOf(t)
-    if (impact * 10_000 > ZAP_MAX_IMPACT_BPS) throw new ZapDeclined(
-      `This swap would move the pool price about ${(impact * 100).toFixed(1)}% on its own — more than the ${ZAP_MAX_IMPACT_BPS / 100}% the zap accepts. Deposit one-sided, or balance a smaller amount.`)
+  const [b0, b1, f, L] = [Number(args.bal0), Number(args.bal1), 1 - args.feePips / 1e6, args.liquidity ?? 0]
+  const bandAt = (tick: number) => centeredRange(tick, args.spacing, args.widthBps)
+  /** is there more token0 than the band at this price takes? */
+  const excess0 = (n0: number, n1: number, tick: number) => {
+    const b = bandAt(tick)
+    const r = b ? rangeRatio(tick, b.tickLower, b.tickUpper) : Infinity
+    return r !== Infinity && n0 > r * n1
   }
-
-  for (let i = 0; i < 3 && args.liquidity; i++) {
-    // always measure impact from the REAL starting tick, not the working one
-    const next = postSwapTick(args.tick, q.sellToken0, q.amountIn, args.feePips, args.liquidity)
-    if (next === workTick) break
-    // The impact model assumes the swap stays inside the current tick's
-    // liquidity. Once it claims a move wider than the band itself, it is
-    // extrapolating well past that — and on a thin pool it will happily
-    // report a price 36% away. A trade that genuinely moves the price that
-    // far cannot be zapped sensibly, so decline rather than quote a number
-    // the model cannot support.
-    if (Math.abs(next - args.tick) > snapWidth(args.widthBps, args.spacing)) {
-      declineIfWide(next)
-      throw new ZapDeclined(`This swap would move the pool price about ${(impactOf(next) * 100).toFixed(1)}% — past the band itself. Deposit one-sided, or balance a smaller amount.`)
-    }
-    workTick = next
-    const b = centeredRange(workTick, args.spacing, args.widthBps)
-    if (!b) break
-    band = b
-    q = zapQuote(Number(args.bal0), Number(args.bal1), workTick,
-                 band.tickLower, band.tickUpper, args.feePips)
+  const now = bandAt(args.tick)
+  if (!now) return null
+  const sellToken0 = excess0(b0, b1, args.tick)
+  const held = sellToken0 ? args.bal0 : args.bal1
+  if (held <= 0n) return null
+  const all = Number(held), p = sqrtRatio(args.tick) ** 2    // token1 per token0, raw units
+  const after = (s: number) => postSwapTick(args.tick, sellToken0, s, args.feePips, L)
+  // A swap through one tick's liquidity fills at the geometric mean of the pre- and
+  // post-swap prices (dy/dx = √p_pre·√p_post)
+  const paid = (s: number, post: number) => { const fill = sqrtRatio(args.tick) * sqrtRatio(post); return sellToken0 ? s * f * fill : (s * f) / fill }
+  /** after selling s, which leaves the pool at `post`, is there still too much of the token sold? */
+  const more = (s: number, post: number) => {
+    const out = paid(s, post)
+    return (sellToken0 ? excess0(b0 - s, b1 + out, post) : !excess0(b0 + out, b1 - s, post)) && s < all
   }
-  const { tickLower, tickUpper } = band
-
-  const held = q.sellToken0 ? args.bal0 : args.bal1
-  // Number() rounds to nearest, so an all-in leg can round a wei or two ABOVE
-  // the real balance and make transferFrom revert. Never plan to sell more
-  // than is actually there.
-  let amountIn = BigInt(Math.floor(q.amountIn))
-  if (amountIn > held) amountIn = held
   // Below 4% of the side being sold the swap is all fee and no fit: the vault
   // returns the sliver a band cannot place, which costs nothing, while a swap
   // that size pays the pool fee (1% on some pools) to fix a rounding gap. "fill
   // both" leaves exactly such a gap by design (2% over on the matched side), and
-  // the form was still offering to balance it (2026-09-10).
-  if (amountIn <= 0n || held === 0n || (amountIn * 100n) / held < 4n) return null
+  // the form was still offering to balance it (2026-09-10). Only when the band
+  // takes at least 90% of the amounts as they are, though: near the edge of a
+  // one-spacing band a tiny swap is all it needs, and without it the band takes
+  // little or nothing (Auditor, 2026-12-16, on the V4 planner's copy of this rule).
+  const u = mintUses(b0, b1, args.tick, now.tickLower, now.tickUpper)
+  const fits = u.used0 * p + u.used1 >= 0.9 * (b0 * p + b1)
+  if (fits && !more(all * 0.04, args.tick)) return null
+  /** the smallest sale between lo and hi that leaves enough sold, in whole units */
+  const within = (lo: number, hi: number) => {
+    for (let k = 0; k < 60; k++) { const mid = (lo + hi) / 2; if (more(mid, after(mid))) lo = mid; else hi = mid }
+    return BigInt(Math.floor(lo))
+  }
+  // A fit right at the band's edge is none: the next trade carries the price over it and the band
+  // takes next to nothing (Auditor, 2026-12-16). So the sale, in whole units, must leave a band that
+  // takes 90% at the price it leaves, and still half of it a little further on (half a tick, less
+  // where a spacing is only a few ticks): near an edge the rest is one small refund, over it nearly all.
+  const holds = (sale: bigint) => {
+    const s = Number(sale), post = after(s), out = paid(s, post)
+    const [n0, n1] = sellToken0 ? [b0 - s, b1 + out] : [b0 + out, b1 - s]
+    const takes = (t: number) => {
+      const b = bandAt(t), q = sqrtRatio(t) ** 2
+      if (!b) return 0
+      const v = mintUses(n0, n1, t, b.tickLower, b.tickUpper)
+      return (v.used0 * q + v.used1) / (n0 * q + n1)
+    }
+    return takes(post) >= 0.9 && takes(post + Math.min(0.5, args.spacing / 20) * (sellToken0 ? -1 : 1)) >= 0.5
+  }
+  // The band changes only where the price crosses a spacing, and between two crossings
+  // selling more always means less of it left over: so the first crossing with enough
+  // sold by then holds the smallest sale, and if that one does not hold, the next has
+  // another. Past the impact limit the walk stops, and the plan is declined with what
+  // the sale would do.
+  let lo = 0, amountIn: bigint | null = null, passed = false
+  const x = sqrtRatio(args.tick), base = roundDownToSpacing(args.tick, args.spacing)
+  for (let n = 0; L > 0; n++) {
+    const edge = sellToken0 ? base - n * args.spacing : base + (n + 1) * args.spacing
+    const s = (sellToken0 ? 1 / sqrtRatio(edge) - 1 / x : sqrtRatio(edge) - x) * L / f     // the sale that takes the price there
+    if (s >= all || lo > 0 && Math.abs(edge - args.tick) > ZAP_MAX_IMPACT_BPS + args.spacing) break
+    if (!more(s, sellToken0 ? edge : edge - 1e-9)) {
+      const sale = within(lo, s)
+      if (holds(sale) || fits && (sale * 100n) / held < 4n) { amountIn = sale; break }
+      passed = true
+    }
+    lo = s
+  }
+  if (amountIn === null) amountIn = within(lo, all)
+  if (amountIn <= 0n || ((amountIn * 100n) / held < 4n && fits)) return null
+  // all of a token sold leaves one side at zero: that is a one-sided range order,
+  // not the centred band the button names
+  if (amountIn >= held) return null
 
   // The floor. It used to come off the modelled POST-swap price, which made the real
   // tolerance "1% plus half the impact" on a thin pool — the half a sandwich takes
@@ -222,12 +217,23 @@ export function planZap(args: {
   // rather than quoted: past that the model is extrapolating and the floor would be
   // meaningless. Unknown depth (no liquidity) models no impact: the floor is then the
   // pre-swap price less the tolerance.
-  const sold = Number(amountIn)
-  const post = postSwapTick(args.tick, q.sellToken0, sold, args.feePips, args.liquidity ?? 0)
-  declineIfWide(post)
-  const fill = sqrtRatio(args.tick) * sqrtRatio(post)   // token1 per token0 at the expected fill, raw units
-  const f = 1 - args.feePips / 1e6
-  const expectedOut = q.sellToken0 ? sold * f * fill : (sold * f) / fill
-  const minOut = BigInt(Math.floor(Math.max(0, expectedOut) * (1 - args.slippageBps / 10_000)))
-  return { sellToken0: q.sellToken0, amountIn, minOut, tickLower, tickUpper }
+  const sold = Number(amountIn), post = after(sold)
+  // the swap's own modelled impact; the model assumes it stays inside the current
+  // tick's liquidity, so a move wider than the band itself is declined too
+  const impact = Math.abs(Math.pow(1.0001, post - args.tick) - 1)
+  const tooFar = impact * 10_000 > ZAP_MAX_IMPACT_BPS || Math.abs(post - args.tick) > snapWidth(args.widthBps, args.spacing)
+  // a fit at the edge was passed over and the next one is too far: the edge is the reason, not the far larger sale
+  // (Auditor nit at 1ab03fa). The price may be there already (within a tick or a tenth of a spacing), or the sale takes it
+  // there, where only a smaller one or both tokens help (Auditor nit at 68324cf)
+  const toEdge = Math.min(args.tick - base, base + args.spacing - args.tick)
+  if (tooFar ? passed : !holds(amountIn)) throw new ZapDeclined(toEdge <= Math.max(1, args.spacing / 10)
+    ? 'The price is right at the edge of this band just now. Try again in a moment, or choose a wider band.'
+    : 'This swap would move the price right to the edge of this band. Use a smaller amount, or bring both tokens.')
+  if (impact * 10_000 > ZAP_MAX_IMPACT_BPS) throw new ZapDeclined(
+    `This swap would move the pool price about ${(impact * 100).toFixed(1)}% on its own — more than the ${ZAP_MAX_IMPACT_BPS / 100}% the zap accepts. Deposit one-sided, or balance a smaller amount.`)
+  if (Math.abs(post - args.tick) > snapWidth(args.widthBps, args.spacing)) throw new ZapDeclined(
+    `This swap would move the pool price about ${(impact * 100).toFixed(1)}% — past the band itself. Deposit one-sided, or balance a smaller amount.`)
+  const minOut = BigInt(Math.floor(Math.max(0, paid(sold, post)) * (1 - args.slippageBps / 10_000)))
+  const { tickLower, tickUpper } = bandAt(post) ?? now
+  return { sellToken0, amountIn, minOut, tickLower, tickUpper }
 }

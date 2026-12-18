@@ -30,7 +30,7 @@ for (const k of ['v4Adapter', 'v4HookAdapter', 'v4ObservedAdapter']) {
 }
 // every curated entry of the site that carries its pool as a literal: venue, then pool, on following lines
 const site = [...vd.matchAll(/venue: '(\w+)',?[^\n]*\n\s*pool: '(0x[0-9a-fA-F]{40})'/g)].map((m) => ({ venue: m[1], pool: low(m[2]) }))
-check('the site\'s list was found', site.length >= 70, String(site.length))
+check('the site\'s list was found', site.length >= 60, String(site.length))
 const mine = new Map(POOLS.map((p) => [low(p.pool), p.venue]))
 const siteIn = site.filter((s) => s.venue === 'up' || s.venue === 'uni')
 for (const s of siteIn) check('a site up. or V3 pool is in the API\'s list with the same venue', mine.get(s.pool) === s.venue, s.pool)

@@ -51,11 +51,11 @@ contract RehearsalToken {
 /// live position must still withdraw, and a listing is rehearsed end to end on a pool made for it.
 ///
 /// Step 0 (once, before this script): deploy the new library build and note its address:
-///   forge create src/libraries/SnuggleRebalanceLib.sol:SnuggleRebalanceLib --rpc-url $RPC --account <keystore>
+///   forge create src/libraries/SnuggleRebalanceLib.sol:SnuggleRebalanceLib --rpc-url $RPC --account ibex-ops
 ///
 ///   DIAMOND=0xb5f5… SATELLITE=0x3ef6… LIB=<step 0> GAS_BANK=0x3fc7… UP_ADAPTER=… UP_REWARD_ADAPTER=0x7D72… UNI_ADAPTER=… FEE_WEI=2000000000000000 \
 ///   forge script script/CutListing.s.sol:CutListing --rpc-url $RPC --fork-block-number $(cast block-number --rpc-url $RPC) \
-///     --libraries src/libraries/SnuggleRebalanceLib.sol:SnuggleRebalanceLib:$LIB --broadcast --account <keystore>
+///     --libraries src/libraries/SnuggleRebalanceLib.sol:SnuggleRebalanceLib:$LIB --broadcast --account ibex-ops
 ///
 /// Without LIB the script is a DRY RUN (the library is linked in simulation only) and refuses to
 /// broadcast. The broadcast deploys the seven facets and the init; it sends NO call to the

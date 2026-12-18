@@ -7,6 +7,8 @@ import "../PositionBase.sol";
 import "../libraries/LibShapes.sol";
 import "../libraries/LibMulDiv.sol";
 import "../libraries/LibSqrtPrice.sol";
+import "../libraries/LibStopPrice.sol";
+import { PoolKey } from "../../interfaces/IUniswapV4.sol";
 import "../../libraries/SnuggleRebalanceLib.sol";
 import "../../StakingManager.sol";
 
@@ -24,6 +26,15 @@ interface IIbexZapS {
     function zap(address tokenIn, address tokenOut, uint256 amountIn, uint256 swapAmount, uint8 kind, address router,
         int24 spacingOrFee, uint256 minOut, uint256 deadline) external returns (uint256 keptIn, uint256 gotOut);
 }
+
+/// IbexZapV4 (src/v4/IbexZapV4.sol): sells `swapAmount` in the one V4 pool `key` names, all or nothing,
+/// and pays both tokens back to the caller; reverts Undersold below minOut.
+interface IIbexZapV4S {
+    function zap(PoolKey calldata key, bool zeroForOne, uint256 amountIn, uint256 swapAmount, uint256 minOut,
+        uint160 sqrtPriceLimitX96, uint256 deadline) external returns (uint256 keptIn, uint256 gotOut);
+}
+/// A V4 position adapter's register: the pool behind the vault's `fee` for it.
+interface IV4KeysS { function keys(uint24 index) external view returns (PoolKey memory); }
 
 /// @notice The shape half of the keeper plane: the group re-mint for curve and bid-ask
 ///         positions and the close of a filled or expired limit order. Only the diamond
@@ -51,7 +62,7 @@ contract ShapeKeeperFacet is PositionBase {
     error NotALimit();
     error NotFilled();          // action 4 on an order that is neither fully crossed (with closeOnFill) nor expired
     error NoStop();             // action 5 on a position without a stop
-    error StopNotReached();     // action 5 before both the TWAP and spot are past the stop
+    error StopNotReached();     // action 5 before every price the stop is judged by is past it (LibStopPrice)
     error StopShapeUnsupported();   // a curve or bid-ask carries no stop (setStop refuses one too)
     error StopNotConfigured();  // no zap or no route for this venue: the cut's init sets them
     error TWAPSpotDivergence();
@@ -425,14 +436,16 @@ contract ShapeKeeperFacet is PositionBase {
         if (pos.strategy != Strategy.Limit && pos.strategy != Strategy.Spot) revert StopShapeUnsupported();
         Stop memory st = s.stops[positionId];
         if (st.slippageBps == 0) revert NoStop();
-        int24 twap = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
-        int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
+        ZapRoute memory zr = s.zapRoutes[address(pc.positionAdapter)];
+        if (s.zap == address(0) || zr.router == address(0)) revert StopNotConfigured();
+        (int24 low, int24 high) = LibStopPrice.ends(zr.kind, pc.positionAdapter, pc.pool, pc.token0, pc.token1, s.twapInterval);
         // a limit order's side is the order's own (an entry written before the side was stored
         // reads false); a band's is the bit fixed when its stop was set
         bool sell = pos.strategy == Strategy.Limit ? pos.sellSide : st.sellToken0;
-        if (!(_pastStop(sell, twap, st.tick) && _pastStop(sell, spot, st.tick))) revert StopNotReached();
-        ZapRoute memory zr = s.zapRoutes[address(pc.positionAdapter)];
-        if (s.zap == address(0) || zr.router == address(0)) revert StopNotConfigured();
+        // every price the pool is judged by must be past the stop: the one that pays the seller MORE (the
+        // highest tick for a sell, the lowest for a buy) is the last to get there
+        int24 ref = sell ? high : low;
+        if (!_pastStop(sell, ref, st.tick)) revert StopNotReached();
         address owner = pos.owner;
         RangeSlot storage rs = pos.ranges[0];
         uint256 tid = rs.tokenId;
@@ -456,15 +469,17 @@ contract ShapeKeeperFacet is PositionBase {
         (uint256 amountIn, uint256 other) = sell ? (have0, have1) : (have1, have0);
         uint256 kept; uint256 got;
         if (amountIn > 0) {
-            // the bound is set at whichever of the TWAP and spot pays the seller MORE (the
-            // higher tick for a sell, the lower for a buy): a spot above a lagging TWAP would
-            // otherwise leave the gap between them to a sandwich on top of the allowance
-            int24 ref = sell == (twap > spot) ? twap : spot;
+            // the bound is set at that same price: a spot above a lagging TWAP would otherwise
+            // leave the gap between them to a sandwich on top of the allowance
             uint256 minOut = _worthAt(ref, sell, amountIn) * (10_000 - st.slippageBps) / 10_000;
-            IERC20(tokenIn).forceApprove(s.zap, amountIn);
-            // the zap pulls amountIn, sells it, and sweeps what it holds of BOTH tokens back here
-            (kept, got) = IIbexZapS(s.zap).zap(tokenIn, tokenOut, amountIn, amountIn, zr.kind, zr.router,
-                zr.kind == 1 ? pc.tickSpacing : int24(pc.fee), minOut, block.timestamp);
+            if (zr.kind == LibStopPrice.KIND_V4) {
+                (kept, got) = _sellInV4(zr.router, pc, sell, tokenIn, tokenOut, amountIn, minOut);
+            } else {
+                IERC20(tokenIn).forceApprove(s.zap, amountIn);
+                // the zap pulls amountIn, sells it, and sweeps what it holds of BOTH tokens back here
+                (kept, got) = IIbexZapS(s.zap).zap(tokenIn, tokenOut, amountIn, amountIn, zr.kind, zr.router,
+                    zr.kind == 1 ? pc.tickSpacing : int24(pc.fee), minOut, block.timestamp);
+            }
         }
         uint256[] memory ids = new uint256[](1); ids[0] = tid;
         address[] memory mgrs = new address[](1); mgrs[0] = rs.manager;
@@ -480,6 +495,20 @@ contract ShapeKeeperFacet is PositionBase {
         // the zap would make it exceed amountIn, and the sold figure must not underflow on that
         emit PositionStopped(positionId, owner, tokenIn, kept < amountIn ? amountIn - kept : 0, got, kept, other);
         emit PositionWithdrawn(positionId, owner, sell ? keptNet : outNet, sell ? outNet : keptNet, ids);
+    }
+
+    /// The stop's sale in the position's own Uniswap V4 pool, through IbexZapV4 (the route's `router`).
+    /// What came back is counted here, not taken from the zap's answer. A pool of native ETH is the same
+    /// to the vault: WETH on its side, and token0 in both forms, so `sell` is the swap's direction.
+    function _sellInV4(address zapV4, PoolConfig memory pc, bool sell, address tokenIn, address tokenOut, uint256 amountIn, uint256 minOut)
+        internal returns (uint256 kept, uint256 got)
+    {
+        uint256 restIn = IERC20(tokenIn).balanceOf(address(this)) - amountIn;
+        uint256 beforeOut = IERC20(tokenOut).balanceOf(address(this));
+        IERC20(tokenIn).forceApprove(zapV4, amountIn);
+        IIbexZapV4S(zapV4).zap(IV4KeysS(address(pc.positionAdapter)).keys(pc.fee), sell, amountIn, amountIn, minOut, 0, block.timestamp);
+        kept = IERC20(tokenIn).balanceOf(address(this)) - restIn;
+        got = IERC20(tokenOut).balanceOf(address(this)) - beforeOut;
     }
 
     /// The price has moved away from the order past the stop: below it for a sell (whose

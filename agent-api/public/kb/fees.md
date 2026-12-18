@@ -1,6 +1,6 @@
 # IBEX: what IBEX charges
 
-A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
+A fixed text from IBEX for programs and AI agents. Checked 2026-12-18. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
 
 - Entry fee: 1% of what a deposit, or added funds, takes from the wallet. Whatever the band cannot use comes
   straight back and pays nothing.

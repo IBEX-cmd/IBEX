@@ -24,6 +24,22 @@ MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11"
 # the only two venues of the first version, by the vault's own position adapter for the pool
 ADAPTERS = {"0x42e6f1c48e3581998609e368cc4cf2e62c72558f": "up", "0xc0be610b9fd0c20abf83868f8b969cc5f93be5d1": "uni"}
 
+# Pools the owner took off IBEX on 2026-12-17's decision (removePool): for a week a trade of under 50 dollars had moved
+# each one's price 5%. They leave the list only because NO position was open in any of them: a removed pool takes no
+# deposit, so none ever will be. A removed pool that still holds a position must stay in the list, or its owner could
+# not build a withdrawal here. --check fails while the vault still lists one of these, or if it is listed again.
+RETIRED = {a.lower() for a in (
+    "0x4230750b3C69AE6054A3F778d75Adc2e9A27D70f",   # up. USDG / MSFT
+    "0xE279774B0Bf7e23E4f4aaf3c7bbC552BC5A92A28",   # up. GOOGL / USDG
+    "0xE39a15C1F044Cf44cE8c32a15385A2828F3D90BE",   # up. WETH / MANCER
+    "0x18C346687DE02eE8814364148F0825EB7f674D44",   # Uniswap V3 WETH / POOLS
+    "0x4371Bdecf8Fb7d6679E49dfA0BaaA1F27437D8c3",   # up. WALLET / WETH
+    "0x77BF6D7D6F18C2c0cA0673f95af96a8812a3cb86",   # up. TSLA / USDG
+    "0x5aD1A528CD9DE3962CB6C75fF250e434887479C1",   # up. SPY / USDG
+    "0x038c8887edDD3D107bAD196C10f9A7395Ae269DD",   # up. WETH / JUGGERNAUT
+    "0x88e97c5b9c8B1183F60D7Ce7fCA5BAb7392fa445",   # up. WETH / MOO
+    "0xC641a0DC848E7aadd7c69d800BAE2FEA9b258610",   # Uniswap V3 WETH / SHROOM
+)}
 
 def _v(name, ins, outs):
     return {"name": name, "type": "function", "stateMutability": "view",
@@ -62,10 +78,14 @@ def read():
     n = vault.functions.poolIdsCount().call(block_identifier=block)
     ids = many([(vault, "poolIds", [i]) for i in range(n)])
     recs = many([(vault, "approvedPools", [i]) for i in ids])
-    pools, tokens = [], {}
+    pools, tokens, live = [], {}, []
     for pid, (pool, t0, t1, fee, spacing, active, padapter, radapter) in zip(ids, recs):
         venue = ADAPTERS.get(padapter.lower())
         if venue is None:
+            continue
+        if pool.lower() in RETIRED:
+            if active:
+                live.append(pool)
             continue
         # the id is written WITHOUT its 0x: the repository's pre-commit hook refuses any 0x + 64 hex characters,
         # as it would a private key (lib/pools.js adds the 0x back for its readers)
@@ -87,7 +107,7 @@ def read():
         # a symbol is a stranger's text: only plain letters, digits and a few marks may enter the file
         assert sym and len(sym) <= 16 and all(ch.isascii() and (ch.isalnum() or ch in "._-+$") for ch in sym), (a, sym)
         tokens[a] = {"symbol": sym, "decimals": dec}
-    return block, pools, tokens
+    return block, pools, tokens, live
 
 
 def render(pools, tokens):
@@ -105,7 +125,7 @@ def render(pools, tokens):
 
 if __name__ == "__main__":
     mode = sys.argv[1:] or [""]
-    block, pools, tokens = read()
+    block, pools, tokens, live = read()
     text = render(pools, tokens)
     by = {}
     for p in pools:
@@ -117,6 +137,8 @@ if __name__ == "__main__":
     elif mode == ["--check"]:
         same = os.path.exists(OUT) and open(OUT).read() == text
         print("the file equals the chain" if same else "THE FILE DIFFERS FROM THE CHAIN: a reviewed commit decides what enters the list")
-        sys.exit(0 if same else 1)
+        if live:
+            print("THE VAULT STILL LISTS a pool this list has left out:", ", ".join(live))
+        sys.exit(0 if same and not live else 1)
     else:
         sys.exit("usage: gen_pools.py --write | --check")

@@ -1,6 +1,6 @@
 # IBEX: limit orders
 
-A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
+A fixed text from IBEX for programs and AI agents. Checked 2026-12-18. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
 
 A limit order is one range entirely on one side of the price: a sell above it, holding the token to be sold,
 or a buy below it, holding the quote token, the one the pool's price is given in (USDG, else WETH, else the
@@ -28,13 +28,14 @@ pool's second token). On ibex.farm it is in expert mode.
 The stop on a sell order
 - A sell order can carry a stop: a price below the current one. If the price falls to it, on the live price
   and the five-minute average both, the keeper closes the order and sells what it holds back to the quote
-  token. Like the panic sell of a band (see `panic-sell`), it is an exception to "IBEX does not swap".
+  token. Like the panic sell of a band (see `panic-sell`), it is a sale the owner sets in advance.
 - The owner sets an allowance of 0.1% to 10% under the fair price. The sale never goes through for less. If
   the pool cannot take the sale within it, nothing happens and the keeper tries again every cycle.
+- The keeper can also hold that sale back, for an hour at most in any 24 hours, while deeper pools IBEX chose
+  show a price for the same tokens that is clearly short of the stop.
 - That sale costs the pool's fee and slippage, and the exit fee comes off what it pays.
-- A stop is not available on a Uniswap V4 pool, and it cannot be set where the price already is. Through the
-  API it must also be at least 1% below the price and its average, and the allowance more than the pool's swap
-  fee.
+- A stop cannot be set where the price already is. Through the API it must also be at least 1% below the price
+  and its average, and the allowance more than the pool's swap fee.
 
 Through the API
 - `POST /api/v1/build/limit-order` builds the transactions that place one, unsigned: the approval, then the

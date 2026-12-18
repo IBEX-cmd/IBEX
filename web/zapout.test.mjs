@@ -67,7 +67,7 @@ declined(() => planSellAll({ ...base, amountIn: 0n, sellToken0: true }), /Nothin
 {
   const diamond = '0xb5f57050a16fa7054fdf59b241f34ac99b713369'
   const topic = '0x' + 'ab'.repeat(32)
-  const owner = '0x488FFf40846007eE0D542F3b5C1Abbb44849F430'
+  const owner = '0x00000000000000000000000000000000000A11cE'
   const id = 44n
   const t = (n) => '0x' + n.toString(16).padStart(64, '0')
   const ownerT = '0x' + owner.slice(2).toLowerCase().padStart(64, '0')

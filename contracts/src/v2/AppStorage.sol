@@ -53,7 +53,7 @@ struct Position {
 }
 
 /// A stop on a limit order (2026-10-03) or a spot band (the "panic sell", cut #5): once
-/// BOTH the TWAP and spot are past `tick` — below it when the stop guards token0, above it
+/// BOTH the TWAP and spot (on Uniswap V4 all four prices of LibStopPrice) are past `tick` — below it when the stop guards token0, above it
 /// when it guards token1, i.e. the price moving against what the position holds — the
 /// keeper closes the position and sells what it holds of that token to the pair's other
 /// token, accepting at most `slippageBps` under the fair price. Parallel mapping by
@@ -66,7 +66,8 @@ struct Stop {
 }
 
 /// How the stop's sale is routed for a venue, keyed by the pool's position adapter:
-/// IbexZap's `kind` (1 = Slipstream, 2 = Uniswap SwapRouter02) and the router it may use.
+/// IbexZap's `kind` (1 = Slipstream, 2 = Uniswap SwapRouter02) and the router it may use;
+/// 3 = Uniswap V4, where `router` is IbexZapV4 itself and the IbexZap is not used.
 struct ZapRoute {
     address router;
     uint8 kind;

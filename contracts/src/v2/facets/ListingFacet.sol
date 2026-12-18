@@ -10,6 +10,11 @@ import "../../interfaces/IPositionAdapter.sol";
 import "../../interfaces/IRewardAdapter.sol";
 
 interface IObservationRing { function increaseObservationCardinalityNext(uint16 next) external; }
+interface IPoolFees {
+    function fee() external view returns (uint24);
+    function feeGrowthGlobal0X128() external view returns (uint256);
+    function feeGrowthGlobal1X128() external view returns (uint256);
+}
 
 /// @notice Public listing (2026-11): anyone can list a pool of a venue the admin has opened,
 ///         with no timelock, for a fee paid to the treasury. The caller chooses only the two
@@ -49,6 +54,9 @@ contract ListingFacet is Base {
     error ListingFeeNotPaid();     // the treasury refused the fee
     error ApprovalWithheld();      // the admin revoked this token's allowance to the adapter or the fee helper: only an admin listing restores it
 
+    error PoolPaysNoFee();         // its swaps charge nothing, and no hook sets the fee
+    error PoolHasPaidNothing();    // it has a hook, and its liquidity has never earned a fee
+
     event CommunityPoolListed(bytes32 indexed poolId, address indexed pool, address indexed lister,
         address token0, address token1, uint24 fee, int24 tickSpacing, address positionAdapter, address rewardAdapter);
 
@@ -81,6 +89,7 @@ contract ListingFacet is Base {
             uint256 n = s.poolIds.length;
             for (uint256 i; i < n; ++i) if (s.approvedPools[s.poolIds[i]].pool == pool) revert PoolAlreadyListed();
         }
+        _requireFees(pool);
         int24 tickSpacing = pa.getTickSpacing(pool);
         // The vault prices every action off the pool's five-minute average, and a pool keeps only as
         // much price history as its observation ring holds: with the ring of 1 a pool is born with,
@@ -133,6 +142,21 @@ contract ListingFacet is Base {
             || token == nftManager || token == venueRewardAdapter || token == s.adminSatellite || token == s.treasury
             || token == s.stakingManager || token == s.zap || token == s.zapRoutes[positionAdapter].router
             || s.allowedPositionManagers[token] || s.listingVenues[token].open) revert TokenRefused();
+    }
+
+    /// A pool whose liquidity earns no fees is not listed (docs/design_no_fee_pools.md): its swaps must
+    /// charge one, or its hook set one, and a pool with a hook must have paid its liquidity once. It
+    /// stops a mistake, not a hostile hook: a dust fee passes. The admin's addPoolDirect is not held to it.
+    function _requireFees(address pool) internal view {
+        if (IPoolFees(pool).fee() == 0 && _word(pool, "dynamicFee()") != 1) revert PoolPaysNoFee();
+        if (_word(pool, "hooks()") != 0 && IPoolFees(pool).feeGrowthGlobal0X128() == 0
+            && IPoolFees(pool).feeGrowthGlobal1X128() == 0) revert PoolHasPaidNothing();
+    }
+
+    /// The pool's answer to a question only a V4 facade knows; 0 from a pool that does not.
+    function _word(address pool, string memory signature) internal view returns (uint256) {
+        (bool ok, bytes memory answer) = pool.staticcall(abi.encodeWithSignature(signature));
+        return ok && answer.length == 32 ? abi.decode(answer, (uint256)) : 0;
     }
 
     /// The venue's reward adapter, if the pool has a live gauge right now AND the vault has already

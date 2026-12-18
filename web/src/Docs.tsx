@@ -239,11 +239,11 @@ function V4ListingConditions() {
       withdrawals or take a cut of a deposit: those are refused. Nobody at IBEX reads a hook
       before it is listed, and its owner may be able to change it at any time. A hook can refuse
       deposits and rebalances, so a position can stay out of range for a long time, and it can
-      take the swap fees or stop trading, so a position can earn nothing; it can make each rebalance
+      take the swap fees or stop trading, so a position can earn nothing; it can refuse the sale of a stop or a
+      panic sell, which then waits, or take part of it, within your allowance; it can make each rebalance
       use much more gas, up to about ten times a normal one, paid from your gas tank; a fee the hook sets has
       no ceiling. The pool&apos;s page says when a pool has a hook. Listing one takes
-      two transactions: the first registers the pool with IBEX, the second lists it. A Uniswap V4 pool
-      has no stop and no panic sell. The swap before a deposit runs in the pool itself; if
+      two transactions: the first registers the pool with IBEX, the second lists it. The swap before a deposit runs in the pool itself; if
       that would move its price too far or cost too much, it runs in an up. or Uniswap V3 pool
       of the same two tokens, if IBEX lists one that is deep enough. The price
       limits are tighter there too: the app takes no deposit, and the keeper moves no band, while
@@ -262,8 +262,7 @@ function V4ListingConditions() {
       itself; a pool that holds ETH itself rather than WETH cannot be listed.{' '}
       {/* decided text (owner, 2026-12-12), its first half: no hook is listed in this state */}
       A pool whose swaps charge no fee cannot be listed here. Listing one takes
-      two transactions: the first registers the pool with IBEX, the second lists it. A Uniswap V4 pool
-      has no stop and no panic sell. The swap before a deposit runs in the pool itself; if
+      two transactions: the first registers the pool with IBEX, the second lists it. The swap before a deposit runs in the pool itself; if
       that would move its price too far or cost too much, it runs in an up. or Uniswap V3 pool
       of the same two tokens, if IBEX lists one that is deep enough. The price
       limits are tighter there too: the app takes no deposit, and the keeper moves no band, while
@@ -1024,7 +1023,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           often.
         </p>
         <p>
-          <strong>IBEX does not swap. Ever.</strong> When price leaves the band,
+          <strong>IBEX never swaps to move a band.</strong> When price leaves the band,
           the vault withdraws what the position holds and re-mints all of it as
           a single-sided band sitting right against the current price, on the
           side where that token is useful: below the price if it holds the
@@ -1091,16 +1090,16 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           <strong>Uniswap V4</strong> pools earn swap fees only, like Uniswap V3: no gauge and
-          no emissions. Three things are different. The zap swaps in the V4 pool itself; if
+          no emissions. Two things are different. The zap swaps in the V4 pool itself; if
           that would move its price too far or cost too much, it swaps in an up. or Uniswap V3 pool of
           the same two tokens, if IBEX lists one that is deep enough. If neither will do, you
-          bring both tokens yourself, and anything the band cannot use comes back in the same transaction. A sell order cannot
-          carry a stop and a band cannot carry a panic sell. And the vault compares a V4
+          bring both tokens yourself, and anything the band cannot use comes back in the same transaction. And the vault compares a V4
           pool&apos;s price with the price of the same tokens in the other pools IBEX lists:
           while the two are too far apart it takes no deposit and no added funds there, no
           rebalance goes through (the keeper&apos;s or your own <i>Rebalance now</i>), and a
           filled order is not closed until the prices agree again, so it can un-fill in the
-          meantime. Your own withdrawal, and cancelling an order, are never held. One V4 pool
+          meantime. A stop or a panic sell waits for the price of those other pools as well as the V4
+          pool&apos;s own, and its sale runs in the V4 pool. Your own withdrawal, and cancelling an order, are never held. One V4 pool
           IBEX lists has a hook, WETH / USDG with the fee set by the hook: its owner, not IBEX,
           can change the hook&apos;s code and fee at any time. The others have none.
         </p>
@@ -1125,7 +1124,8 @@ export default function Docs({ onHome, scrollTo = null }: {
             Positions there are capped: one may be worth at most 500 dollars when money goes in (each deposit or
             add at least 25), a pool holds at most 5,000, and all such pools together at most 25,000; the deposit
             form shows the room left. These pools take plain bands only: no curve, bid-ask or limit order, because
-            after the move that fills an order there is no price to close it at. Your withdrawal is never held.
+            after the move that fills an order there is no price to close it at. For the same reason a band there
+            cannot carry a panic sell. Your withdrawal is never held.
             This protects less than a pool IBEX can price: in a small pool, someone with enough money can hold the
             price where they want it for 15 minutes, and the vault follows. The caps limit what that can cost.
           </p>
@@ -1213,7 +1213,8 @@ export default function Docs({ onHome, scrollTo = null }: {
           <strong>The keeper checks the price too.</strong> Where there is a price to compare with,
           it does not move a band while the pool&apos;s price is further from the market than half
           the band&apos;s width (5% at the most). A narrow band therefore waits more often. The position waits where it is,
-          in or out of range, until the price comes back; a stop or panic sell still goes. Where
+          in or out of range, until the price comes back. A stop or a panic sell is not held by this limit; the keeper can hold one
+          back for an hour at most in any 24 hours, as <Jump to="shapes">Shapes</Jump> explains. Where
           there is nothing to compare with, the keeper follows the pool&apos;s own price.
         </p>
         <p>
@@ -1411,7 +1412,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>5. Optional: a panic sell.</strong> On a plain band the form offers{' '}
           <i>Panic sell if the price falls</i> (in expert mode, with a price of your own; not on a
-          Uniswap V4 pool). If the
+          pool priced by its own trading). If the
           price drops that far below your band, the keeper closes the position and sells what it
           holds back to the quote token. That sale is a swap and an exit: it costs the pool fee and
           slippage, the exit fee comes off what it pays you (see <Jump to="fees">Fees</Jump>), and
@@ -1702,13 +1703,14 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           <strong>What it is.</strong> One range entirely on one side of the price:
           a sell above it, holding WETH, or a buy below it, holding USDG. It fills as
-          the price moves through it, a little at each step, and earns fees on every
-          one of those trades. It is never re-cut.
+          the price moves through it, a little at each step, and earns swap fees on
+          those trades, unless it is staked in the pool&apos;s gauge: then it earns the
+          gauge&apos;s rewards instead. It is never re-cut.
         </p>
         <FigLimit />
         <p>
           <strong>What it is for.</strong> A take-profit or a buy-the-dip that earns
-          trading fees while it waits: a sell placed at the price you would have
+          while it fills: a sell placed at the price you would have
           sold at anyway, a buy placed where you wanted to buy. Width is the spread
           of prices the order fills across; a wider order fills over a bigger move
           and earns for longer, a narrower one fills nearer a single price.
@@ -1725,14 +1727,13 @@ export default function Docs({ onHome, scrollTo = null }: {
           first minute and returns whatever the order holds at that moment, filled or not.
         </p>
         <p>
-          <strong>The stop — the one exception to "IBEX does not swap".</strong> A
+          <strong>The stop — a sale you set in advance.</strong> A
           sell order can carry a stop: a price below the current one. If the price
           falls to it, both live and on the five-minute average, the keeper closes the
           order and sells what it holds back to the quote token through the same swap
           the zap uses, in one transaction, paid from your V2 gas tank. That sale is a
           swap, with the pool fee and the slippage a swap costs, and it happens only on
-          that order because you asked for it in advance. A stop is not available on a
-          Uniswap V4 pool. You set the stop with the order or later from the
+          that order because you asked for it in advance. You set the stop with the order or later from the
           card, with an allowance of 0.1% to 10% under the fair price (the five-minute
           average, or the live price when that pays more): the sale never goes
           through for less. The exit fee then comes off what the sale pays you
@@ -1740,6 +1741,20 @@ export default function Docs({ onHome, scrollTo = null }: {
           nothing happens and the keeper tries again every cycle; the card keeps
           showing the stop, and you can widen the allowance or cancel. A stop cannot
           be set where the price already is.
+        </p>
+        <p>
+          On every pool, the keeper can also hold a stop or a panic sell back, for an hour at most in
+          any 24 hours, while deeper pools IBEX chose show a price for the same tokens that is clearly
+          short of it. That is there for a push of one pool&apos;s price; it is a help, not a guarantee.
+        </p>
+        <p>
+          <strong>On a Uniswap V4 pool</strong> a stop, or a panic sell, waits for more: the V4
+          pool&apos;s own price, and the price of the same two tokens in the pools IBEX chose, live
+          and on its five-minute average, must all be past it. The sale runs in the V4 pool, and the
+          allowance counts from whichever of those prices pays you most. The two markets can stand
+          a little apart for a long time, so a small allowance may never sell; the app warns
+          when it can see that the sale could not go through today. If IBEX has no price for one of the tokens, the
+          stop waits until it has one again.
         </p>
         <h3>Panic sell</h3>
         <p>
@@ -2088,9 +2103,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           of them can stop a withdrawal, and none of them can move funds.
           Pausing, or removing a pool, does pause the keeper&apos;s automatic
           stop-loss sells until it is undone; your own withdrawal is never
-          paused. The zap that stop-loss sells route through is owned by the
+          paused. The zap that stop-loss sells route through on up. and Uniswap V3 is owned by the
           timelock too, since 29 November 2026: changing its routes takes the
-          same day. The
+          same day. The one they route through on Uniswap V4 has no owner and no settings. The
           fee rates and the tuning
           settings — allowed band widths, the price-check and slippage bounds
           — are queued too, so a fee change gets the same day of notice as

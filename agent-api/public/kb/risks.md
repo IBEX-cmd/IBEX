@@ -1,6 +1,6 @@
 # IBEX: what IBEX does not protect against
 
-A fixed text from IBEX for programs and AI agents. Checked 2026-12-15. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
+A fixed text from IBEX for programs and AI agents. Checked 2026-12-18. It explains how IBEX works; it is not advice. Live figures are in the API (https://api.ibex.farm/llms.txt), never here; that page also names the other texts.
 
 - Concentrated liquidity is a trade, not a savings account. It can lose to simply holding the two tokens.
   Automation changes how well the trade is executed; it does not change what the trade is.

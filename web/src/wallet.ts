@@ -13,6 +13,7 @@ import { useSyncExternalStore } from 'react'
 import { createWalletClient, custom, type Abi, type Address, type TransactionReceipt } from 'viem'
 import { client, robinhoodChain } from './chain'
 import { WC_PROJECT_ID } from './net'
+import { minedReceipt, TxReplaced } from './replaced'
 
 interface EthProvider {
   request: (a: { method: string; params?: unknown[] }) => Promise<unknown>
@@ -226,7 +227,7 @@ export async function connect(kind?: WalletKind): Promise<Address> {
     await ensureChain(p)
   } catch (e) {
     const m = String((e as { message?: string })?.message ?? e)
-    if (/not approved|does not support|chainId: eip155/i.test(m)) {
+    if (isUserRejection(e) || /not approved|does not support|chainId: eip155/i.test(m)) {
       throw new Error('Your wallet did not approve Robinhood Chain (id 4663). Add the chain in the wallet, then connect again.')
     }
     throw e
@@ -274,6 +275,11 @@ export async function disconnect() {
 /** sendTx's refusal when the wallet's account is no longer the one a run began with */
 export class AccountChanged extends Error {}
 
+/** How many transactions this page has seen confirm. A run that ends in the user's no compares it with what it
+ *  was when the run began, to know whether an earlier step of the same click went through. */
+let confirmed = 0
+export const confirmedTxs = (): number => confirmed
+
 /** Simulate → sign → wait for the receipt. Simulation first means a revert
  *  surfaces as a readable reason before the wallet ever pops. */
 export async function sendTx(req: {
@@ -297,8 +303,9 @@ export async function sendTx(req: {
     const wcb = createWalletClient({ chain: robinhoodChain, account, transport: custom(p) })
     const h = await wcb.writeContract({ address: req.address, abi: req.abi, functionName: req.functionName, args: req.args, value: req.value, gas: opts.blindGas } as any)
     opts?.onSent?.(h)
-    const r = await client.waitForTransactionReceipt({ hash: h, timeout: 180_000 })
+    const r = await minedReceipt(client, h, 180_000)
     if (r.status !== 'success') throw new Error(`Transaction reverted on-chain (${h.slice(0, 10)}…)`)
+    confirmed++
     opts?.onReceipt?.(r)
     return h
   }
@@ -319,21 +326,14 @@ export async function sendTx(req: {
   const gas = await client.estimateContractGas({ ...req, account } as any)
   const hash = await wc.writeContract({ ...(request as any), gas: (gas * 150n) / 100n })
   opts?.onSent?.(hash)   // signed and sent: the caller can say it is now waiting on the chain, not the wallet
-  let rcpt
-  try {
-    rcpt = await client.waitForTransactionReceipt({ hash, timeout: 180_000 })
-  } catch {
-    // slow inclusion is not failure: keep asking for the receipt, so a caller
-    // (the zap) never re-plans from pre-swap amounts for a swap that mined
-    // (gate-2 review 2026-09-07)
-    const until = Date.now() + 600_000
-    while (!rcpt && Date.now() < until) {
-      await new Promise((r) => setTimeout(r, 5_000))
-      rcpt = await client.getTransactionReceipt({ hash }).catch(() => undefined)
-    }
-    if (!rcpt) throw new Error(`Transaction ${hash.slice(0, 10)}… is still pending after 13 minutes — check your wallet before retrying.`)
-  }
+  // slow inclusion is not failure: thirteen minutes, so a caller (the zap) never re-plans from pre-swap amounts for a
+  // swap that mined (gate-2 review 2026-09-07)
+  const rcpt = await minedReceipt(client, hash, 780_000).catch((e) => {
+    if (e instanceof TxReplaced) throw e
+    throw new Error(`Transaction ${hash.slice(0, 10)}… is still pending after 13 minutes — check your wallet before retrying.`)
+  })
   if (rcpt.status !== 'success') throw new Error(`Transaction reverted on-chain (${hash.slice(0, 10)}…)`)
+  confirmed++
   // the receipt in hand goes to the caller: asking the network for it again can land on a node
   // that has not seen the block yet (the panic sell's position id was read that way, 2026-10-05)
   opts?.onReceipt?.(rcpt)
@@ -345,8 +345,9 @@ export async function sendTx(req: {
 export const isUserRejection = (e: unknown): boolean => {
   for (let x = e as { code?: number; name?: string; message?: string; cause?: unknown } | undefined, i = 0; x && i < 8; x = x.cause as typeof x, i++) {
     if (x.code === 4001 || x.code === 5000 || x.name === 'UserRejectedRequestError') return true
-    // wallets that decline under another code still say so in these words (never an RPC's phrasing)
-    if (/user (rejected|denied)|rejected the request/i.test(x.message ?? '')) return true
+    // wallets that decline under another code still say so in these words (never an RPC's phrasing); the last
+    // is WalletConnect's own, when its QR window is closed before a wallet has answered
+    if (/user (rejected|denied)|rejected the request|^connection request reset/i.test(x.message ?? '')) return true
   }
   return false
 }

@@ -31,7 +31,7 @@ for (const name of KB_NAMES) {
   check(`${name}: every text it points to is in the list`, [...text.matchAll(/\(see `([a-z-]+)`\)/g)].every((m) => KB_NAMES.includes(m[1]) && m[1] !== name))
   // rule 10 of design_agent_api.md and section 7 here: it explains, it does not advise or promise a return
   check(`${name}: no wording of a return or of advice`, !/\b(APR|APY|yield|profit|recommended|we recommend|you should|best pool|guaranteed)\b/i.test(text))
-  check(`${name}: nothing about community pools, and Uniswap V4 only to say what it lacks`, !/community/i.test(text) && [...text.matchAll(/[^.\n]*V4[^.\n]*\./g)].every((m) => /has no panic sell|not available on a Uniswap V4 pool/.test(m[0])))
+  check(`${name}: nothing about community pools, and Uniswap V4 only to say what it lacks`, !/community/i.test(text) && [...text.matchAll(/[^.\n]*V4[^.\n]*\./g)].every((m) => /The API has no Uniswap V4 pools/.test(m[0])))
 }
 check('every text carries the same date', new Set(KB_NAMES.map((x) => KB[x].split('\n')[2].match(HEAD)?.[1])).size === 1)
 

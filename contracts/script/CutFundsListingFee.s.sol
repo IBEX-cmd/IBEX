@@ -22,7 +22,7 @@ import { CutListing, RehearsalToken, ICLFactoryMake, IAdapterFactory } from "./C
 ///
 ///   DIAMOND=0xb5f5… SATELLITE=0x3ef6… UP_ADAPTER=… LIB=0x612c… \
 ///   forge script script/CutFundsListingFee.s.sol:CutFundsListingFee --rpc-url $RPC --fork-block-number $(cast block-number --rpc-url $RPC) \
-///     --libraries src/libraries/SnuggleRebalanceLib.sol:SnuggleRebalanceLib:$LIB --broadcast --account <keystore>
+///     --libraries src/libraries/SnuggleRebalanceLib.sol:SnuggleRebalanceLib:$LIB --broadcast --account ibex-ops
 ///
 /// Without LIB it is a DRY RUN and refuses to broadcast. The broadcast deploys the two facets and
 /// sends NO call to the diamond or the satellite; it prints the `diamondCut` calldata for

@@ -7,7 +7,7 @@ import { connect, errText, hasWallet, hasWalletConnect, isUserRejection, restore
 import {
   communitySymbol, FACADE_KEY_ABI, fetchV4HookListingState, fetchV4ListingOpen, fetchV4ObservedListingState, V4_OBSERVED_ADAPTER, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, PRICE_REFERENCE_ABI, loadCommunityPools, V4_ADAPTER, V4_HOOK_ADAPTER, V4_POSM, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type V3Venue, type Venue,
 } from './vaultdata'
-import { feeGrowthSlots, feeRefusal, V4_DYNAMIC_FEE } from './listfee'
+import { feeGrowthSlots, feeRefusal, NO_FEE, NOT_PAID_YET, V4_DYNAMIC_FEE } from './listfee'
 
 /** what the listing transaction used in the fork rehearsal of 2026-11-29 (8,704,807): growing the
  *  pool's observation ring to 360 slots is most of it */
@@ -65,7 +65,7 @@ const SYMBOL_ABI = [{ name: 'symbol', type: 'function', stateMutability: 'view',
 /** listPool with the errors it can revert with, so a refusal reads as its name */
 const LIST_ABI = [
   ...LISTING_ABI,
-  ...['ListingNotOffered', 'PoolNotFound', 'PoolAlreadyListed', 'TokenRefused', 'WrongListingFee', 'ListingFeeNotPaid', 'ApprovalWithheld', 'EnforcedPause', 'Paused']
+  ...['ListingNotOffered', 'PoolNotFound', 'PoolAlreadyListed', 'TokenRefused', 'WrongListingFee', 'ListingFeeNotPaid', 'ApprovalWithheld', 'PoolPaysNoFee', 'PoolHasPaidNothing', 'EnforcedPause', 'Paused']
     .map((name) => ({ type: 'error', name, inputs: [] } as const)),
 ] as unknown as Abi
 
@@ -96,6 +96,9 @@ function refusal(e: unknown, secondAdapter = false): string {
   if (/WrongListingFee/.test(t)) return 'The listing fee has changed. Reload the page and try again.'
   if (/ListingFeeNotPaid/.test(t)) return 'The fee could not be paid, so nothing was listed.'
   if (/ApprovalWithheld/.test(t)) return 'IBEX has blocked one of these tokens, so the public cannot list this pool.'
+  // the vault's own refusal of a pool that pays its liquidity nothing (docs/design_no_fee_pools.md), in the page's words
+  if (/PoolPaysNoFee/.test(t)) return NO_FEE
+  if (/PoolHasPaidNothing/.test(t)) return NOT_PAID_YET
   if (/EnforcedPause|Paused/.test(t)) return 'The vault is paused. Listing is off until it is unpaused.'
   return t
 }

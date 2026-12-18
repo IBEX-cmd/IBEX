@@ -1,7 +1,7 @@
 // "Balance & deposit" with the swap in the Uniswap V4 pool itself, through IbexZapV4 (docs/design_v4_zap.md,
 // sections 3 and 3.2). The reads and the quote; the sizing is zap2.ts, the price rules zapout.ts.
 import { centeredRange } from './zap'
-import { sizeOwnSwap, sqrtLimitX96, swapWindow, SwapDeclined, sqrtPriceAfter } from './zap2'
+import { EdgeDeclined, SALE_BOOK_TICKS, saleCostBps, sizeOwnSwap, sqrtLimitX96, swapWindow, SwapDeclined, sqrtPriceAfter } from './zap2'
 import { planSellV4, SellDeclined } from './zapout'
 import { fetchPriceCheck, fetchV4Book, fetchV4SwapState, gapLimitPct, quoteV4, type PriceCheck, type V4Key, type VaultPool } from './vaultdata'
 
@@ -60,6 +60,7 @@ export async function ownSwap(vp: VaultPool, bal0: bigint, bal1: bigint, widthBp
       const t = e.most?.sellToken0 ? vp.token0 : vp.token1
       // a pool already outside the window cannot be told apart by size: judged by rule 1 first
       if (Math.abs(st.tick - st.fairTick) > Math.min(100, st.boundTicks)) return { state: 'stop', why: pushed(st.tick, st.fairTick, st.boundTicks, fair) }
+      if (e instanceof EdgeDeclined) return { state: 'refused', why: e.message }
       return { state: 'refused', why: e.most && e.most.amount > 0n
         ? `This swap is too large for this pool: it can take about ${amountText(e.most.amount, t)} here. Use a smaller amount, or bring both tokens.`
         : 'No swap in this pool with this band: it would move the price too far for the deposit. Use a wider band, or bring both tokens.' }
@@ -68,6 +69,21 @@ export async function ownSwap(vp: VaultPool, bal0: bigint, bal1: bigint, widthBp
       : { state: 'refused', why: e.rule === 'cost' ? `This swap would pay about ${e.pct}% less than ${fair}, everything counted (limit 2.5%). Use a smaller amount, or bring both tokens.` : REFUSES }
     throw e
   }
+}
+
+/** Could a panic sell or a stop on this V4 pool go through today? The cost of selling everything the position is worth,
+ *  in bps under the price its floor is built on (saleCostBps), or why there is no figure. Uniswap's quoter is asked for
+ *  the whole sale, so a hook that refuses a large one, or takes more of it, shows here too. */
+export async function stopSaleCost(vp: VaultPool, sell0: boolean, held: (sqrtP: number) => { amount0: number; amount1: number },
+  from: `0x${string}`, own?: { lower: number; upper: number; liq: number }): Promise<number | 'noprice'> {
+  const st = await fetchV4SwapState(vp)
+  if (st.state === 'noprice') return 'noprice'
+  const p = st.sqrtP ** 2, h = held(st.sqrtP)
+  const amount = Math.floor(sell0 ? h.amount0 + h.amount1 / p : h.amount1 + h.amount0 * p)
+  if (!(amount >= 1)) return 0
+  const [paid, book] = await Promise.all([quoteV4(st.key, sell0, BigInt(amount), from), own ? fetchV4Book(vp, st, SALE_BOOK_TICKS + 2) : null])
+  if (paid === null) return Infinity
+  return saleCostBps({ sqrtP: st.sqrtP, sell0, amount, paid: Number(paid), fairTick: st.fairTick, own: own && book ? { ...own, book } : undefined })
 }
 
 const pct = (ticks: number) => ((Math.pow(1.0001, ticks) - 1) * 100).toFixed(1)

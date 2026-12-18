@@ -333,7 +333,6 @@ const CBBTC = '0xCEC185eB182c47d1bA1EFc84e6959e18cd620Be4' as const
 const IF = '0x232CDFc415D10b673845D83Dc02ba2eaBe7e30d1' as const
 const JUGGERNAUT = '0xD7321801CAae694090694Ff55A9323139F043B88' as const
 const FRONG = '0x6245e67affA44a23077f0Ea7f981a8DC743a0c47' as const
-const POOLS_T = '0x385b36Ff682Ab4C76E7c37A66b96aABC466471d5' as const
 const RVH = '0x96765066f6a040a21EB027167D2315B707c82633' as const   // Ravenhood (user-added 2026-09-02)
 const AMC = '0x05a3d1Cd21d0C88145E82600E62e7E496e0F222B' as const   // AMC Entertainment • Robinhood Token (observed pool, 2026-12-07)
 const AUSD = '0x4f11d7603D1B0D0f021Db552D8A6d88d7fa38ecf' as const  // Arrow USD, 18 decimals (user-added 2026-09-02)
@@ -506,15 +505,6 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'AI', decimals: 18, addr: AI },
     tickSpacing: 200, gauged: true,
   },
-  // Listed 2026-09-10 on V2 only (satellite v7 queue → execute, reward adapter V2); the
-  // pool's observation ring was raised to 360 the same day. ~2 WETH deep, gauge live.
-  {
-    poolId: pid('up:WETH/JUGGERNAUT:ts200'),
-    label: 'WETH / JUGGERNAUT', venue: 'up',
-    pool: '0x038c8887edDD3D107bAD196C10f9A7395Ae269DD',
-    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'JUGGERNAUT', decimals: 18, addr: JUGGERNAUT },
-    tickSpacing: 200, gauged: true,
-  },
   {
     poolId: pid('up:WETH/DELTA:ts200'),
     label: 'WETH / DELTA', venue: 'up',
@@ -538,15 +528,6 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'ORBIO', decimals: 18, addr: ORBIO },
     tickSpacing: 100, gauged: true,
   },
-  // Listed 2026-10-01 on V2 only: a $650 gauged book under $15k/day of volume (231 UP/day);
-  // any deposit is most of the pool — a lane to watch, not to size up.
-  {
-    poolId: pid('up:WALLET/WETH:ts200'),
-    label: 'WALLET / WETH', venue: 'up',
-    pool: '0x4371Bdecf8Fb7d6679E49dfA0BaaA1F27437D8c3',
-    token0: { symbol: 'WALLET', decimals: 18, addr: WALLET }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
-    tickSpacing: 200, gauged: true,
-  },
   // Listed 2026-10-02 on V2 only: a $3.3k gauged book under ~$40k/day of volume (317 UP/day);
   // any deposit is most of the pool — a lane to watch, not to size up.
   {
@@ -556,28 +537,14 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'BUN', decimals: 18, addr: BUN }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 200, gauged: true,
   },
-  // Listed 2026-10-03 on V2 only: three small gauged books (SHROOM $1.9k, MANCER $480, MOO $5k);
-  // any deposit is most of the pool — lanes to watch, not to size up.
+  // Listed 2026-10-03 on V2 only: a small gauged book ($1.9k); any deposit is most of the pool — a lane to
+  // watch, not to size up. MANCER's and MOO's, listed the same day, were removed as dead (owner, 2026-12-17).
   {
     poolId: pid('up:USDG/SHROOM:ts100'),
     label: 'USDG / SHROOM', venue: 'up',
     pool: '0x57dDE9d1677603aC5729D4753B8d64D79c7C8446',
     token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'SHROOM', decimals: 18, addr: SHROOM },
     tickSpacing: 100, gauged: true,
-  },
-  {
-    poolId: pid('up:WETH/MANCER:ts200'),
-    label: 'WETH / MANCER', venue: 'up',
-    pool: '0xE39a15C1F044Cf44cE8c32a15385A2828F3D90BE',
-    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'MANCER', decimals: 18, addr: MANCER },
-    tickSpacing: 200, gauged: true,
-  },
-  {
-    poolId: pid('up:WETH/MOO:ts200'),
-    label: 'WETH / MOO', venue: 'up',
-    pool: '0x88e97c5b9c8B1183F60D7Ce7fCA5BAb7392fa445',
-    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'MOO', decimals: 18, addr: MOO },
-    tickSpacing: 200, gauged: true,
   },
   // Listed 2026-09-10 on V2 only (satellite v7 queue → execute, reward adapter V2);
   // ~1.9 WETH deep, gauge live at ~94 UP/day: a small pool, and the card says so.
@@ -615,39 +582,11 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     tickSpacing: 10, gauged: true,
   },
   {
-    poolId: pid('up:USDG/MSFT:ts60'),
-    label: 'USDG / MSFT', venue: 'up',
-    pool: '0x4230750b3C69AE6054A3F778d75Adc2e9A27D70f',
-    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'MSFT', decimals: 18, addr: MSFT },
-    tickSpacing: 60, gauged: true,
-  },
-  {
-    poolId: pid('up:GOOGL/USDG:ts60'),
-    label: 'GOOGL / USDG', venue: 'up',
-    pool: '0xE279774B0Bf7e23E4f4aaf3c7bbC552BC5A92A28',
-    token0: { symbol: 'GOOGL', decimals: 18, addr: GOOGL }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
-    tickSpacing: 60, gauged: true,
-  },
-  {
     poolId: pid('up:SPCX/USDG:ts10'),
     label: 'SPCX / USDG', venue: 'up',
     pool: '0x9d590437ABaAe12cf9fE0627cAF4CFd633152599',
     token0: { symbol: 'SPCX', decimals: 18, addr: SPCX }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: true,
-  },
-  {
-    poolId: pid('up:TSLA/USDG:ts60'),
-    label: 'TSLA / USDG', venue: 'up',
-    pool: '0x77BF6D7D6F18C2c0cA0673f95af96a8812a3cb86',
-    token0: { symbol: 'TSLA', decimals: 18, addr: TSLA }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
-    tickSpacing: 60, gauged: true,
-  },
-  {
-    poolId: pid('up:SPY/USDG:ts60'),
-    label: 'SPY / USDG', venue: 'up',
-    pool: '0x5aD1A528CD9DE3962CB6C75fF250e434887479C1',
-    token0: { symbol: 'SPY', decimals: 18, addr: SPY }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
-    tickSpacing: 60, gauged: true,
   },
   {
     poolId: pid('up:USDG/COIN:ts60'),
@@ -797,15 +736,8 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'BUN', decimals: 18, addr: BUN }, token1: { symbol: 'WETH', decimals: 18, addr: WETH },
     tickSpacing: 200, gauged: false,
   },
-  // Listed 2026-10-03 on V2 only: each token's main pool on the 1% tier (SHROOM $66k book / ~$58k a day,
-  // MANCER $472k / ~$102k, MOO $80k / ~$421k).
-  {
-    poolId: pid('uni:WETH/SHROOM:f10000'),
-    label: 'WETH / SHROOM · 1%', venue: 'uni',
-    pool: '0xC641a0DC848E7aadd7c69d800BAE2FEA9b258610',
-    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'SHROOM', decimals: 18, addr: SHROOM },
-    tickSpacing: 200, gauged: false,
-  },
+  // Listed 2026-10-03 on V2 only: each token's main pool on the 1% tier (MANCER $472k book /
+  // ~$102k a day, MOO $80k / ~$421k; SHROOM's was removed as dead, owner, 2026-12-17).
   {
     poolId: pid('uni:WETH/MANCER:f10000'),
     label: 'WETH / MANCER · 1%', venue: 'uni',
@@ -907,13 +839,6 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     label: 'WETH / JUGGERNAUT · 1%', venue: 'uni',
     pool: '0x588b0785f50063260003B7790C42f1eF74902746',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'JUGGERNAUT', decimals: 18, addr: JUGGERNAUT },
-    tickSpacing: 200, gauged: false,
-  },
-  {
-    poolId: pid('uni:WETH/POOLS:f10000'),
-    label: 'WETH / POOLS · 1%', venue: 'uni',
-    pool: '0x18C346687DE02eE8814364148F0825EB7f674D44',
-    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'POOLS', decimals: 18, addr: POOLS_T },
     tickSpacing: 200, gauged: false,
   },
   {
@@ -1791,6 +1716,8 @@ export const VAULT2_WRITE_ABI = [
        'BadWidth', 'RangeAtBoundary', 'NotRebalanceable', 'RangeUnchanged', 'InvalidShapeWidth',
        // the limit-order stop (cut 2026-10-03)
        'StopShapeUnsupported', 'StopInsideOrder', 'StopSlippageOutOfRange', 'StopNotConfigured', 'StopAlreadyPast',
+       // on a V4 pool the stop reads the curated pools itself (LibStopPrice)
+       'ReferenceUnread',
        // a V4 pool's facade: no average price while the pool is away from the curated one
        ...NO_PRICE_ERRORS,
        // the third V4 adapter's caps on an observed pool (design_v4_price_observer.md, section 5)
@@ -2122,13 +2049,13 @@ export async function fetchPriceRequest(vp: VaultPool): Promise<{ last: number; 
 }
 
 type DepthRead = { spot: number; liq: number; spacing: number; net: Map<number, number> }
-/** Fills `net` of every pool in `read` (initialised tick within 5% of the spot -> its liquidityNet).
+/** Fills `net` of every pool in `read` (initialised tick within `reach`, 5%, of the spot -> its liquidityNet).
  *  Depth is counted through the liquidity that is really there, tick by tick, over the 5% either
  *  way: liquidity() at the spot taken as constant would let ONE position a single spacing wide
  *  read as depth across the whole move (Checker on 37e82fb). Two more rounds of reads: the tick
  *  bitmap words that cover the move, then liquidityNet of every initialised tick in it. */
-async function readDepthNets(pools: readonly { pool: `0x${string}` }[], read: Map<string, DepthRead>): Promise<void> {
-  const span = (r: { spot: number; spacing: number }) => [Math.ceil((r.spot - PRICE_REF_MOVE_TICKS) / r.spacing), Math.floor((r.spot + PRICE_REF_MOVE_TICKS) / r.spacing)] as const
+async function readDepthNets(pools: readonly { pool: `0x${string}` }[], read: Map<string, DepthRead>, reach = PRICE_REF_MOVE_TICKS): Promise<void> {
+  const span = (r: { spot: number; spacing: number }) => [Math.ceil((r.spot - reach) / r.spacing), Math.floor((r.spot + reach) / r.spacing)] as const
   const wordCalls = pools.flatMap((p) => {
     const [lo, hi] = span(read.get(p.pool.toLowerCase())!)
     const out: { pool: `0x${string}`; word: number }[] = []
@@ -3140,11 +3067,12 @@ export async function fetchV4SwapState(vp: VaultPool): Promise<V4SwapState> {
   }
   return { state: 'ok', key, tick: Number((slot as readonly unknown[])[1]), sqrtP: Number((slot as readonly unknown[])[0]) / 2 ** 96, fairTick, boundTicks: Number(bound) }
 }
-/** the liquidity around the pool's price, for sizing a swap (zap2.ts, PoolBook). A read that failed throws. */
-export async function fetchV4Book(vp: VaultPool, st: { tick: number; sqrtP: number }) {
+/** the liquidity around the pool's price, for sizing a swap (zap2.ts, PoolBook), 5% either way unless `reach` says. A read
+ *  that failed throws. */
+export async function fetchV4Book(vp: VaultPool, st: { tick: number; sqrtP: number }, reach?: number) {
   const liq = Number(await client.readContract({ address: vp.pool, abi: DEPTH_ABI, functionName: 'liquidity' }))
   const r: DepthRead = { spot: st.tick, liq, spacing: vp.tickSpacing, net: new Map() }
-  await readDepthNets([vp], new Map([[vp.pool.toLowerCase(), r]]))
+  await readDepthNets([vp], new Map([[vp.pool.toLowerCase(), r]]), reach)
   return { tick: st.tick, sqrtP: st.sqrtP, liq, net: r.net }
 }
 
@@ -3168,7 +3096,7 @@ export async function quoteV4(key: V4Key, zeroForOne: boolean, amount: bigint, f
  *  quote with is the one the vault considers authoritative. */
 export async function fetchZapPoolState(
   vp: VaultPool,
-): Promise<{ tick: number; feePips: number; liquidity: number } | null> {
+): Promise<{ tick: number; at: number; feePips: number; liquidity: number } | null> {
   try {
     // active liquidity comes along so the zap can account for the price its own
     // swap moves; without it the quote assumes an infinitely deep pool
@@ -3185,8 +3113,11 @@ export async function fetchZapPoolState(
       ],
       allowFailure: false,
     })
+    const [sqrtX96, tick] = [Number((slot0 as readonly unknown[])[0]), Number((slot0 as readonly unknown[])[1])]
     return {
-      tick: Number((slot0 as readonly unknown[])[1]),
+      tick,
+      // the exact price, in ticks with the fraction, kept inside its own tick
+      at: Math.min(Math.max((2 * Math.log(sqrtX96 / 2 ** 96)) / Math.log(1.0001), tick), tick + 1 - 1e-9),
       feePips: Number(fee as number),
       liquidity: Number(liq as bigint),
     }

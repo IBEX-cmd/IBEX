@@ -5,6 +5,7 @@ import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "../PositionBase.sol";
 import "../libraries/LibShapes.sol";
+import "../libraries/LibStopPrice.sol";
 import "../../libraries/SnuggleLogic.sol";
 import "../../StakingManager.sol";
 
@@ -92,7 +93,9 @@ contract StrategyFacet is PositionBase {
     }
 
     /// @notice Set, move or clear (slippageBps 0) the stop on your limit order or spot band. Past
-    ///         the stop tick — on both the TWAP and spot — the keeper closes the position and
+    ///         the stop tick — on both the TWAP and spot; on a Uniswap V4 pool on all four of the
+    ///         curated average, its last full second, the curated price now and the pool's own price
+    ///         now (LibStopPrice) — the keeper closes the position and
     ///         sells what it holds of the token the stop guards to the pair's other token,
     ///         accepting at most `slippageBps` under the fair price; it keeps trying each cycle
     ///         while the pool cannot absorb the sale within that bound. The position itself is
@@ -144,15 +147,15 @@ contract StrategyFacet is PositionBase {
                 : (stopTick >= rs.lower && stopTick <= rs.upper);
             if (inside) revert StopInsideOrder();
         }
-        // refuse a stop that could never fire: the keeper's stopPosition needs both
+        // refuse a stop that could never fire: the keeper's stopPosition needs both the zap and a route
         PoolConfig memory pc = s.approvedPools[pos.poolId];
-        if (s.zap == address(0) || s.zapRoutes[address(pc.positionAdapter)].router == address(0)) revert StopNotConfigured();
-        // and a NEW or MOVED stop the price is already past on either tick: it would sell at
-        // market next cycle
+        ZapRoute memory zr = s.zapRoutes[address(pc.positionAdapter)];
+        if (s.zap == address(0) || zr.router == address(0)) revert StopNotConfigured();
+        // and a NEW or MOVED stop that any of the prices it is judged by is already past: it would
+        // sell at market next cycle
         if (!sameTick) {
-            int24 twap = pc.positionAdapter.getTWAPTick(pc.pool, s.twapInterval);
-            int24 spot = pc.positionAdapter.getCurrentTick(pc.pool);
-            if (sellToken0 ? (twap <= stopTick || spot <= stopTick) : (twap >= stopTick || spot >= stopTick)) revert StopAlreadyPast();
+            (int24 low, int24 high) = LibStopPrice.ends(zr.kind, pc.positionAdapter, pc.pool, pc.token0, pc.token1, s.twapInterval);
+            if (sellToken0 ? low <= stopTick : high >= stopTick) revert StopAlreadyPast();
         }
         s.stops[positionId] = Stop(stopTick, slippageBps, sellToken0);
         emit StopSet(positionId, stopTick, slippageBps);

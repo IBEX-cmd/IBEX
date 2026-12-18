@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { toEventSelector, type TransactionReceipt } from 'viem'
 import { client } from './chain'
 import { ERC20_ABI, fetchPriceCheck, fetchV4SwapState, fetchZapPoolState, quoteV4, VAULT_ABI, VAULT2, ZAP, ZAP_ABI, ZAP_ROUTER, ZAP_V4, ZAP_V4_ABI, type VaultPool } from './vaultdata'
+import { TxReplaced } from './replaced'
 import { sendTx } from './wallet'
 import { marketGapRefusal, planSellAll, planSellV4, SellDeclined, withdrawnFrom } from './zapout'
 
@@ -178,6 +179,7 @@ export async function sellPending(a: { s: PendingSale; vp: VaultPool; step: (l: 
   a.step(`Swap ${s.sell.symbol} to ${s.buy.symbol}${plan.note} · confirm in your wallet`)
   const deadline = BigInt(Math.floor(Date.now() / 1000) + DEADLINE_S)
   await sendTx(plan.call(deadline), { from: owner, onSent: (h) => { putPending({ ...s, hash: h }); a.step('Swap sent · waiting for it to confirm') } }).catch((e) => {
+    if (e instanceof TxReplaced) { putPending({ ...s, hash: undefined }); throw e }   // its hash will never confirm: the sale is offered again
     const n = revertName(e)
     // a V4 floor can sit closer than 1% to the quote (it is never more than 3% under the fair price), so no figure there
     if (n === 'Undersold' && v4) throw new Error('The price moved too far against this swap. Nothing was sold. Try again in a few minutes, or keep both tokens.')

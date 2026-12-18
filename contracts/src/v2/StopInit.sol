@@ -20,7 +20,7 @@ contract StopInit {
         s.zap = zap;
         for (uint256 i = 0; i < positionAdapters.length; i++) {
             if (positionAdapters[i] == address(0) || routers[i] == address(0)) revert InvalidAddress();
-            if (kinds[i] != 1 && kinds[i] != 2) revert BadKind();
+            if (kinds[i] == 0 || kinds[i] > 3) revert BadKind();
             s.zapRoutes[positionAdapters[i]] = ZapRoute(routers[i], kinds[i]);
         }
     }
