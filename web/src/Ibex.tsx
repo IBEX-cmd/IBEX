@@ -1510,14 +1510,14 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   return (
     <div className="depform">
       {linkStands && (
-        <span className="recnote warn">Filled in from a link, in {expert ? 'expert' : 'simple'} mode. Check the pool, the band and the amounts before you sign.</span>
+        <span className="recnote warn">Filled in from a link, in {expert ? 'expert' : 'easy'} mode. Check the pool, the band and the amounts before you sign.</span>
       )}
       <div className="formhead">
         {/* name the mode you are IN, then the switch; a bare "simple mode" link
             next to the expert form read as the current mode (user, 2026-09-07) */}
-        <span className="dim">{expert ? 'Expert mode · set your own band' : 'Simple mode · recommended bands'}</span>
+        <span className="dim">{expert ? 'Expert mode · set your own band' : 'Easy mode · recommended bands'}</span>
         <button className="linkbtn" onClick={() => onExpert(!expert)}>
-          {expert ? 'Switch to simple mode' : 'Switch to expert mode'}
+          {expert ? 'Switch to easy mode' : 'Switch to expert mode'}
         </button>
       </div>
       {(

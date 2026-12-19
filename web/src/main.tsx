@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import Landing from './Landing'
 import Ibex from './Ibex'
 import Docs from './Docs'
+import Academy from './Academy'
 import Pools from './Pools'
 import Suggest from './Suggest'
 import ListPool from './ListPool'
@@ -12,7 +13,7 @@ import { appViewKey, parseDepositLink, parseWatchLink } from './agentlink'
 import './index.css'
 
 /** Hash routing, no dependency: #/ landing · #/pools board · #/app dashboard
- *  (optionally #/app/<poolId> focused on one pool) · #/positions the wallet's positions · #/docs.
+ *  (optionally #/app/<poolId> focused on one pool) · #/positions the wallet's positions · #/docs · #/academy.
  *  Two links an agent can hand to its user (docs/design_agent_links.md): #/app/<poolId>/deposit?… opens that
  *  pool's deposit form with values typed in, #/positions/<address> shows one address read-only.
  *  IA decision 2026-08-31: Launch App opens the pool board; picking a pool
@@ -60,6 +61,10 @@ function Router() {
   }
   if (hash.startsWith('#/suggest')) {
     return <Suggest onHome={() => go('#/')} onBoard={() => go('#/pools')} />
+  }
+  if (hash.startsWith('#/academy')) {
+    // the Video Academy: short videos of single tasks ('#/academy#<id>' is not a thing: one page, no deep links)
+    return <Academy onHome={() => go('#/')} />
   }
   if (hash.startsWith('#/docs')) {
     // '#/docs/<sectionId>' deep-links a docs section (e.g. contracts)

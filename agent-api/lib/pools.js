@@ -11,6 +11,10 @@ export const TOKENS = {
     "decimals": 18,
     "symbol": "WALLET"
   },
+  "0x05a3d1Cd21d0C88145E82600E62e7E496e0F222B": {
+    "decimals": 18,
+    "symbol": "AMC"
+  },
   "0x07EBB29a38Fbcb41563817e5E19f2ceC619C90D2": {
     "decimals": 18,
     "symbol": "BUN"
@@ -91,6 +95,10 @@ export const TOKENS = {
     "decimals": 18,
     "symbol": "COIN"
   },
+  "0x822CC93fFD030293E9842c30BBD678F530701867": {
+    "decimals": 18,
+    "symbol": "BE"
+  },
   "0x96765066f6a040a21EB027167D2315B707c82633": {
     "decimals": 18,
     "symbol": "RVH"
@@ -114,10 +122,6 @@ export const TOKENS = {
   "0xCceE82fE024c36fA15E1005edE3E9e4787e23D09": {
     "decimals": 18,
     "symbol": "HIMS"
-  },
-  "0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725": {
-    "decimals": 18,
-    "symbol": "microduck"
   },
   "0xD5f3879160bc7c32ebb4dC785F8a4F505888de68": {
     "decimals": 18,
@@ -147,9 +151,9 @@ export const TOKENS = {
     "decimals": 18,
     "symbol": "AAPL"
   },
-  "0xab093dEF657F15dF31b33922A95e047aDd645B29": {
+  "0xbbB6c29bCc3a1028A2B54310DF73F4F7A3bcB373": {
     "decimals": 18,
-    "symbol": "SHROOM"
+    "symbol": "ANT"
   },
   "0xc2362AfF2A2a4CC1f48cF3Dab2C4e2605eb94BA3": {
     "decimals": 18,
@@ -170,6 +174,10 @@ export const TOKENS = {
   "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC": {
     "decimals": 18,
     "symbol": "NVDA"
+  },
+  "0xdF0992E440dD0be65BD8439b609d6D4366bf1CB5": {
+    "decimals": 18,
+    "symbol": "CRCL"
   },
   "0xe8ffd7e24187F72afB08d75B1bb13088A989a791": {
     "decimals": 18,
@@ -269,17 +277,6 @@ const LIST = [
     "venue": "up",
     "pool": "0x73eF7245B40392ae8710dFB5398f270b07E20d1D",
     "token0": "0x57C0E45cB534413D1C20A4240955d6bB250BB4F1",
-    "token1": "0xe934e36A439C94017B64a3FecE66AF12099aBF50",
-    "tickSpacing": 200,
-    "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
-    "uniFee": null
-  },
-  {
-    "poolId": "ec28fdf2f654f9fe3111a97a08bdeb8297f451da2009161caca4e1d403f53566",
-    "venue": "up",
-    "pool": "0xB11ba9a4d345434c25d625C076f23Ad14abC6B3c",
-    "token0": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     "token1": "0xe934e36A439C94017B64a3FecE66AF12099aBF50",
     "tickSpacing": 200,
     "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
@@ -562,17 +559,6 @@ const LIST = [
     "uniFee": null
   },
   {
-    "poolId": "46f63af069c4899cf9730adad7676c5db6ea53ef95aec2b667267d2588fb3724",
-    "venue": "up",
-    "pool": "0x96A075e458Ec5d18D120F2Ea933d269C69272A8D",
-    "token0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
-    "token1": "0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725",
-    "tickSpacing": 60,
-    "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
-    "uniFee": null
-  },
-  {
     "poolId": "04007c7f35957991576c5d0ad2da1dcb6e30d21b04e868f3a9d1e30352be0f0d",
     "venue": "uni",
     "pool": "0x714442e9A611f8561A7dF108D6d925132937cFb8",
@@ -760,17 +746,6 @@ const LIST = [
     "uniFee": 3000
   },
   {
-    "poolId": "a53fa350322abd453864ddec7c2819c729f872e056e00b4e862df37b28829c77",
-    "venue": "up",
-    "pool": "0x8C6A1726427e088575D39d6f0e2Ff6bD892b3FEa",
-    "token0": "0x2E8c31162b855A2ffa90F6F8634643Ad6F111e18",
-    "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
-    "tickSpacing": 10,
-    "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
-    "uniFee": null
-  },
-  {
     "poolId": "507618bf64541c3cff1d3a5b615779bf607598100b4aaf9b0cb9fa2178e7d83f",
     "venue": "uni",
     "pool": "0x75Ee717303F5212CC1bE3C52ea21f7128954902e",
@@ -826,17 +801,6 @@ const LIST = [
     "uniFee": null
   },
   {
-    "poolId": "f78f34d247b464d178ec152de50785a464463181929ed493c7ac52b574104ee9",
-    "venue": "up",
-    "pool": "0x57dDE9d1677603aC5729D4753B8d64D79c7C8446",
-    "token0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
-    "token1": "0xab093dEF657F15dF31b33922A95e047aDd645B29",
-    "tickSpacing": 100,
-    "positionAdapter": "0x42e6f1C48e3581998609E368CC4CF2e62c72558f",
-    "rewardAdapter": "0x7D72f2D745583AC2A22E5227cF2E41c56Da00508",
-    "uniFee": null
-  },
-  {
     "poolId": "f4c3361b8081c3dff1adfdc4c34d966edaf155d3f6faff3d2f34f6998e4a0eaf",
     "venue": "uni",
     "pool": "0x543127d6a1932689fAaCc1Afad4A81146d9ccF54",
@@ -868,6 +832,72 @@ const LIST = [
     "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
     "rewardAdapter": null,
     "uniFee": 10000
+  },
+  {
+    "poolId": "e20c11a0f5c4061a43bf9ad915806c3ea2df56f9f7d13d1721306410009a8f0a",
+    "venue": "uni",
+    "pool": "0x75aE79FD767A7cC410AB4EED13f8d3498e878d6A",
+    "token0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "token1": "0xbbB6c29bCc3a1028A2B54310DF73F4F7A3bcB373",
+    "tickSpacing": 10,
+    "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
+    "rewardAdapter": null,
+    "uniFee": 500
+  },
+  {
+    "poolId": "c7777826dbde6088e92e9d588b6e78a784016f464f578beaa7ca764e45a4ca89",
+    "venue": "uni",
+    "pool": "0x654E4143e82a5824445Ade0824351C2A9ACD95a8",
+    "token0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "token1": "0xdF0992E440dD0be65BD8439b609d6D4366bf1CB5",
+    "tickSpacing": 60,
+    "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
+    "rewardAdapter": null,
+    "uniFee": 3000
+  },
+  {
+    "poolId": "98818761bca1dfe043758159737ffff8142f13165f30e9472fecd1e682c9045a",
+    "venue": "uni",
+    "pool": "0x0Ff3e9A6114a1C1E7a6490a5d9bc250990046400",
+    "token0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "token1": "0xbbB6c29bCc3a1028A2B54310DF73F4F7A3bcB373",
+    "tickSpacing": 60,
+    "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
+    "rewardAdapter": null,
+    "uniFee": 3000
+  },
+  {
+    "poolId": "7796d8568c57a6ba9c9ef682b117ea9c1e0af7a97df70dd7c003b0dc0b80d0ab",
+    "venue": "uni",
+    "pool": "0xaA34feA710a1A737840329051D81D3B0B7C564d5",
+    "token0": "0x05a3d1Cd21d0C88145E82600E62e7E496e0F222B",
+    "token1": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "tickSpacing": 60,
+    "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
+    "rewardAdapter": null,
+    "uniFee": 3000
+  },
+  {
+    "poolId": "3a86de6f03f6491c6a442a3346ebeae7281f71f2d7987a3eb14d2669548eb19b",
+    "venue": "uni",
+    "pool": "0x1baD145C8F06444E0dF81c28257cd20231Bd1f16",
+    "token0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "token1": "0x822CC93fFD030293E9842c30BBD678F530701867",
+    "tickSpacing": 60,
+    "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
+    "rewardAdapter": null,
+    "uniFee": 3000
+  },
+  {
+    "poolId": "b21b8998695362a96aa45337c32d9bbf2d63b5da722811f562b46b8346b3e309",
+    "venue": "uni",
+    "pool": "0x9664D869540E9D0a76f12C6623946C6D5d201e09",
+    "token0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "token1": "0xCEC185eB182c47d1bA1EFc84e6959e18cd620Be4",
+    "tickSpacing": 10,
+    "positionAdapter": "0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1",
+    "rewardAdapter": null,
+    "uniFee": 500
   }
 ]
 

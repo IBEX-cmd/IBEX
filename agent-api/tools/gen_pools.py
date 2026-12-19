@@ -27,7 +27,7 @@ ADAPTERS = {"0x42e6f1c48e3581998609e368cc4cf2e62c72558f": "up", "0xc0be610b9fd0c
 # Pools the owner took off IBEX on 2026-12-17's decision (removePool): for a week a trade of under 50 dollars had moved
 # each one's price 5%. They leave the list only because NO position was open in any of them: a removed pool takes no
 # deposit, so none ever will be. A removed pool that still holds a position must stay in the list, or its owner could
-# not build a withdrawal here. --check fails while the vault still lists one of these, or if it is listed again.
+# not build a withdrawal here. Four more on 2026-12-18, by the same rule (none held a position). --check fails while the vault still lists one of these, or if it is listed again.
 RETIRED = {a.lower() for a in (
     "0x4230750b3C69AE6054A3F778d75Adc2e9A27D70f",   # up. USDG / MSFT
     "0xE279774B0Bf7e23E4f4aaf3c7bbC552BC5A92A28",   # up. GOOGL / USDG
@@ -39,6 +39,11 @@ RETIRED = {a.lower() for a in (
     "0x038c8887edDD3D107bAD196C10f9A7395Ae269DD",   # up. WETH / JUGGERNAUT
     "0x88e97c5b9c8B1183F60D7Ce7fCA5BAb7392fa445",   # up. WETH / MOO
     "0xC641a0DC848E7aadd7c69d800BAE2FEA9b258610",   # Uniswap V3 WETH / SHROOM
+    # removed 2026-12-18: a recommended band took under 100 dollars
+    "0x8C6A1726427e088575D39d6f0e2Ff6bD892b3FEa",   # up. AI / USDG
+    "0xB11ba9a4d345434c25d625C076f23Ad14abC6B3c",   # up. WETH / STONKBROKER
+    "0x96A075e458Ec5d18D120F2Ea933d269C69272A8D",   # up. USDG / microduck
+    "0x57dDE9d1677603aC5729D4753B8d64D79c7C8446",   # up. USDG / SHROOM
 )}
 
 def _v(name, ins, outs):

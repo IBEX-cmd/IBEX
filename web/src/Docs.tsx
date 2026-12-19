@@ -768,7 +768,7 @@ export default function Docs({ onHome, scrollTo = null }: {
   return (
     <div className="docs">
       <header className="dnav">
-        <span />
+        <a className="dtoplink" href="#/academy">Video Academy</a>
         {/* the name in the middle is the way home (the i-mark beside it was removed, owner 2026-12-09) */}
         <button className="dbrand" onClick={onHome} aria-label="IBEX — home">
           <Wordmark className="dword" />

@@ -335,6 +335,9 @@ const JUGGERNAUT = '0xD7321801CAae694090694Ff55A9323139F043B88' as const
 const FRONG = '0x6245e67affA44a23077f0Ea7f981a8DC743a0c47' as const
 const RVH = '0x96765066f6a040a21EB027167D2315B707c82633' as const   // Ravenhood (user-added 2026-09-02)
 const AMC = '0x05a3d1Cd21d0C88145E82600E62e7E496e0F222B' as const   // AMC Entertainment • Robinhood Token (observed pool, 2026-12-07)
+const ANT = '0xbbB6c29bCc3a1028A2B54310DF73F4F7A3bcB373' as const   // Anthropic, PBC Class A Common Stock • Robinhood Token (curated 2026-12-19)
+const CRCL = '0xdF0992E440dD0be65BD8439b609d6D4366bf1CB5' as const  // Circle Internet Group • Robinhood Token (curated 2026-12-19)
+const BE = '0x822CC93fFD030293E9842c30BBD678F530701867' as const    // Bloom Energy • Robinhood Token (curated 2026-12-19)
 const AUSD = '0x4f11d7603D1B0D0f021Db552D8A6d88d7fa38ecf' as const  // Arrow USD, 18 decimals (user-added 2026-09-02)
 const STRIKE = '0x5aeD379A72BD2533371d153135c47d5EB61BaBc8' as const  // Strike (OAKToken, fixed supply; scout candidate, user-added 2026-09-03)
 const DJT = '0x1D11f0496982706C5e14A514D4E79F2e6BdE4516' as const
@@ -352,11 +355,9 @@ const COIN = '0x6330D8C3178a418788dF01a47479c0ce7CCF450b' as const
 const INTC = '0xc72b96e0E48ecd4DC75E1e45396e26300BC39681' as const    // Trump Media wrapper (scout candidate, listed 2026-09-04)
 const RBLX = '0xF0C4BF4C582cb3836e98394b1d4e7B7281101bE8' as const   // Roblox wrapper (scout candidate, listed 2026-09-04)
 const CHUMP = '0x0E0d2C89a5a019FE1cF762e5e33187631DACC21B' as const  // Chump Coin (vetted + listed 2026-09-09, claude-mem #14685)
-const MICRODUCK = '0xD5f1afEA47b1A9eab414D2ee740cF1d6d039E725' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-07)
 const ORBIO = '0xAa07A0e9209e16aC99708C3EC70159c6eF3128A3' as const   // Pons launcher token, fixed supply, no owner (user-added 2026-09-27)
 const WALLET = '0x0339f5459FC690aC85F1782e15782A151b4A9E1b' as const   // launcher token (LaunchToken), fixed supply, no owner, launch caps long expired (user-added 2026-10-01)
 const BUN = '0x07EBB29a38Fbcb41563817e5E19f2ceC619C90D2' as const   // Bundle Cat: Pons V2 launcher token, fixed supply, no owner, no tax (user-added 2026-10-02)
-const SHROOM = '0xab093dEF657F15dF31b33922A95e047aDd645B29' as const   // Mushroom: Pons V2 launcher token, fixed supply, no owner, no tax (user-added 2026-10-03)
 const MANCER = '0xc72F232a6869e6CF34dC06129AfFD07F8a2a246A' as const   // Clutch collection token: fixed supply, no owner, no fees (user-added 2026-10-03)
 const MOO = '0xD9dB30BB0D2b8d2eae3826A1372117E058791e18' as const      // Memory cow Moo: Doppler launch token, fixed supply, balance limit off (user-added 2026-10-03)
 
@@ -402,16 +403,6 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     pool: '0xCA56c414FBd2ecB49Be6AFf2B53cf1694876AE05',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'cbBTC', decimals: 8, addr: CBBTC },
     tickSpacing: 10, gauged: true,
-  },
-  // User-added 2026-09-07: Pons launcher token (verified, fixed supply, burn
-  // only, no owner/tax), fork LP probe 100% back, gauge alive ~1,050 UP/day,
-  // 0.75% fee; young pool (created 2026-09-03), cardinality raised to 360
-  {
-    poolId: pid('up:USDG/microduck:ts60'),
-    label: 'USDG / microduck', venue: 'up',
-    pool: '0x96A075e458Ec5d18D120F2Ea933d269C69272A8D',
-    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'microduck', decimals: 18, addr: MICRODUCK },
-    tickSpacing: 60, gauged: true,
   },
   // Scout candidate 2026-09-03: emissions-driven (fees ~$10/d, UP ~$750/d
   // pool-wide), capacity ~$2.6k. Token vetted: plain fixed-supply ERC-20,
@@ -471,13 +462,6 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
   // Manual listings 2026-08-31 (user-picked; thin and/or trending — the
   // capacity headline carries the honesty)
   {
-    poolId: pid('up:WETH/STONKBROKER:ts200'),
-    label: 'WETH / STONKBROKER', venue: 'up',
-    pool: '0xB11ba9a4d345434c25d625C076f23Ad14abC6B3c',
-    token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'STONKBROKER', decimals: 18, addr: STONKBROKER },
-    tickSpacing: 200, gauged: true,
-  },
-  {
     poolId: pid('up:WETH/PONS:ts200'),
     label: 'WETH / PONS', venue: 'up',
     pool: '0x25C93DaC3A72E48E67314709f058CCf56C0Cf43a',
@@ -512,13 +496,6 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'DELTA', decimals: 18, addr: DELTA },
     tickSpacing: 200, gauged: true,
   },
-  {
-    poolId: pid('up:AI/USDG:ts10'),
-    label: 'AI / USDG', venue: 'up',
-    pool: '0x8C6A1726427e088575D39d6f0e2Ff6bD892b3FEa',
-    token0: { symbol: 'AI', decimals: 18, addr: AI }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
-    tickSpacing: 10, gauged: true,
-  },
   // Listed 2026-09-27 on V2 only: a $4k gauged book under $77k/day of volume (373 UP/day);
   // our deposit is most of it — a lane to watch, not to size up.
   {
@@ -536,15 +513,6 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     pool: '0x38951689db00942D82f85d04F70988bfbB5f67D8',
     token0: { symbol: 'BUN', decimals: 18, addr: BUN }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 200, gauged: true,
-  },
-  // Listed 2026-10-03 on V2 only: a small gauged book ($1.9k); any deposit is most of the pool — a lane to
-  // watch, not to size up. MANCER's and MOO's, listed the same day, were removed as dead (owner, 2026-12-17).
-  {
-    poolId: pid('up:USDG/SHROOM:ts100'),
-    label: 'USDG / SHROOM', venue: 'up',
-    pool: '0x57dDE9d1677603aC5729D4753B8d64D79c7C8446',
-    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'SHROOM', decimals: 18, addr: SHROOM },
-    tickSpacing: 100, gauged: true,
   },
   // Listed 2026-09-10 on V2 only (satellite v7 queue → execute, reward adapter V2);
   // ~1.9 WETH deep, gauge live at ~94 UP/day: a small pool, and the card says so.
@@ -808,6 +776,42 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     token0: { symbol: 'GOOGL', decimals: 18, addr: GOOGL }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
     tickSpacing: 10, gauged: false,
   },
+  // Listed by IBEX as curated pools on 2026-12-19 (queued 2026-12-18 through satellite v8, scripts/list_curated_pools.sh)
+  {
+    poolId: pid('uni:USDG/ANT:f500'),
+    label: 'USDG / ANT · 0.05%', venue: 'uni',
+    pool: '0x75aE79FD767A7cC410AB4EED13f8d3498e878d6A',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'ANT', decimals: 18, addr: ANT },
+    tickSpacing: 10, gauged: false,
+  },
+  {
+    poolId: pid('uni:USDG/ANT:f3000'),
+    label: 'USDG / ANT · 0.3%', venue: 'uni',
+    pool: '0x0Ff3e9A6114a1C1E7a6490a5d9bc250990046400',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'ANT', decimals: 18, addr: ANT },
+    tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: pid('uni:USDG/CRCL:f3000'),
+    label: 'USDG / CRCL · 0.3%', venue: 'uni',
+    pool: '0x654E4143e82a5824445Ade0824351C2A9ACD95a8',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'CRCL', decimals: 18, addr: CRCL },
+    tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: pid('uni:AMC/USDG:f3000'),
+    label: 'AMC / USDG · 0.3%', venue: 'uni',
+    pool: '0xaA34feA710a1A737840329051D81D3B0B7C564d5',
+    token0: { symbol: 'AMC', decimals: 18, addr: AMC }, token1: { symbol: 'USDG', decimals: 6, addr: USDG },
+    tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: pid('uni:USDG/BE:f3000'),
+    label: 'USDG / BE · 0.3%', venue: 'uni',
+    pool: '0x1baD145C8F06444E0dF81c28257cd20231Bd1f16',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'BE', decimals: 18, addr: BE },
+    tickSpacing: 60, gauged: false,
+  },
   // The BTC card (user call 2026-08-31: small book today, bet is it grows —
   // the deep cbBTC/USDG liquidity is on Uniswap V4, which needs its own
   // adapter before the vault can touch it)
@@ -817,6 +821,13 @@ export const VAULT_POOLS: VaultPool[] = TESTNET_POOL ? [
     pool: '0xD30e44aaE604B42a63f6F9A8109FD0408F35b9fb',
     token0: { symbol: 'WETH', decimals: 18, addr: WETH }, token1: { symbol: 'cbBTC', decimals: 8, addr: CBBTC },
     tickSpacing: 60, gauged: false,
+  },
+  {
+    poolId: pid('uni:USDG/cbBTC:f500'),
+    label: 'USDG / cbBTC · 0.05%', venue: 'uni',
+    pool: '0x9664D869540E9D0a76f12C6623946C6D5d201e09',
+    token0: { symbol: 'USDG', decimals: 6, addr: USDG }, token1: { symbol: 'cbBTC', decimals: 8, addr: CBBTC },
+    tickSpacing: 10, gauged: false,
   },
   // Memes (user-picked; freshly added to the recorder, so capacity/band data
   // arrives over the coming days — cards show em dashes until then)
@@ -1598,7 +1609,7 @@ export const shownPrice = (vp: VaultPool, price10: number): number => quoteInTok
  *  of every listed stock pool is 2–15× larger in the US session than outside it,
  *  median 5.4×), so the card says plainly that keeping runs around the clock.
  *  GME here is the 24/7 meme token, not the wrapper — it is not a stock. */
-const STOCK_TOKENS = new Set<string>([NVDA, USO, SPCX, AAPL, MSFT, SPY, TSLA, GOOGL, DJT, RBLX, QQQ, TTWO, IBM, GLD, COIN, INTC, HIMS].map((a) => a.toLowerCase()))
+const STOCK_TOKENS = new Set<string>([NVDA, USO, SPCX, AAPL, MSFT, SPY, TSLA, GOOGL, DJT, RBLX, QQQ, TTWO, IBM, GLD, COIN, INTC, HIMS, AMC, ANT, CRCL, BE].map((a) => a.toLowerCase()))
 export const isStockPool = (vp: VaultPool): boolean =>
   STOCK_TOKENS.has(vp.token0.addr.toLowerCase()) || STOCK_TOKENS.has(vp.token1.addr.toLowerCase())
 /** "USDG per NVDA", "WETH per AI" */

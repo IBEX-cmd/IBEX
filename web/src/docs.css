@@ -232,3 +232,21 @@
   /* width and min-width: a wide figure scrolls inside its own box instead of widening the text */
   .dlayout .dbody { width: 100%; min-width: 0; max-width: 720px; margin: 0 auto; padding-top: 24px; }
 }
+
+/* the link in the header's left column: Docs to the Video Academy and back */
+.dtoplink {
+  justify-self: start; font-size: var(--t-sm); font-weight: 560; white-space: nowrap;
+  color: var(--ib-text, #e8efe9); text-decoration: none;
+}
+.dtoplink:hover { color: var(--ib-green, #B9F511); }
+
+/* the Video Academy ('#/academy'): one video an article, the picture at the text's full measure */
+.dvideo { margin: 0 0 44px; }
+.dvideo video {
+  display: block; width: 100%; aspect-ratio: 16 / 9; margin: 0 0 10px;
+  background: #000; border: 1px solid var(--ib-line, #1e2b25); border-radius: 9px;
+}
+.dvideo summary { cursor: pointer; font-size: var(--t-sm); color: var(--ib-dim, #8b9a92); }
+.dvideo summary:hover { color: var(--ib-text, #e8efe9); }
+.dsteps { margin: 12px 0 0; padding: 0; list-style: none; font-size: var(--t-sm); }
+.dsteps li { margin: 0 0 8px; }

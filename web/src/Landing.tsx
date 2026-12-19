@@ -25,6 +25,7 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
       <footer className="lfoot">
         <nav className="flinks">
           <a href="#/docs">Docs</a>
+          <a href="#/academy">Video Academy</a>
           <a href="https://robin.etherscan.io/address/0xb5f57050a16fa7054fdf59b241f34ac99b713369"
             target="_blank" rel="noreferrer">Contracts</a>
           <a href="https://github.com/IBEX-cmd/IBEX" target="_blank" rel="noreferrer">GitHub</a>
