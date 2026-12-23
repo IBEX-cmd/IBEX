@@ -15,13 +15,14 @@ import {
 } from './vaultdata'
 import type { ShapeRange } from './shapes'
 import { bandAt, type ReplayBand, type Tf } from './replay'
+import { FACTS } from './chainfacts'
 /** GeckoTerminal path + how many candles: a day of 5m, two weeks of 1h, half a year of 1d */
 const TF: Record<Tf, { path: string; limit: number }> = {
   '5m': { path: 'minute?aggregate=5', limit: 288 },
   '1h': { path: 'hour?aggregate=1', limit: 336 },
   '1d': { path: 'day?aggregate=1', limit: 180 },
 }
-const GECKO = 'https://api.geckoterminal.com/api/v2/networks/robinhood/pools'
+const GECKO = `https://api.geckoterminal.com/api/v2/networks/${FACTS.gecko}/pools`
 const REFRESH_MS = 60_000
 
 const GREEN = '#3ddc84', GREEN_DIM = '#1f7a4c', WARN = '#e0b341', RED = '#d95f5f'
@@ -605,7 +606,7 @@ export default function BandChart({ vp, positions, tick, preview, sim, replay }:
           )}
         </span>
         <span className="dim">
-          {replayNote ? <span className="warn">{replayNote}</span> : note || <>{priceLabel(vp)} · candles from <a href={`https://www.geckoterminal.com/robinhood/pools/${vp.v4Id ?? vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · bands and price from the chain{preview?.length ? ' · blue: the deposit form\'s shape' : ''}{replay ? ' · light blue: the replayed position\'s bands' : ''}</>}
+          {replayNote ? <span className="warn">{replayNote}</span> : note || <>{priceLabel(vp)} · candles from <a href={`https://www.geckoterminal.com/${FACTS.gecko}/pools/${vp.v4Id ?? vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · bands and price from the chain{preview?.length ? ' · blue: the deposit form\'s shape' : ''}{replay ? ' · light blue: the replayed position\'s bands' : ''}</>}
         </span>
       </div>
     </div>

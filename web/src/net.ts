@@ -3,6 +3,7 @@
 // RPC and chain parameter at chain 46630; nothing else in the app should
 // branch on network — it reads this module's exports.
 import { TESTNET } from './testnet.gen'
+import { FACTS } from './chainfacts'
 
 export const IS_TESTNET = import.meta.env.VITE_NET === 'testnet'
 
@@ -44,7 +45,7 @@ const V2 = IS_TESTNET
 /** A curated observed pool's addresses (the third V4 adapter): its facade, the observer, its registry index. */
 export type ObservedEntry = { facade: `0x${string}`; observer: `0x${string}`; index: number }
 
-export const NET = IS_TESTNET ? {
+const TESTNET_NET = {
   ...V2,
   chainId: TESTNET.chainId,
   name: TESTNET.name,
@@ -63,13 +64,19 @@ export const NET = IS_TESTNET ? {
   uniRouter: TESTNET.router02 as `0x${string}`,
   upRouter: TESTNET.router02 as `0x${string}`,
   voter: null as `0x${string}` | null,
+  // mainnet's, as before these moved here: the testnet lists no public pool and prices nothing in UP
+  upAdapter: '0x42e6f1C48e3581998609E368CC4CF2e62c72558f' as `0x${string}`,
+  uniAdapter: '0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1' as `0x${string}`,
+  upUsdgV2: '0x87086329B677c94dF4dA5DFE9a8DA90C73c535bf' as `0x${string}`,
   v4Posm: null as `0x${string}` | null,
   v4Adapter: null as `0x${string}` | null,
   v4HookAdapter: null as `0x${string}` | null,
   v4ObservedAdapter: null as `0x${string}` | null,
   v4ObservedAmc: null as ObservedEntry | null,
   readTank: null as `0x${string}` | null,
-} : {
+}
+
+const ROBINHOOD = {
   ...V2,
   chainId: 4663,
   name: 'Robinhood Chain',
@@ -96,6 +103,11 @@ export const NET = IS_TESTNET ? {
   upRouter: '0xC062b870E813fcA720f1e002c234369Ab3aB9415' as `0x${string}`,
   // up. protocol Voter — maps pool -> gauge for the pending-rewards read
   voter: '0x7F749fDD351C1Ceed82d76d7699CB631Eb8332a7' as `0x${string}` | null,
+  // the venues' position adapters: the address a public listing names, and how a community pool's venue is told
+  upAdapter: '0x42e6f1C48e3581998609E368CC4CF2e62c72558f' as `0x${string}`,
+  uniAdapter: '0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1' as `0x${string}`,
+  // the up. V2 pair UP / USDG, which prices UP
+  upUsdgV2: '0x87086329B677c94dF4dA5DFE9a8DA90C73c535bf' as `0x${string}`,
   // Uniswap V4: the PositionManager. The V4 paths of the app run only for a pool entry of venue 'v4' (vaultdata.ts)
   v4Posm: '0x58daec3116aae6D93017bAAea7749052E8a04fA7' as `0x${string}` | null,
   // IBEX's position adapter for Uniswap V4: the venue a public V4 listing names, and how a community pool is told to be a V4 pool
@@ -117,6 +129,13 @@ export const NET = IS_TESTNET ? {
   // (ObservedReadTank; it names the second adapter). The first, 0xc37A…b165, held nothing when it was left
   readTank: '0x0EFA7567f6614184BA115631a5E7E577E658349D' as `0x${string}` | null,
 }
+
+/** One entry per chain, by chain id, beside the chain's facts in chainfacts.ts. `NET` is the entry of the page's
+ *  chain, chosen once as the modules load (FACTS, from the address the page was loaded at): every module reads
+ *  `NET` and builds its constants once, so a page holds one chain's addresses from load to unload. */
+export const CHAINS: Record<number, typeof ROBINHOOD> = { 4663: ROBINHOOD }
+
+export const NET = IS_TESTNET ? TESTNET_NET : CHAINS[FACTS.id]
 
 /** The testnet's single listed pool, consumed by vaultdata's VAULT_POOLS. */
 export const TESTNET_POOL = IS_TESTNET ? {

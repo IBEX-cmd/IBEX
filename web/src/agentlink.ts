@@ -61,7 +61,8 @@ export function amountFits(amount: string | undefined, decimals: number): boolea
 /** The width field's text for a width in basis points: what a visitor types as a percentage. */
 export const widthText = (bps: number): string => (bps / 100).toString()
 
-/** The hash a used link leaves in the address bar: the pool's page, the values gone. */
+/** The hash a used link leaves, as the router knows it (the page's chain is added by the one caller, through
+ *  route()): the pool's page, the values gone. */
 export const usedLinkHash = (poolId: string): string => `#/app/${poolId}`
 
 /** `#/positions/<address>`: My positions for one address, read-only. Null for any other hash, and for an

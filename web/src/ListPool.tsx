@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { encodeAbiParameters, encodePacked, isAddress, keccak256, type Abi } from 'viem'
 import './ibex.css'
 import { Brand } from './ui'
+import { FACTS, route } from './chainfacts'
 import { client, WETH } from './chain'
 import { connect, errText, hasWallet, hasWalletConnect, isUserRejection, restore, sendTx, useAccount } from './wallet'
 import {
@@ -12,7 +13,7 @@ import { feeGrowthSlots, feeRefusal, NO_FEE, NOT_PAID_YET, V4_DYNAMIC_FEE } from
 /** what the listing transaction used in the fork rehearsal of 2026-11-29 (8,704,807): growing the
  *  pool's observation ring to 360 slots is most of it */
 const LISTING_GAS = 8_700_000n
-const EXPLORER = 'https://robin.etherscan.io'
+const EXPLORER = FACTS.scan
 const ZERO = '0x0000000000000000000000000000000000000000'
 
 const POOL_KEY_ABI = [
@@ -410,8 +411,8 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
       <nav className="anav boardnav">
         <Brand onHome={onHome} />
         <div className="boardlinks">
-          <a href="#/pools" onClick={(e) => { e.preventDefault(); onBoard() }}>← All pools</a>
-          <a href="#/docs">Docs</a>
+          <a href={route('/pools')} onClick={(e) => { e.preventDefault(); onBoard() }}>← All pools</a>
+          <a href={route('/docs')}>Docs</a>
         </div>
       </nav>
 
@@ -428,7 +429,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
 
       {terms === null ? <p className="dim listnote">Loading…</p>
         : terms === 'failed' ? <p className="warn listnote">The chain did not answer, so this page cannot say whether listing is open. Reload to try again.</p>
-        : !terms.open ? <p className="listnote">Public listing is not open at the moment. <a href="#/suggest">Suggest a pool to IBEX</a> instead.</p>
+        : !terms.open ? <p className="listnote">Public listing is not open at the moment. <a href={route('/suggest')}>Suggest a pool to IBEX</a> instead.</p>
         : done ? (
           <p className="ok suggestdone">
             Listed. The pool is under Community pools now.{' '}
@@ -522,7 +523,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
             )}
             {slow && <p className="warn">Nothing on the chain after a minute. Look at the transaction in your wallet: if it shows as failed or dropped, reload this page and send it again.</p>}
             {err && <p className="err">{err}</p>}
-            <p className="dim listnote">A pool that cannot be listed here? <a href="#/suggest">Suggest it to IBEX</a>.</p>
+            <p className="dim listnote">A pool that cannot be listed here? <a href={route('/suggest')}>Suggest it to IBEX</a>.</p>
           </div>
         )}
     </div>

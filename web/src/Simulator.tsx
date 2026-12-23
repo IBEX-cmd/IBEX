@@ -3,12 +3,13 @@
 // have done against simply holding the two tokens. The history is the per-pool file the box
 // publishes (scripts/sim_history.py). Display only: nothing here reads a wallet or sends a
 // transaction.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { simulate, type SimHist, type SimResult, type SimRow } from './sim'
 import { centredWidth } from './zap'
+import { FACTS } from './chainfacts'
 import type { PoolGas, VaultPool } from './vaultdata'
 
-const SIM_BASE = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/sim/'
+const SIM_BASE = `${FACTS.blob}sim/`
 const COLS = 'ts,tick,L,sL,rRate,pFin,f0,f1,usd0,usd1,up'
 /** the vault's own cap on a band's width (maxRangeWidthBps) */
 const WIDTH_MAX_BPS = 24000
@@ -88,6 +89,12 @@ export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, feesL
   const [days, setDays] = useState(7)
   const [widthPct, setWidthPct] = useState(() => String((defaultWidthBps ?? 1000) / 100))
   const [delayS, setDelayS] = useState(defaultDelayS ?? 900)
+  // The recommendations can load after the simulator opens: their width and delay are taken when they arrive,
+  // each only while the visitor has not set that field himself. Without this the same link started at 10%
+  // or at the pool's own width, by which file loaded first.
+  const touched = useRef({ width: false, delay: false })
+  useEffect(() => { if (defaultWidthBps != null && !touched.current.width) setWidthPct(String(defaultWidthBps / 100)) }, [defaultWidthBps])
+  useEffect(() => { if (defaultDelayS != null && !touched.current.delay) setDelayS(defaultDelayS) }, [defaultDelayS])
   const [amount, setAmount] = useState('1000')
   const [staked, setStaked] = useState(true)
   const [more, setMore] = useState(false)
@@ -165,10 +172,10 @@ export default function Simulator({ vp, gas, entryBps, exitBps, feesKnown, feesL
           </select>
         </label>
         <label>Band width %
-          <input value={widthPct} inputMode="decimal" onChange={(e) => setWidthPct(e.target.value.trim())} aria-invalid={!widthOk} />
+          <input value={widthPct} inputMode="decimal" onChange={(e) => { touched.current.width = true; setWidthPct(e.target.value.trim()) }} aria-invalid={!widthOk} />
         </label>
         <label>Rebalance delay
-          <select value={delayS} onChange={(e) => setDelayS(Number(e.target.value))}>
+          <select value={delayS} onChange={(e) => { touched.current.delay = true; setDelayS(Number(e.target.value)) }}>
             {DELAYS.map((d) => <option key={d.s} value={d.s}>{d.label}</option>)}
           </select>
         </label>

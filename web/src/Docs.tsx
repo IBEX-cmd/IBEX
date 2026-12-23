@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
 import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, fetchV4ObservedListingState, READ_TANK, V4_OBSERVED_ADAPTER, ZAP_V4, type FlowFees } from './vaultdata'
 import Wordmark from './Wordmark'
+import { FACTS, route } from './chainfacts'
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
@@ -22,7 +23,7 @@ const VAULT2 = '0xb5f57050a16fa7054fdf59b241f34ac99b713369'
 const GAS_BANK2 = '0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341'
 const ADMIN2 = '0xBA69Bec9653abFF0b3b9a458262B9dfc2934dfe3'   // IbexAdminSatellite v8 (owns the diamond since 2026-12-09, the gas bank and the zap since 2026-12-10)
 const V8_SINCE = 'December 9, 2026'
-const scan2 = (a: string) => `https://robin.etherscan.io/address/${a}`
+const scan2 = (a: string) => `${FACTS.scan}/address/${a}`
 
 // The vault's code, read live from the diamond's loupe each time the page opens. The loupe lists
 // facet ADDRESSES only, so one function each facet is known to serve names it (facetAddress), and
@@ -36,6 +37,7 @@ const FACET_ROLES: [label: string, selector: `0x${string}`, name: string][] = [
   ['Keeper rebalances', '0x71dfe00d', 'KeeperFacet'],                                // executeKeeperAction(uint256,uint8)
   ['Keeper re-cuts, limit closes and stop sells', '0x7bcaa485', 'ShapeKeeperFacet'], // stopPosition(uint256)
   ['Pools, fees and brakes (admin timelock only)', '0x70897b23', 'AdminFacet'],      // setPerformanceFee(uint256)
+  ['Pool listings and reward contracts (admin timelock); stake notes (anyone)', '0xc84bb287', 'AdminFacet'], // noteStake(uint256,uint256,address): its own facet after the cut, no row before it
   ['Code upgrades (admin timelock, a day of notice)', '0x1f931c1c', 'DiamondCutFacet'], // diamondCut(...)
   ['This list of facets', '0x7a0ed627', 'DiamondLoupeFacet'],                        // facets()
   ['Ownership', '0x79ba5097', 'OwnershipTwoStepFacet'],                              // acceptOwnership()
@@ -351,7 +353,7 @@ const GROUPS: [string, [string, string][]][] = [
 ]
 const SECTIONS: [string, string][] = GROUPS.flatMap(([, list]) => list)
 const LABEL = new Map(SECTIONS)
-const go = (id: string) => { location.hash = `#/docs/${id}` }
+const go = (id: string) => { location.hash = route(`/docs/${id}`) }
 
 type Hit = { sec: string; el: HTMLElement; before: string; match: string; after: string }
 /** Every place the words appear, across all sections: the hidden ones are in the page too, so
@@ -413,7 +415,7 @@ function Toc({ active }: { active: string }) {
               <div key={group} className="dgroup">
                 <span>{group}</span>
                 {list.map(([id, label]) => (
-                  <a key={id} href={`#/docs/${id}`} className={active === id ? 'on' : ''} aria-current={active === id ? 'page' : undefined} onClick={() => setOpen(false)}>{label}</a>
+                  <a key={id} href={route(`/docs/${id}`)} className={active === id ? 'on' : ''} aria-current={active === id ? 'page' : undefined} onClick={() => setOpen(false)}>{label}</a>
                 ))}
               </div>
             ))}
@@ -432,7 +434,7 @@ function Sec({ id, active, children }: { id: string, active: string, children: R
 /** A cross-reference to another section: its own address, which the hash router hands back to
  *  this page as the section to show. */
 function Jump({ to, children }: { to: string, children: ReactNode }) {
-  return <a href={`#/docs/${to}`}>{children}</a>
+  return <a href={route(`/docs/${to}`)}>{children}</a>
 }
 
 // figure colours = the product tokens (design-system.md §1.3): text, dim,
@@ -768,12 +770,12 @@ export default function Docs({ onHome, scrollTo = null }: {
   return (
     <div className="docs">
       <header className="dnav">
-        <a className="dtoplink" href="#/academy">Video Academy</a>
+        <a className="dtoplink" href={route('/academy')}>Video Academy</a>
         {/* the name in the middle is the way home (the i-mark beside it was removed, owner 2026-12-09) */}
         <button className="dbrand" onClick={onHome} aria-label="IBEX — home">
           <Wordmark className="dword" />
         </button>
-        <a className="dlaunch" href="#/pools">Launch App →</a>
+        <a className="dlaunch" href={route('/pools')}>Launch App →</a>
       </header>
 
       <div className="dlayout">
@@ -792,7 +794,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           when the price leaves it. The position stays yours; you can withdraw at any time.
         </p>
         <p>
-          <strong>1. Look first.</strong> Open <a href="#/pools">the pools page</a>. <i>Daily return</i> is
+          <strong>1. Look first.</strong> Open <a href={route('/pools')}>the pools page</a>. <i>Daily return</i> is
           what a $1,000 balanced band netted per day over the recorded days, against simply holding the
           two tokens. <i>Capacity</i> is the amount you can deposit before your own size starts to cut your return.
         </p>
@@ -1356,7 +1358,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         <Sec id="guide" active={active}>
         <h2 id="guide">Using IBEX</h2>
         <p>
-          The app is two screens: <a href="#/pools">the pools page</a>, where you
+          The app is two screens: <a href={route('/pools')}>the pools page</a>, where you
           pick a pool, and your dashboard, which opens on the pool you picked
           and shows your positions. You can look before you commit: paste any
           address into the dashboard&apos;s box and it fills in read-only,
@@ -1364,7 +1366,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           until you deposit.
         </p>
         <p>
-          A third page, <a href="#/positions"><strong>My positions</strong></a>, lists every position of an
+          A third page, <a href={route('/positions')}><strong>My positions</strong></a>, lists every position of an
           address, open and closed: what went in, what came back, keeper gas and the result, with one total
           and a CSV download.
         </p>
@@ -2262,8 +2264,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         </Sec>
         <nav className="dpn" aria-label="Previous and next section">
-          {prev ? <a href={`#/docs/${prev[0]}`}>← {prev[1]}</a> : <span />}
-          {next ? <a href={`#/docs/${next[0]}`}>{next[1]} →</a> : <span />}
+          {prev ? <a href={route(`/docs/${prev[0]}`)}>← {prev[1]}</a> : <span />}
+          {next ? <a href={route(`/docs/${next[0]}`)}>{next[1]} →</a> : <span />}
         </nav>
       </main>
 
@@ -2271,7 +2273,7 @@ export default function Docs({ onHome, scrollTo = null }: {
       <footer className="dfoot">
         <button className="dback" onClick={onHome}>← IBEX</button>
         <span>
-          © 2026 IBEX · Chain 4663 ·{' '}
+          © 2026 IBEX · Chain {FACTS.id} ·{' '}
           <a href="https://github.com/IBEX-cmd/IBEX" target="_blank" rel="noreferrer">GitHub</a>
         </span>
       </footer>

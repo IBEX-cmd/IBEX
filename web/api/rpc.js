@@ -77,6 +77,7 @@ const VAULT_CONTRACTS = new Set([
 // a budget for the whole instance, so cost scales with instance count and
 // not with the number of IPs an abuser can bring
 const GLOBAL_PER_WINDOW = 1000
+const RELAY_CHAIN = '4663'
 export const maxDuration = 20   // Vercel: a hung upstream must not hold the function for minutes
 // a dashboard load is ~10-20 queries (the limiter itself: lib/throttle.js)
 const throttled = makeThrottle({ perWindow: 120, globalPerWindow: GLOBAL_PER_WINDOW })
@@ -239,6 +240,11 @@ export default async function handler(req, res) {
   // limit matches the path exactly, so the aliases refuse here and the limit
   // cannot be walked around by spelling (gate 2 H1, 2026-09-17)
   if (pathOf(req.url) !== '/api/rpc') return res.status(404).json({ error: 'not found' })
+  // One chain's relay: its vault set and its index are that chain's. A request that names another chain is refused
+  // before anything is read, so another chain's page is never answered with this chain's history or index head.
+  // No chain named = this one, as the site has always asked.
+  const named = new URL(String(req.url || ''), 'http://x').searchParams.getAll('chain')
+  if (named.some((c) => c !== RELAY_CHAIN)) return res.status(400).json({ error: `this relay serves chain ${RELAY_CHAIN}` })
   // GET ?status: how far the served history runs, so the client can say "as of
   // block N" when the index is behind instead of showing a short history as
   // complete (sixth pass 2026-09-17, M3). Public chain metadata, cheap: the

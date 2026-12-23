@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import './docs.css'
 import Wordmark from './Wordmark'
+import { FACTS, route } from './chainfacts'
 import { LESSONS, type Lesson } from './lessons'
 
 const GROUPS: [Lesson['group'], string][] = [['start', 'Getting started'], ['easy', 'Easy mode'], ['expert', 'Expert mode'], ['more', 'More topics']]
@@ -13,11 +14,11 @@ export default function Academy({ onHome }: { onHome: () => void }) {
   return (
     <div className="docs">
       <header className="dnav">
-        <a className="dtoplink" href="#/docs">Docs</a>
+        <a className="dtoplink" href={route('/docs')}>Docs</a>
         <button className="dbrand" onClick={onHome} aria-label="IBEX — home">
           <Wordmark className="dword" />
         </button>
-        <a className="dlaunch" href="#/pools">Launch App →</a>
+        <a className="dlaunch" href={route('/pools')}>Launch App →</a>
       </header>
       <main className="dbody">
         <h1>Video Academy</h1>
@@ -27,7 +28,7 @@ export default function Academy({ onHome }: { onHome: () => void }) {
         <p className="dsmall">
           Each video shows IBEX as it was on the date under it. Screens that need a connected wallet are drawings,
           not recordings, and say so. The figures shown are examples from that day, not advice. Where a video and
-          the <a href="#/docs">Docs</a> differ, the Docs are right.
+          the <a href={route('/docs')}>Docs</a> differ, the Docs are right.
         </p>
         {GROUPS.map(([g, name]) => (
           <section key={g}>
@@ -41,7 +42,7 @@ export default function Academy({ onHome }: { onHome: () => void }) {
                   <source src={`/academy/${l.id}.mp4`} type="video/mp4" />
                 </video>
                 <p className="dsmall">
-                  Checked against the site on {l.checked} · <a href={`#/docs/${l.docs}`}>Read this in the Docs</a>
+                  Checked against the site on {l.checked} · <a href={route(`/docs/${l.docs}`)}>Read this in the Docs</a>
                 </p>
                 <details>
                   <summary>The video's text</summary>
@@ -58,7 +59,7 @@ export default function Academy({ onHome }: { onHome: () => void }) {
       </main>
       <footer className="dfoot">
         <button className="dback" onClick={onHome}>← IBEX</button>
-        <span>© 2026 IBEX · Chain 4663</span>
+        <span>© 2026 IBEX · Chain {FACTS.id}</span>
       </footer>
     </div>
   )

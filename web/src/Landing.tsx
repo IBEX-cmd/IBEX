@@ -2,6 +2,7 @@ import './landing.css'
 import hero from './assets/ibex-hero.webp'
 import tagline from './assets/ibex-tagline.png'
 import Wordmark from './Wordmark'
+import { FACTS, route } from './chainfacts'
 
 /** Deliberately spare. The lockup and the photograph carry it; anything that
  *  needs explaining — mechanics, fees, risks — lives in the docs. */
@@ -24,15 +25,15 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
 
       <footer className="lfoot">
         <nav className="flinks">
-          <a href="#/docs">Docs</a>
-          <a href="#/academy">Video Academy</a>
-          <a href="https://robin.etherscan.io/address/0xb5f57050a16fa7054fdf59b241f34ac99b713369"
+          <a href={route('/docs')}>Docs</a>
+          <a href={route('/academy')}>Video Academy</a>
+          <a href={`${FACTS.scan}/address/0xb5f57050a16fa7054fdf59b241f34ac99b713369`}
             target="_blank" rel="noreferrer">Contracts</a>
           <a href="https://github.com/IBEX-cmd/IBEX" target="_blank" rel="noreferrer">GitHub</a>
           <a href="https://x.com/IBEX_Robinhood" target="_blank" rel="noreferrer">X</a>
           <a href="https://t.me/IBEX_Portal" target="_blank" rel="noreferrer">Telegram</a>
           <a href="https://discord.com/invite/jbxqczaDVw" target="_blank" rel="noreferrer">Discord</a>
-          <a href="#/docs/terms">Terms</a>
+          <a href={route('/docs/terms')}>Terms</a>
         </nav>
         {/* Accurate as of now: Claude proposes bands, the deterministic keeper
             executes. Revisit once the manager clears its validation gate. */}
@@ -45,7 +46,7 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
           </svg>
           AI-assisted band recommendations
         </span>
-        <span className="muted">© 2026 IBEX · Chain 4663</span>
+        <span className="muted">© 2026 IBEX · Chain {FACTS.id}</span>
       </footer>
     </div>
   )

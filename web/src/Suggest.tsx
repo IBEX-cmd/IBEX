@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { isAddress } from 'viem'
 import './ibex.css'
 import { Brand } from './ui'
+import { route } from './chainfacts'
 
 const TG_HANDLE = /^@?[A-Za-z0-9_]{5,32}$/
 
@@ -49,8 +50,8 @@ export default function Suggest({ onHome, onBoard }: { onHome: () => void; onBoa
       <nav className="anav boardnav">
         <Brand onHome={onHome} />
         <div className="boardlinks">
-          <a href="#/pools" onClick={(e) => { e.preventDefault(); onBoard() }}>← All pools</a>
-          <a href="#/docs">Docs</a>
+          <a href={route('/pools')} onClick={(e) => { e.preventDefault(); onBoard() }}>← All pools</a>
+          <a href={route('/docs')}>Docs</a>
         </div>
       </nav>
 

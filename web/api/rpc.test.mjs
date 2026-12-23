@@ -102,10 +102,10 @@ console.log('pathOf / validIndexLog: ok')
     return new Response(JSON.stringify({ generated: Math.floor(Date.now() / 1000), head: 1000, contracts: [VAULT.toLowerCase()], logs: [indexed] }),
                         { status: 200, headers: { 'content-type': 'application/json' } })
   }
-  const call = async (filter) => {
+  const call = async (filter, url = '/api/rpc', method = 'POST') => {
     const out = { status: 0, headers: {}, body: null }
     const res = { setHeader: (k, v) => { out.headers[k] = v }, status: (c) => ({ json: (b) => { out.status = c; out.body = b; return out } }) }
-    const req = { method: 'POST', url: '/api/rpc', headers: { 'content-length': '200', 'x-forwarded-for': '203.0.113.' + Math.floor(Math.random() * 250) },
+    const req = { method, url, headers: { 'content-length': '200', 'x-forwarded-for': '203.0.113.' + Math.floor(Math.random() * 250) },
                   body: { jsonrpc: '2.0', id: 1, method: 'eth_getLogs', params: [filter] } }
     await handler(req, res)
     return out
@@ -117,8 +117,25 @@ console.log('pathOf / validIndexLog: ok')
   const SWAP = '0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67'
   const priceWindow = await call({ address: '0x4371Bdecf8Fb7d6679E49dfA0BaaA1F27437D8c3', topics: [SWAP], fromBlock: '0x2a6b0c3', toBlock: '0x2a6b253' })
   assert.equal(priceWindow.status, 503, JSON.stringify(priceWindow))
+  // one chain's relay: its own chain named is as no chain named; any other chain is refused before anything is read
+  const vaultFilter = { address: VAULT, topics: [REFERRER_SET], fromBlock: '0x2a110c3', toBlock: 'latest' }
+  const own = await call(vaultFilter, '/api/rpc?chain=4663')
+  assert.equal(own.status, 200, JSON.stringify(own))
+  assert.equal(own.body.result.length, 1)
+  assert.equal((await call(null, '/api/rpc?status=1&chain=4663', 'GET')).status, 200)
+  assert.equal((await call(null, '/api/rpc?status=1', 'GET')).body.v2.head, 1000)
+  let fetched = 0
+  const counting = globalThis.fetch
+  globalThis.fetch = async (...a) => { fetched++; return counting(...a) }
+  for (const u of ['/api/rpc?chain=1', '/api/rpc?chain=', '/api/rpc?chain=04663', '/api/rpc?chain=4663&chain=1', '/api/rpc?chain=1&chain=4663', '/api/rpc?chain=4663%20']) {
+    const other = await call(vaultFilter, u)
+    assert.equal(other.status, 400, `${u}: ${JSON.stringify(other)}`)
+    const st = await call(null, `${u}&status=1`, 'GET')
+    assert.equal(st.status, 400, `${u} status: ${JSON.stringify(st)}`)
+  }
+  assert.equal(fetched, 0, 'a request for another chain read the index')
   globalThis.fetch = realFetch
-  console.log('handler without upstream: index served, price window 503: ok')
+  console.log('handler without upstream: index served, price window 503, another chain refused: ok')
 }
 
 // the shared per-IP limiter (lib/throttle.js, ultrareview 2026-10-04): a per-IP cap, an

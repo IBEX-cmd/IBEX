@@ -3,6 +3,7 @@
 // user positions inside the vault, their gas tank, and pool metadata.
 import { client, logClient, POOL_ABI, priceLogClient, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, UP_TOKEN, WETH, USDG } from './chain'
 import { IS_TESTNET, NET, TESTNET_POOL } from './net'
+import { FACTS, relayPath, savedKey } from './chainfacts'
 import type { OpenFigures } from './positions'
 import { replayBands, replayTf, type ReplayBand, type Tf } from './replay'
 
@@ -963,11 +964,11 @@ const TOKEN_META_ABI = [
   { name: 'decimals', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint8' }] },
 ] as const
 
-/** The venues' position adapters on mainnet: the address a public listing names, and how a
+/** The venues' position adapters: the address a public listing names, and how a
  *  community pool's venue is told. */
 export const VENUE_ADAPTER: Record<V3Venue, `0x${string}`> = {
-  up: '0x42e6f1C48e3581998609E368CC4CF2e62c72558f',
-  uni: '0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1',
+  up: NET.upAdapter,
+  uni: NET.uniAdapter,
 }
 
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000'
@@ -1001,7 +1002,7 @@ const tokenMeta = new Map<string, { symbol: string; decimals: number | null; loo
 // cleaned word and its decimals are kept; the name shown is worked out again from them on every
 // load, so a copy of a listed name is still marked. A token that later changes its answer keeps
 // the old one here: its decimals do not change what the vault pays, only how amounts are shown.
-const TOKEN_ANSWERS_KEY = 'ibex.community.tokens.v1'
+const TOKEN_ANSWERS_KEY = savedKey('ibex.community.tokens.v1')
 const TOKEN_ANSWERS_MAX = 2000
 // lower-case address -> [the token's cleaned word, decimals, the address as the vault spells it]
 let tokenAnswers: Record<string, [string, number, string]> = {}
@@ -1603,7 +1604,7 @@ export const quoteInToken0 = (vp: VaultPool): boolean => quoteRank(vp.token0) > 
 /** raw token1-per-token0 price -> the price as shown */
 export const shownPrice = (vp: VaultPool, price10: number): number => quoteInToken0(vp) && price10 > 0 ? 1 / price10 : price10
 /** Robinhood's tokenized stocks and ETFs among the listed tokens — the keeper's
- *  STOCK_TOKENS set (up_keeper/vaultkeeper.py), kept in step by hand when a
+ *  STOCK_TOKENS set (up_keeper/chains.py), kept in step by hand when a
  *  stock pool is listed. The keeper has NO quiet window for them (off since
  *  2026-09-03, re-measured 2026-10-04 over 15 days: the mean 5-minute price move
  *  of every listed stock pool is 2–15× larger in the US session than outside it,
@@ -1800,7 +1801,7 @@ export const ERC20_ABI = [
 
 // ── PnL + recommendations ────────────────────────────────────────────────────
 
-export const UP_USDG_V2 = '0x87086329B677c94dF4dA5DFE9a8DA90C73c535bf' as const
+export const UP_USDG_V2 = NET.upUsdgV2
 
 const V2_PAIR_ABI = [
   { name: 'getReserves', type: 'function', stateMutability: 'view', inputs: [],
@@ -2124,7 +2125,7 @@ const PRICE_REF_MIN_USD = 1_000
 const PRICE_REF_BATCH_BYTES = 48_000
 /** How long "this token had a reference" is remembered (the keeper's PUBLIC_REF_MEMORY_S). */
 const PRICE_REF_MEMORY_MS = 24 * 3600 * 1000
-const REF_SEEN_KEY = 'ibex.ref.seen.v1'
+const REF_SEEN_KEY = savedKey('ibex.ref.seen.v1')
 let refSeen: Record<string, number> | null = null
 /** Note that a token has a reference now (true), or say whether its having none can be taken at
  *  its word: false when this browser saw it with one within the last day. Kept in localStorage,
@@ -2329,7 +2330,7 @@ const FLOW_FEE_EVT = {
  *  in the first, a quiet one may need a day (~860k blocks). The public RPC caps
  *  a query at 10k logs, so a window that errors is simply skipped — a pool that
  *  busy has already answered from a smaller one. */
-const LOOKBACK = [400n, 2_000n, 20_000n, 200_000n, 900_000n]
+const LOOKBACK = FACTS.lookbackBlocks.map((n) => BigInt(n))
 
 // ── the box's price index (2026-09-11) ──────────────────────────────────────
 // Every log provider we can reach caps eth_getLogs far below these windows
@@ -2338,7 +2339,7 @@ const LOOKBACK = [400n, 2_000n, 20_000n, 200_000n, 900_000n]
 // per recorded pool, published per pool by scripts/log_index.py. The log
 // windows above stay as the fallback (a 400-block window still fits) and for
 // blocks older than the index.
-const PRICE_INDEX_BASE = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/price/'
+const PRICE_INDEX_BASE = `${FACTS.blob}price/`
 const priceSeries = new Map<string, Promise<[number, string][] | null>>()
 function fetchPriceSeries(pool: string): Promise<[number, string][] | null> {
   const key = pool.toLowerCase()
@@ -2369,7 +2370,7 @@ async function priceFromIndex(pool: string, dec0: number, dec1: number, block: b
   // `old`: more than the longest look-back (about a day) before the block. The index stops
   // republishing a pool it no longer keeps and the file stays where it was, so a sample of any age
   // could stand for today's price (Auditor, 2026-12-03); an old one is never the fallback.
-  return { price: sp * sp * 10 ** (dec0 - dec1), stale: b - samples[lo][0] > 6000, old: b - samples[lo][0] > Number(LOOKBACK[LOOKBACK.length - 1]) }
+  return { price: sp * sp * 10 ** (dec0 - dec1), stale: b - samples[lo][0] > FACTS.indexStaleBlocks, old: b - samples[lo][0] > Number(LOOKBACK[LOOKBACK.length - 1]) }
 }
 
 /** Pool price (token1 per token0, human units) at `block`: the sqrt price of
@@ -2467,7 +2468,7 @@ export function fetchIndexStatus(): Promise<{ v2: IndexHead } | null> {
   if (!import.meta.env.PROD || IS_TESTNET || typeof location === 'undefined') return Promise.resolve(null)
   if (indexStatusP && Date.now() - indexStatusAt < 60_000) return indexStatusP
   indexStatusAt = Date.now()
-  indexStatusP = fetch(`${location.origin}/api/rpc?status=1`, { cache: 'no-store' })
+  indexStatusP = fetch(`${location.origin}${relayPath(true)}`, { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
     .then((j) => (j && typeof j === 'object' ? { v2: j.v2 ?? null } : null))
     .catch(() => null)
@@ -2598,13 +2599,13 @@ export interface BandRecs {
  *  rewritten every 6h by deploy/publish_recs.sh (store ibex-data-public).
  *  Not a secret. Testnet builds have no live feed — bundled file only —
  *  and VITE_RECS_URL can override the default for either build. */
-const LIVE_RECS_URL = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/band_recommendations.json'
+const LIVE_RECS_URL = `${FACTS.blob}band_recommendations.json`
 
 // ── closed positions (2026-11-29) ───────────────────────────────────────────
 // The diamond deletes a position when it closes, so its result is rebuilt from history on the
 // box (scripts/closed_positions.py: money sent in against everything paid back, each transfer
 // in the dollars of its own block) and published as one small file. Read here, never computed.
-const CLOSED_URL = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/closed_positions.json'
+const CLOSED_URL = `${FACTS.blob}closed_positions.json`
 export interface ClosedPosition {
   id: number; pair: string; how: string
   /** the vault pool id, for the venue; null on a malformed row */
@@ -2623,7 +2624,7 @@ export interface ClosedPosition {
 // Positions the keeper has parked: too small to keep (docs/design_min_deposit.md, Layer A). The box
 // publishes the keeper's own list (scripts/log_index.py) at least every ten minutes; a file older than
 // PARKED_FRESH_S is not believed, so a dead publisher shows no card, never a stale one.
-const PARKED_URL = 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/parked.json'
+const PARKED_URL = `${FACTS.blob}parked.json`
 const PARKED_FRESH_S = 3600
 let parkedAt = 0
 let parkedP: Promise<Map<string, number>> | null = null
@@ -2821,6 +2822,9 @@ async function fetchRecsFrom(url: string): Promise<BandRecs | null> {
     if (!r.ok) return null
     const d = await r.json() as BandRecs
     if (!d || !d.pools || typeof d.pools !== 'object') return null
+    // a file that names its chain (the box writes it since 2026-12-21) is read only on that chain's pages
+    const fileChain = (d as { chain?: unknown }).chain
+    if (fileChain != null && fileChain !== NET.chainId) return null
     // one malformed profile in a published file used to white-page every
     // visit to that pool (toFixed on a null); drop what does not parse and
     // keep the rest (gate-2 review 2026-09-07)
@@ -2864,7 +2868,7 @@ export function fetchBandRecs(): Promise<BandRecs | null> {
     const bust = RECS_URL ? `${RECS_URL}${RECS_URL.includes('?') ? '&' : '?'}t=${Date.now()}` : null
     const [live, bundled] = await Promise.all([
       bust ? fetchRecsFrom(bust) : Promise.resolve(null),
-      fetchRecsFrom('/band_recommendations.json'),
+      FACTS.bundled ? fetchRecsFrom('/band_recommendations.json') : Promise.resolve(null),
     ])
     if (live && bundled) return live.generated >= bundled.generated ? live : bundled
     return live ?? bundled

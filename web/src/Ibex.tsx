@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, getAddress, keccak256, parseUnits, toBytes, toEventSelector, zeroAddress, type Abi, type TransactionReceipt } from 'viem'
 import { client } from './chain'
+import { FACTS, route, savedKey } from './chainfacts'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchSwapVia, fetchZapPoolState, type SwapCandidate, type SwapVia, fmtApr, fmtNetDay, GAS_BANK_WRITE_ABI, incomeApr,
@@ -72,7 +73,7 @@ const DELAY_MAX_S = 7 * 86400
 const WIDTH_MAX_BPS = 24000
 /** ETH kept back from any wrap, for gas: a staked curve of four sends with a limit of about 7 million gas, about
  *  0.00021 ETH at 1.5 times a base fee of 0.02 gwei (Checker, 2026-12-16) */
-const GAS_DUST = parseUnits('0.0003', 18)
+const GAS_DUST = parseUnits(FACTS.gasKeptEth, 18)
 /** A typed number: a phone keyboard in a comma locale types "0,5", which
  *  parseUnits rejects — every button then greyed out with no reason (user on
  *  mobile, 2026-09-09). Commas become dots on the way in. */
@@ -273,6 +274,7 @@ function fmtDur(s: number): string {
  *  (audit 2026-09-07). Absent storage reads as absent, writes are dropped. */
 export const lsGet = (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }
 export const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* fine */ } }
+const lsDel = (k: string) => { try { localStorage.removeItem(k) } catch { /* fine */ } }
 
 /** `step` renames the busy label mid-flow: a deposit is several signatures, and a label
  *  stuck on the first one ("zapping…") hid which prompt the wallet was holding (user, 2026-09-10). */
@@ -693,7 +695,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const [v1, setV1] = useState(linked?.a1 ?? '')
   // a community pool takes no deposit from this form until the visitor has ticked, once per pool
   // and browser, that nobody at IBEX reviewed it
-  const ackKey = `ibex.community.ack.${vp.poolId.toLowerCase()}`
+  const ackKey = savedKey(`ibex.community.ack.${vp.poolId.toLowerCase()}`)
   const [ack, setAck] = useState(() => lsGet(ackKey) === '1')
   // ...nor while its price is far from the market, or could not be compared with it: the vault
   // prices a pool only against itself, so a pool created at a made-up price would sell the
@@ -1959,7 +1961,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             the pool: IBEX cannot get it out for you. Check both addresses before you deposit:{' '}
             {[vp.token0, vp.token1].map((t, i) => (
               <span key={t.addr}>{i > 0 && ' · '}{t.symbol}{' '}
-                <a href={`https://robin.etherscan.io/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr}</a></span>
+                <a href={`${FACTS.scan}/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr}</a></span>
             ))}
           </p>
           {vp.lookalike && <p className="warn">One of these tokens uses the name of a token IBEX lists, from another address. It is shown with part of its address.</p>}
@@ -2882,10 +2884,10 @@ const topUpSubs = new Set<() => void>()
 const traceKey = (p: VaultPosition) => `${p.owner.toLowerCase()}:${pk(p)}`
 // kept in sessionStorage so a reload inside the hold does not bring the stale figure back
 const holdUntil = (key: string): number => {
-  try { return Number(sessionStorage.getItem(`ibex.topup:${key}`)) || 0 } catch { return 0 }
+  try { return Number(sessionStorage.getItem(savedKey(`ibex.topup:${key}`))) || 0 } catch { return 0 }
 }
 function noteTopUp(p: VaultPosition) {
-  try { sessionStorage.setItem(`ibex.topup:${traceKey(p)}`, String(Date.now() + TOPUP_HOLD_MS)) } catch { /* no storage: the hold is skipped */ }
+  try { sessionStorage.setItem(savedKey(`ibex.topup:${traceKey(p)}`), String(Date.now() + TOPUP_HOLD_MS)) } catch { /* no storage: the hold is skipped */ }
   traceCache.delete(traceKey(p))
   topUpSubs.forEach((f) => f())
 }
@@ -2960,7 +2962,7 @@ function RealPnlChip({ p, vp, now, usd1, rewardsUsdg, ethUsd, pendingUsd, fig, c
     return (
       <span className={`rpnl ${res >= 0 ? 'ok' : 'warn'}`}
         title={`Worth now ${fmtUsd(now * usd1)} + paid out ${fmtUsd(u.paidOut)} (principal, rebalance returns, fees and UP claimed, each in the dollars of its day) + UP pending ${fmtUsd(pendingUsd)} − put in ${fmtUsd(u.deposited)} − keeper gas ${fmtUsd(u.gas)}${u.reads > 0 ? ` − price reads ${fmtUsd(u.reads)}` : ''}. The same figure as My positions.`}>
-        <span className="dim"> · </span><a href="#/positions" onClick={carry}>real PnL</a> {signedUsd(res)}{pctOf(res, u.deposited)}
+        <span className="dim"> · </span><a href={route('/positions')} onClick={carry}>real PnL</a> {signedUsd(res)}{pctOf(res, u.deposited)}
       </span>
     )
   }
@@ -3078,7 +3080,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps, fig, carry
               <span className="dim">Real PnL</span> {signed(res)}{pctOf(res, u.deposited)}
               <span className="dim"> · put in {fmtUsd(u.deposited)} → worth now {fmtUsd(worth)} + paid out {fmtUsd(u.paidOut)} (principal, rebalance returns, fees and UP claimed, each in the dollars of its day)
                 {pendingUsd > 0 && <> + UP pending {fmtUsd(pendingUsd)}</>} − keeper gas {fmtUsd(u.gas)}{u.reads > 0 && <> − price reads {fmtUsd(u.reads)}</>}
-                {' '}· the same figure as <a href="#/positions" onClick={carry}>My positions</a>
+                {' '}· the same figure as <a href={route('/positions')} onClick={carry}>My positions</a>
                 {exitBps > 0 && <> · closing pays the {bpsPct(exitBps)}% exit fee on principal (none while the vault is paused or the pool is delisted), not deducted here</>}
               </span>
             </div>
@@ -3193,7 +3195,7 @@ function ReplayBar({ id, vp, read, at, setAt }: {
     return () => clearInterval(h)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, ok, start, end])
-  const close = <a href={`#/app/${vp.poolId}`}>close replay</a>
+  const close = <a href={route(`/app/${vp.poolId}`)}>close replay</a>
   if (read === 'loading' || read == null) return <div className="replaybar dim">Replay of #{id}: reading its history…</div>
   if (!read.ok) return <div className="replaybar"><span className="warn">Replay of #{id}: {read.why}.</span> {close}</div>
   if (read.poolId !== vp.poolId.toLowerCase()) return <div className="replaybar"><span className="warn">Position #{id} is not in this pool.</span> {close}</div>
@@ -3259,8 +3261,8 @@ function OpenRow({ p, vp, st, upPrice, ethUsd, netOf, fig, report, carry }: {
   const u = state.kind === 'figure' ? state.usd : null
   return (
     <tr>
-      <td><a href={`#/app/${vp.poolId}`} onClick={carry}><b>{vp.label}</b></a> <span className="dim">{VENUE_LABEL[vp.venue]}{vp.community ? ' · community' : ''}</span></td>
-      <td className="dim">#{String(p.id)}{p.strategy === STRATEGY_SPOT && <> · <a href={`#/app/${vp.poolId}/replay/${p.id}`} onClick={carry}>replay</a></>}</td>
+      <td><a href={route(`/app/${vp.poolId}`)} onClick={carry}><b>{vp.label}</b></a> <span className="dim">{VENUE_LABEL[vp.venue]}{vp.community ? ' · community' : ''}</span></td>
+      <td className="dim">#{String(p.id)}{p.strategy === STRATEGY_SPOT && <> · <a href={route(`/app/${vp.poolId}/replay/${p.id}`)} onClick={carry}>replay</a></>}</td>
       <td className="dim">{dayLabel(p.depositedAt || null)}</td>
       <td>{state.valueNow != null ? fmtUsd(state.valueNow) : '—'}</td>
       <td>{u ? fmtUsd(u.deposited) : '—'}</td>
@@ -3354,7 +3356,7 @@ function MyPositions({ addr, positions, listed, poolState, upPrice, ethUsd, netO
 
   if (!positionsRead && acct === 'loading') return <div className="empty">loading…</div>
   if (positionsRead && positions.length === 0 && closed.length === 0 && acct !== 'loading') return (
-    <div className="empty">No positions on this address. <a href="#/pools">The pools page</a> shows every pool.</div>
+    <div className="empty">No positions on this address. <a href={route('/pools')}>The pools page</a> shows every pool.</div>
   )
   return (
     <section className="mypos">
@@ -3398,7 +3400,7 @@ function MyPositions({ addr, positions, listed, poolState, upPrice, ethUsd, netO
               <tr key={c.id}>
                 <td><b>{c.pair}</b></td>
                 <td className="dim">#{c.id}{c.poolId && c.closed != null && c.rebalances != null && listed.some((x) => x.poolId.toLowerCase() === c.poolId) &&
-                  <> · <a href={`#/app/${c.poolId}/replay/${c.id}`} onClick={carry}>replay</a></>}</td>
+                  <> · <a href={route(`/app/${c.poolId}/replay/${c.id}`)} onClick={carry}>replay</a></>}</td>
                 <td className="dim">{dayLabel(c.opened)} → {dayLabel(c.closed)}</td>
                 <td className="dim">{c.how}</td>
                 <td>{c.usd ? fmtUsd(c.usd.deposited) : '—'}</td>
@@ -3485,7 +3487,9 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
   const linkHold = useRef(!!watch)
   // typing (or the wallet) also drops an address still waiting to be carried: a click that stayed on the same
   // view never used it up, and it must not come back over what the visitor typed since (Checker, 2026-12-15)
-  const setAddr = (v: string) => { unremembered.current = null; linkHold.current = false; carriedAddr = null; carriedIsLink = false; setAddrRaw(normAddr(v)) }
+  // An emptied box also forgets the saved address: it used to come back at the next load, which is not what somebody
+  // who clears it on a shared computer expects (Verify, 2026-12-23). A half-typed address forgets nothing.
+  const setAddr = (v: string) => { unremembered.current = null; linkHold.current = false; carriedAddr = null; carriedIsLink = false; if (normAddr(v) === '') lsDel('ibex.addr'); setAddrRaw(normAddr(v)) }
   const [positions, setPositions] = useState<VaultPosition[]>([])
   /** the address whose positions were last read successfully (lower case); the positions page counts until it is this one */
   const [posReadFor, setPosReadFor] = useState<string | null>(null)
@@ -3540,6 +3544,9 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
     return () => { dead = true; clearInterval(t) }
   }, [addr, valid, view])
   const isOwner = !!account && valid && addr.toLowerCase() === account.toLowerCase()
+  // "Show my wallet": the connected account goes into the box. On a watch link's page the address also leaves the
+  // link, or a reload would bring the linked address back.
+  const showMine = () => { if (!account) return; setAddr(account); if (watch) location.hash = route('/positions') }
   /** on the links between the dashboard and a pool's page: a watched address goes along. Only on a plain left
    *  click: with a modifier key the link opens in another tab and this one stays where it is */
   const carry = (e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }) => {
@@ -3759,6 +3766,11 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
   useEffect(() => { if (valid && isRemembered(addr, unremembered.current)) lsSet('ibex.addr', addr) }, [addr, valid])
   // a run()'s error outlives the background refresh now; a different address is a different story
   useEffect(() => { statusOwner.current = null; setStatus('') }, [addr])
+  // Another address: what was read for the last one goes at once. It stayed on the page, under the new address,
+  // until the new read succeeded, and for good while that read failed (the Checker, 2026-12-23).
+  // refreshSeq moves on too: the new address's refresh starts a moment later, and until then a late answer for the
+  // old address still counted as the newest and would fill the list again.
+  useEffect(() => { refreshSeq.current++; setPositions([]); setTank2(null); setPosReadFor(null) }, [addr])
   // the connected wallet takes the address box when this page is mounted and when it connects or switches,
   // except on a mount that a link between the dashboard and a pool's page handed a watched address to: that
   // address stays until the wallet changes (Checker, 2026-12-03)
@@ -3796,7 +3808,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
   useEffect(() => {
     if (linkState !== 'ready' || !isOwner || !linkRead || linkRead === 'bad' || !linkPool) return
     setFormLink(linkRead.values); setLinkSeq((n) => n + 1); setFormBand(null); setOpenForm(linkPool.poolId); setLinkRead(null)
-    location.replace(location.pathname + location.search + usedLinkHash(linkPool.poolId))
+    // usedLinkHash is the address as the router knows it (no chain); route() writes it for this page's chain
+    location.replace(location.pathname + location.search + route(usedLinkHash(linkPool.poolId).slice(1)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkState, isOwner])
 
@@ -3873,8 +3886,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
         <Brand onHome={onHome} />
         <div className="venues">
           <button className="vtab" onClick={onBoard}>← All pools</button>
-          {(focusPool || view === 'positions') && <a className="vtab" href="#/app" onClick={carry}>My dashboard</a>}
-          {view !== 'positions' && <a className="vtab" href="#/positions" onClick={carry}>My positions</a>}
+          {(focusPool || view === 'positions') && <a className="vtab" href={route('/app')} onClick={carry}>My dashboard</a>}
+          {view !== 'positions' && <a className="vtab" href={route('/positions')} onClick={carry}>My positions</a>}
           <span className="vtab on">{view === 'positions' ? 'My positions' : focusPool?.label ?? 'My dashboard'}</span>
         </div>
         {/* the box is for looking at any address; once a wallet is connected it only
@@ -3902,11 +3915,17 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
       {busy && <div className="busy">{busy}…</div>}
       {status && <div className="err">{status}</div>}
 
+      {view === 'positions' && valid && !isOwner && account && (
+        <div className="hint">Viewing {short(addr)} read-only.{' '}
+          <button className="linkbtn" onClick={showMine}>Show my wallet</button></div>
+      )}
       {view === 'positions' && (valid
         ? <MyPositions addr={addr as `0x${string}`} positions={positions} listed={listed} poolState={poolState}
             upPrice={upPrice} ethUsd={ethUsd} netOf={netOf} loading={loading} carry={carry}
             positionsRead={posReadFor === addr.toLowerCase()} />
-        : <div className="hint">Connect your wallet — or enter any address to see its positions read-only.</div>)}
+        : <div className="hint">{account
+            ? <>Enter any address to see its positions read-only. <button className="linkbtn" onClick={showMine}>Show my wallet</button></>
+            : 'Connect your wallet — or enter any address to see its positions read-only.'}</div>)}
       {view !== 'positions' && <>
       {valid && <TankCard tank={tank2} owner={addr as `0x${string}`} isOwner={isOwner} run={run} busy={busy}
                           bank={GAS_BANK2} label="Keeper gas" baseFee={baseFee} ethUsd={ethUsd} />}
@@ -3915,12 +3934,14 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
       {valid && !referralsOff(ownerFees) && <ReferralCard owner={addr as `0x${string}`} isOwner={isOwner} />}
       {!valid && (
         <div className="hint">
-          Connect your wallet — or enter any address to watch it read-only.
+          {account
+            ? <>Enter any address to watch it read-only. <button className="linkbtn" onClick={showMine}>Show my wallet</button></>
+            : 'Connect your wallet — or enter any address to watch it read-only.'}
         </div>
       )}
       {valid && !isOwner && account && (
         <div className="hint">Viewing {short(addr)} read-only. Actions appear on your own address.{' '}
-          <button className="linkbtn" onClick={() => setAddr(account)}>Show my wallet</button></div>
+          <button className="linkbtn" onClick={showMine}>Show my wallet</button></div>
       )}
 
       {linkState === 'bad' && <div className="hint">This link could not be read. Nothing was filled in.</div>}
@@ -3931,13 +3952,13 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
         {unknownFocus && focusListing === 'removed' && (
           <div className="empty">
             This pool is no longer listed on IBEX. If you have a position in it, you can still
-            withdraw it from <a href="#/positions" onClick={carry}>My positions</a>.
+            withdraw it from <a href={route('/positions')} onClick={carry}>My positions</a>.
           </div>
         )}
         {unknownFocus && focusListing !== 'removed' && focusListing !== undefined && (
           <div className="empty">
             This link points at a pool this app doesn&apos;t know. It may be
-            malformed or newer than this build — <a href="#/pools">the pools page</a>{' '}
+            malformed or newer than this build — <a href={route('/pools')}>the pools page</a>{' '}
             lists every live pool.
           </div>
         )}
@@ -3953,9 +3974,10 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                 </>
               ) : (
                 <>
-                  {valid ? 'No positions on this address yet. ' : 'Connect or enter an address. '}
+                  {/* said only once this address's positions were read: after a failed read it would state a guess as a fact */}
+                  {!valid ? (account ? 'Enter an address. ' : 'Connect or enter an address. ') : posReadFor === addr.toLowerCase() ? 'No open positions on this address. ' : ''}
                   Pick a pool to open one —{' '}
-                  <a href="#/pools">the pools page</a> shows every pool&apos;s capacity
+                  <a href={route('/pools')}>the pools page</a> shows every pool&apos;s capacity
                   and band shape.
                 </>
               )}
@@ -3990,7 +4012,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
               // then says "Bid open" or "Ask open" in green; Checker, 2026-12-03)
               const neutral = p.strategy === STRATEGY_LIMIT || (p.strategy === STRATEGY_BIDASK && (p.ranges?.filter((r) => r.weightBps !== 0).length ?? 0) < 2)
               return (
-                <a className="ovrow" key={pk(p)} href={`#/app/${vp.poolId}`} onClick={carry}>
+                <a className="ovrow" key={pk(p)} href={route(`/app/${vp.poolId}`)} onClick={carry}>
                   <span className="ovpool"><b>{vp.label}</b> <span className="dim">{VENUE_LABEL[vp.venue]}{vp.community ? ' · community' : ''}</span></span>
                   <span className="dim">#{String(p.id)}</span>
                   <span className="usdv">{usd != null ? `≈ ${fmtUsd(usd)}` : '—'}</span>
@@ -4015,7 +4037,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
               {vp.hook && !vp.community && (
                 <div className="communitynote">
                   <b>This pool has a hook</b>{' '}
-                  (<a href={`https://robin.etherscan.io/address/${vp.hook}`} target="_blank" rel="noreferrer">{vp.hook.slice(0, 6)}…{vp.hook.slice(-4)}</a>):
+                  (<a href={`${FACTS.scan}/address/${vp.hook}`} target="_blank" rel="noreferrer">{vp.hook.slice(0, 6)}…{vp.hook.slice(-4)}</a>):
                   a contract that sets the swap fee and runs on every trade and every deposit in this pool. Its owner,
                   not IBEX, can change its code and its fee at any time. IBEX read the code that runs today and is
                   alerted when that code changes while a position is open there; the fee income shown is what the
@@ -4025,7 +4047,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
               {vp.hook && vp.community && (
                 <div className="communitynote">
                   <b>This pool has a hook</b>{' '}
-                  (<a href={`https://robin.etherscan.io/address/${vp.hook}`} target="_blank" rel="noreferrer">{vp.hook.slice(0, 6)}…{vp.hook.slice(-4)}</a>):
+                  (<a href={`${FACTS.scan}/address/${vp.hook}`} target="_blank" rel="noreferrer">{vp.hook.slice(0, 6)}…{vp.hook.slice(-4)}</a>):
                   a contract somebody else wrote that runs on every trade and every deposit in this pool. Nobody at IBEX
                   has read it, and its owner may be able to change it at any time. It cannot act on withdrawals: IBEX
                   takes no hook that can. It can refuse deposits and rebalances, so a position can
@@ -4039,7 +4061,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                   <b>Community pool, not reviewed.</b> A user listed it; nobody at IBEX checked it or its tokens:{' '}
                   {[vp.token0, vp.token1].map((t, i) => (
                     <span key={t.addr}>{i > 0 && ' · '}{t.symbol}{' '}
-                      <a href={`https://robin.etherscan.io/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr.slice(0, 6)}…{t.addr.slice(-4)}</a></span>
+                      <a href={`${FACTS.scan}/token/${t.addr}`} target="_blank" rel="noreferrer">{t.addr.slice(0, 6)}…{t.addr.slice(-4)}</a></span>
                   ))}
                   {vp.lookalike && <span className="warn"> · A token here uses the name of a token IBEX lists, from another address: it is shown with part of its address.</span>}
                   {vp.unread && <span className="warn"> · A token here would not say how many decimals it has: amounts and prices may be shown at the wrong scale, so adding funds and setting a stop are switched off. Withdrawing is not affected.</span>}
@@ -4157,7 +4179,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                 </div>
               )}
 
-              {mine.length === 0 && <div className="nopos">{valid ? 'No positions in this pool' : ''}</div>}
+              {/* said only once this address's positions were read, as on the dashboard */}
+              {mine.length === 0 && <div className="nopos">{valid && posReadFor === addr.toLowerCase() ? 'No positions in this pool' : ''}</div>}
 
               {mine.map((p) => {
                 const amt = st ? positionHoldings(p, st.tick) : null
@@ -4295,7 +4318,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                         <button className="linkbtn" onClick={() => setPnlOpen(pnlOpen === pk(p) ? null : pk(p))}>
                           {pnlOpen === pk(p) ? 'Hide PnL' : 'PnL'}
                         </button>
-                        {p.strategy === STRATEGY_SPOT && <>{' · '}<a href={`#/app/${vp.poolId}/replay/${p.id}`} onClick={carry}>Replay</a></>}
+                        {p.strategy === STRATEGY_SPOT && <>{' · '}<a href={route(`/app/${vp.poolId}/replay/${p.id}`)} onClick={carry}>Replay</a></>}
                         {p.ranges && (
                           <>
                             {' · '}
@@ -4549,9 +4572,9 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
       </>}
 
       <footer className="afoot">
-        <a href={`https://robin.etherscan.io/address/${VAULT2}`} target="_blank" rel="noreferrer">Vault</a>
+        <a href={`${FACTS.scan}/address/${VAULT2}`} target="_blank" rel="noreferrer">Vault</a>
         <span className="dim">{loading ? 'Refreshing…' : 'Updates every 20s'}{isOwner ? '' : ' · read-only'}</span>
-        <a href="#/docs/terms">© 2026 IBEX</a>
+        <a href={route('/docs/terms')}>© 2026 IBEX</a>
       </footer>
     </div>
   )

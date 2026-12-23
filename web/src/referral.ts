@@ -11,6 +11,7 @@
 import { isAddress, getAddress, parseAbiItem } from 'viem'
 import { client, logClient, UP_TOKEN } from './chain'
 import { allPools, loadCommunityPools, VAULT2, VAULT2_DEPLOY_BLOCK, VAULT_ABI, VAULT_POOLS } from './vaultdata'
+import { route } from './chainfacts'
 
 const REF_KEY = 'ibex.ref'
 
@@ -42,7 +43,7 @@ export function referrerFor(account: `0x${string}` | null | undefined): `0x${str
   return ref
 }
 
-export const referralLink = (addr: string) => `${location.origin}/?ref=${addr}#/pools`
+export const referralLink = (addr: string) => `${location.origin}/?ref=${addr}${route('/pools')}`
 
 const REFERRER_SET = parseAbiItem('event ReferrerSet(address indexed user, address indexed referrer)')
 // the UP (reward) leg of the fee, paid and logged by the vault's rebalance library

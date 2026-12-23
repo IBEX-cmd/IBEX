@@ -11,6 +11,7 @@
 // directly again.
 import { useSyncExternalStore } from 'react'
 import { createWalletClient, custom, type Abi, type Address, type TransactionReceipt } from 'viem'
+import { chainOfHash, FACTS } from './chainfacts'
 import { client, robinhoodChain } from './chain'
 import { WC_PROJECT_ID } from './net'
 import { minedReceipt, TxReplaced } from './replaced'
@@ -149,14 +150,14 @@ async function wcInitOnce(): Promise<WcProvider> {
   const { EthereumProvider } = await import('@walletconnect/ethereum-provider')
   const p = await EthereumProvider.init({
     projectId: WC_PROJECT_ID,
-    // Ethereum mainnet beside our chain so a wallet that has never seen 4663
+    // Ethereum mainnet beside our chain so a wallet that has never seen ours
     // can still form a session; ensureChain then asks it to add the chain
     optionalChains: [robinhoodChain.id, 1],
     rpcMap: { [robinhoodChain.id]: robinhoodChain.rpcUrls.default.http[0] },
     showQrModal: true,
     qrModalOptions: { themeMode: 'dark' },
     metadata: {
-      name: 'IBEX', description: 'Concentrated liquidity on Robinhood Chain, kept for you.',
+      name: 'IBEX', description: `Concentrated liquidity on ${FACTS.name}, kept for you.`,
       url: location.origin, icons: [`${location.origin}/favicon.svg`],
     },
   })
@@ -228,7 +229,7 @@ export async function connect(kind?: WalletKind): Promise<Address> {
   } catch (e) {
     const m = String((e as { message?: string })?.message ?? e)
     if (isUserRejection(e) || /not approved|does not support|chainId: eip155/i.test(m)) {
-      throw new Error('Your wallet did not approve Robinhood Chain (id 4663). Add the chain in the wallet, then connect again.')
+      throw new Error(`Your wallet did not approve ${FACTS.name} (id ${FACTS.id}). Add the chain in the wallet, then connect again.`)
     }
     throw e
   }
@@ -294,6 +295,10 @@ export async function sendTx(req: {
   // proceeds read for the wrong address; Auditor, 2026-12-04). Stop instead.
   if (opts?.from && opts.from.toLowerCase() !== account.toLowerCase()) throw new AccountChanged(
     'Your wallet account changed, so this stopped. Nothing more was sent. Start again with the account you want.')
+  // a page is of one chain from load to unload; an address bar that names another chain means the page and its
+  // address disagree, and nothing is sent (it cannot happen while one chain is configured)
+  if (typeof location !== 'undefined' && chainOfHash(location.hash) !== FACTS.id) throw new Error(
+    'This page and its address name different chains, so nothing was sent. Reload the page and try again.')
   await ensureChain(p)
   /* eslint-disable @typescript-eslint/no-explicit-any */
   if (opts?.blindGas) {

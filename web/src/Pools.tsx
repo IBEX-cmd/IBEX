@@ -6,6 +6,7 @@ import { ago, Brand } from './ui'
 import tokenIcons from './tokenicons.json'
 import { fetchListingOpen, fmtApr, fmtNetDay, incomeApr, isCuratedToken, netPctDay, VAULT_POOLS, fetchBandRecs, type BandRecs, type VaultPool, type Venue } from './vaultdata'
 import { usePools } from './poollist'
+import { FACTS, route } from './chainfacts'
 
 /** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
  *  landing → pools → per-pool dashboard). The content decision is settled:
@@ -43,21 +44,25 @@ const THIN_USD = 1000
 type Sort = 'order' | 'cap' | 'apr' | 'net' | 'range' | 'band'
 /** Token logos bundled with the site, by lowercase token address (files under public/tokens/,
  *  manifest written by scripts/token_icons.mjs). A token without one shows its first letter. */
-const TOKEN_ICONS: Record<string, string> = tokenIcons
+const TOKEN_ICONS: Record<string, string> = FACTS.bundled ? tokenIcons : {}
 
 function TokenIcon({ addr, symbol }: { addr: string; symbol: string }) {
   const src = TOKEN_ICONS[addr.toLowerCase()]
   return src ? <img className="tkicon" src={src} alt="" width={22} height={22} />
     : <span className="tkicon tkletter" aria-hidden="true">{symbol.slice(0, 1).toUpperCase()}</span>
 }
-/** Pair chart per pool address; DexScreener's chain slug for 4663 is "robinhood". */
-const DEXSCREENER = 'https://dexscreener.com/robinhood'
-const EXPLORER = 'https://robin.etherscan.io'
+/** Pair chart per pool address; DexScreener's page for the chain (chainfacts.ts). */
+const DEXSCREENER = FACTS.dexscreener
+const EXPLORER = FACTS.scan
 
 const fmtUsd = (v: number | undefined) =>
   v == null ? '—'
     : v >= 1000 ? `$${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k`
       : `$${Math.round(v)}`
+
+// the tab last chosen, kept while this page is loaded: every way back to the board (Back, a link, the menu)
+// opens on it, highlighted; a reload starts on All
+let lastVenue: Filter = 'all'
 
 export default function Pools({ onOpen, onHome, pickSim }: {
   onOpen: (poolId: string) => void; onHome: () => void
@@ -67,11 +72,12 @@ export default function Pools({ onOpen, onHome, pickSim }: {
   // Esc leaves the pick state
   useEffect(() => {
     if (!pickSim) return
-    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') location.hash = '#/pools' }
+    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') location.hash = route('/pools') }
     addEventListener('keydown', on)
     return () => removeEventListener('keydown', on)
   }, [pickSim])
-  const [venue, setVenue] = useState<Filter>('all')
+  const [venue, setVenueState] = useState<Filter>(lastVenue)
+  const setVenue = (v: Filter) => { lastVenue = v; setVenueState(v) }
   const [recs, setRecs] = useState<BandRecs | null>(null)
   const [sort, setSort] = useState<Sort>('order')
   const [desc, setDesc] = useState(true)
@@ -152,14 +158,14 @@ export default function Pools({ onOpen, onHome, pickSim }: {
       <nav className="anav boardnav flat">
         <Brand onHome={onHome} />
         <div className="boardlinks">
-          <a href="#/app">My dashboard</a>
-          <a href="#/positions">My positions</a>
-          <a href={pickSim ? '#/pools' : '#/pools/simulate'} className={pickSim ? 'on' : ''}>Simulator</a>
-          <a href="#/docs">Docs</a>
+          <a href={route('/app')}>My dashboard</a>
+          <a href={route('/positions')}>My positions</a>
+          <a href={pickSim ? route('/pools') : route('/pools/simulate')} className={pickSim ? 'on' : ''}>Simulator</a>
+          <a href={route('/docs')}>Docs</a>
           {X_URL && <a href={X_URL} target="_blank" rel="noreferrer">X</a>}
           {TG_URL && <a href={TG_URL} target="_blank" rel="noreferrer">Telegram</a>}
           {DISCORD_URL && <a href={DISCORD_URL} target="_blank" rel="noreferrer">Discord</a>}
-          <a href="#/docs/contracts">Contracts</a>
+          <a href={route('/docs/contracts')}>Contracts</a>
           {recs && (
             <span className="recstamp">
               Band data updated {ago(recs.generated)} · {(recs.samples ?? 0).toLocaleString()} samples over {Math.round(recs.window_h ?? 0)}h
@@ -174,7 +180,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
         <div className="simpick">
           <b>Simulator:</b> pick a pool to replay a band over its recorded history.
           <span className="dim"> Community pools have no recorded history yet.</span>
-          {' '}<a href="#/pools">Cancel</a>
+          {' '}<a href={route('/pools')}>Cancel</a>
         </div>
       )}
 
@@ -190,7 +196,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
           </div>
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search a ticker or contract address" aria-label="search pools" spellCheck={false} />
           {/* the listing form while the vault says listing is open; the suggestion form otherwise. Read once, at load: should listing close afterwards, the listing page says so and links on to the suggestion form */}
-          {listingOpen ? <a className="addpool" href="#/list">List a pool</a> : <a className="addpool" href="#/suggest">Suggest a pool</a>}
+          {listingOpen ? <a className="addpool" href={route('/list')}>List a pool</a> : <a className="addpool" href={route('/suggest')}>Suggest a pool</a>}
         </div>
         {!communityOnly && <>
         <div className="pfilters">
@@ -256,7 +262,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
       <div className="pooltable pcommunity">
         <div className="pchead">
           {/* on the Community pools tab the board's own row above already carries this link (Verify, 2026-12-14) */}
-          {listingOpen && !communityOnly && <a className="addpool" href="#/list">List a pool</a>}
+          {listingOpen && !communityOnly && <a className="addpool" href={route('/list')}>List a pool</a>}
           <h2>Community pools</h2>
           <p className="dim">
             Listed by users, not by IBEX. Nobody at IBEX checked these pools or their tokens: a token can carry

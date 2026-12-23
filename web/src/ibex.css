@@ -46,6 +46,8 @@ a.vtab { text-decoration: none; }
   color: var(--ib-dim, #8b9a92); font-size: 14px;
 }
 .hint { margin: 20px 0 0; }
+/* a hint straight above the My positions list (the read-only line): the list brings no space of its own */
+.hint + .mypos { margin-top: 18px; }
 .empty { padding: 26px 0; }
 .nopos { padding: 6px 0 2px; }
 

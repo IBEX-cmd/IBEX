@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { toEventSelector, type TransactionReceipt } from 'viem'
 import { client } from './chain'
+import { savedKey } from './chainfacts'
 import { ERC20_ABI, fetchPriceCheck, fetchV4SwapState, fetchZapPoolState, quoteV4, VAULT_ABI, VAULT2, ZAP, ZAP_ABI, ZAP_ROUTER, ZAP_V4, ZAP_V4_ABI, type VaultPool } from './vaultdata'
 import { TxReplaced } from './replaced'
 import { sendTx } from './wallet'
@@ -14,7 +15,7 @@ const WITHDRAWN_TOPIC = toEventSelector('PositionWithdrawn(uint256,address,uint2
 const SLIPPAGE_BPS = 100          // owner decision A: the deposit swap's 1%
 const DEADLINE_S = 20 * 60
 const KEEP_MS = 24 * 3600_000
-const KEY = 'ibex.zapout'
+const KEY = savedKey('ibex.zapout')
 const OBSERVE_ABI = [
   { name: 'observe', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint32[]' }],
     outputs: [{ type: 'int56[]' }, { type: 'uint160[]' }] },

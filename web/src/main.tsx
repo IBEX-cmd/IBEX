@@ -11,6 +11,7 @@ import NewVersion from './NewVersion'
 import { captureRef } from './referral'
 import { appViewKey, parseDepositLink, parseWatchLink } from './agentlink'
 import './index.css'
+import { chainOfHash, FACTS, pathOf, route } from './chainfacts'
 
 /** Hash routing, no dependency: #/ landing · #/pools board · #/app dashboard
  *  (optionally #/app/<poolId> focused on one pool) · #/positions the wallet's positions · #/docs · #/academy.
@@ -19,10 +20,15 @@ import './index.css'
  *  IA decision 2026-08-31: Launch App opens the pool board; picking a pool
  *  opens the dashboard focused on it. #/app alone stays the full dashboard. */
 function Router() {
-  const [hash, setHash] = useState(location.hash || '#/')
+  const [hash, setHash] = useState(pathOf(location.hash) || '#/')
   useEffect(() => {
     captureRef()   // `?ref=0x…` on any landing URL is remembered for the first deposit
-    const on = () => setHash(location.hash || '#/')
+    const on = () => {
+      // an address that names another chain than this page's: the page is loaded again as that chain's, whole
+      // (it cannot happen while one chain is configured)
+      if (chainOfHash(location.hash) !== FACTS.id) { location.reload(); return }
+      setHash(pathOf(location.hash) || '#/')
+    }
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
   }, [])
@@ -42,36 +48,36 @@ function Router() {
     // a filled-in link is handed over as its own text: the dashboard reads it once, and takes it out of the
     // address bar when its values are used (the key stays the pool, so that change does not remount the form)
     const link = parseDepositLink(hash) ? hash : null
-    return <Ibex key={appViewKey(hash)} onHome={() => go('#/')} focusPoolId={focus} simulate={simulate} onBoard={() => go('#/pools')} replayId={replayId} link={link} />
+    return <Ibex key={appViewKey(hash)} onHome={() => go(route('/'))} focusPoolId={focus} simulate={simulate} onBoard={() => go(route('/pools'))} replayId={replayId} link={link} />
   }
   if (hash.startsWith('#/positions')) {
     // the wallet's open and closed positions, one total, a CSV (docs/design_my_positions.md): a view of the dashboard
     // '#/positions/<address>': that address, read-only and not remembered. It is part of the key, so going
     // on to '#/positions' is a new mount that shows what this browser had before
     const watch = parseWatchLink(hash)
-    return <Ibex key={`positions:${watch ?? ''}`} onHome={() => go('#/')} focusPoolId={null} simulate={false} onBoard={() => go('#/pools')} view="positions" watch={watch} />
+    return <Ibex key={`positions:${watch ?? ''}`} onHome={() => go(route('/'))} focusPoolId={null} simulate={false} onBoard={() => go(route('/pools'))} view="positions" watch={watch} />
   }
   if (hash.startsWith('#/pools')) {
     // '#/pools/simulate': the board in "pick a pool to simulate" state (owner, 2026-12-06)
     const pick = hash.startsWith('#/pools/simulate')
-    return <Pools pickSim={pick} onHome={() => go('#/')} onOpen={(id) => go(`#/app/${id}${pick ? '/simulate' : ''}`)} />
+    return <Pools pickSim={pick} onHome={() => go(route('/'))} onOpen={(id) => go(route(`/app/${id}${pick ? '/simulate' : ''}`))} />
   }
   if (hash.startsWith('#/list')) {
-    return <ListPool onHome={() => go('#/')} onBoard={() => go('#/pools')} onOpen={(id) => go(`#/app/${id}`)} />
+    return <ListPool onHome={() => go(route('/'))} onBoard={() => go(route('/pools'))} onOpen={(id) => go(route(`/app/${id}`))} />
   }
   if (hash.startsWith('#/suggest')) {
-    return <Suggest onHome={() => go('#/')} onBoard={() => go('#/pools')} />
+    return <Suggest onHome={() => go(route('/'))} onBoard={() => go(route('/pools'))} />
   }
   if (hash.startsWith('#/academy')) {
     // the Video Academy: short videos of single tasks ('#/academy#<id>' is not a thing: one page, no deep links)
-    return <Academy onHome={() => go('#/')} />
+    return <Academy onHome={() => go(route('/'))} />
   }
   if (hash.startsWith('#/docs')) {
     // '#/docs/<sectionId>' deep-links a docs section (e.g. contracts)
     const section = hash.match(/^#\/docs\/([\w-]+)/)?.[1] ?? null
-    return <Docs onHome={() => go('#/')} scrollTo={section} />
+    return <Docs onHome={() => go(route('/'))} scrollTo={section} />
   }
-  return <Landing onLaunch={() => go('#/pools')} />
+  return <Landing onLaunch={() => go(route('/pools'))} />
 }
 
 /** A render error in one view must not be a white page for the whole app
@@ -84,7 +90,7 @@ class Boundary extends Component<{ children: ReactNode }, { err: string | null }
       <div style={{ padding: '2rem', fontFamily: 'system-ui, sans-serif' }}>
         <p><strong>Something went wrong drawing this page.</strong></p>
         <p style={{ opacity: 0.7 }}>{this.state.err}</p>
-        <p><a href="#/" onClick={() => setTimeout(() => location.reload(), 0)}>Back to the start</a></p>
+        <p><a href={route('/')} onClick={() => setTimeout(() => location.reload(), 0)}>Back to the start</a></p>
       </div>
     )
     return this.props.children
