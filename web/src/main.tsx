@@ -7,9 +7,11 @@ import Academy from './Academy'
 import Pools from './Pools'
 import Suggest from './Suggest'
 import ListPool from './ListPool'
+import HotPools from './HotPools'
 import NewVersion from './NewVersion'
 import { captureRef } from './referral'
 import { appViewKey, parseDepositLink, parseWatchLink } from './agentlink'
+import { parseListLink } from './hunt'
 import './index.css'
 import { chainOfHash, FACTS, pathOf, route } from './chainfacts'
 
@@ -62,8 +64,13 @@ function Router() {
     const pick = hash.startsWith('#/pools/simulate')
     return <Pools pickSim={pick} onHome={() => go(route('/'))} onOpen={(id) => go(route(`/app/${id}${pick ? '/simulate' : ''}`))} />
   }
+  if (hash.startsWith('#/hot')) {
+    // Top fee pools, behind "Hot pools" on the board (docs/design_hunt.md 3.4)
+    return <HotPools onHome={() => go(route('/'))} />
+  }
   if (hash.startsWith('#/list')) {
-    return <ListPool onHome={() => go(route('/'))} onBoard={() => go(route('/pools'))} onOpen={(id) => go(route(`/app/${id}`))} />
+    // '#/list/<address>' types that pool's address into the form once (from Top fee pools)
+    return <ListPool prefill={parseListLink(hash)} stray={hash.startsWith('#/list/') && parseListLink(hash) === null} onHome={() => go(route('/'))} onBoard={() => go(route('/pools'))} onOpen={(id) => go(route(`/app/${id}`))} />
   }
   if (hash.startsWith('#/suggest')) {
     return <Suggest onHome={() => go(route('/'))} onBoard={() => go(route('/pools'))} />

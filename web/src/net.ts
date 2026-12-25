@@ -61,6 +61,7 @@ const TESTNET_NET = {
   // stand-ins (the ops page and UP pricing are mainnet-only surfaces)
   upNfpm: TESTNET.uniNfpm as `0x${string}`,
   upToken: '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as `0x${string}`,
+  ibexToken: null as `0x${string}` | null,
   uniRouter: TESTNET.router02 as `0x${string}`,
   upRouter: TESTNET.router02 as `0x${string}`,
   voter: null as `0x${string}` | null,
@@ -99,6 +100,8 @@ const ROBINHOOD = {
   uniNfpm: '0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3' as `0x${string}`,
   upNfpm: '0x07F44c47743A2f36414A82b9F558ECFCf0EEdCEf' as `0x${string}`,
   upToken: '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as `0x${string}`,
+  // the project's own token on this chain (in a community pool only, so on no curated list); null where there is none
+  ibexToken: '0xcc802555c727f5a259509ea865e65585b5131547' as `0x${string}` | null,
   uniRouter: '0xCaf681a66D020601342297493863E78C959E5cb2' as `0x${string}`,
   upRouter: '0xC062b870E813fcA720f1e002c234369Ab3aB9415' as `0x${string}`,
   // up. protocol Voter — maps pool -> gauge for the pending-rewards read

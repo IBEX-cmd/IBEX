@@ -31,7 +31,7 @@ const srcOf = (f) => readFileSync(new URL(`./src/${f}`, import.meta.url), 'utf8'
 const PAGES = new Set()
 for (const f of readdirSync(new URL('./src/', import.meta.url)).filter((n) => /\.tsx?$/.test(n)))
   for (const m of codeOf(srcOf(f)).matchAll(/(?:#\\?\/|route\([`'"]\/)([a-z0-9]+)/g)) PAGES.add(m[1])
-assert.deepEqual([...PAGES].sort(), ['academy', 'app', 'docs', 'list', 'pools', 'positions', 'suggest'], 'a page was added or removed: a chain\'s route prefix may not be its name')
+assert.deepEqual([...PAGES].sort(), ['academy', 'app', 'docs', 'hot', 'list', 'pools', 'positions', 'suggest'], 'a page was added or removed: a chain\'s route prefix may not be its name')
 const tableFaults = (table) => {
   const out = [], seen = { routePrefix: new Set(), keyPrefix: new Set(), blob: new Set() }
   if (!table[4663]) out.push('no landing chain')
@@ -233,8 +233,9 @@ for (const f of files) {
   if (n) routes[f] = n
 }
 assert.deepEqual(routes, {
-  'src/main.tsx': 14, // the router: the one place that reads the address
+  'src/main.tsx': 16, // the router: the one place that reads the address
   'src/agentlink.ts': 4,  // the agent links' readers and the hash a used link leaves, all as the ROUTER knows them (prefix off)
+  'src/hunt.ts': 1,  // the list link's reader ('#/list/<address>'), handed the address as the router knows it (pathOf, in main.tsx)
 }, 'a route is written without route() (src/chainfacts.ts), or read outside the router')
 // a hash put together from parts ('#' + path, `#${path}`) is a route too: only route() itself builds one
 const built = {}
@@ -269,7 +270,7 @@ assert.equal(stripPrefix('#/pools', ''), '#/pools')
   const other = {}
   for (const f of files) { const n = (codeOf(text[f]).match(/location\.href|\}\s*=\s*(window\.)?location\b|document\.URL/g) ?? []).length; if (n) other[f] = n }
   assert.deepEqual(other, {}, 'the whole address is read somewhere new')
-  // the address is written only as a hash or by the one location.replace of a used link: no other way to move the page
+  // the address is written only as a hash or by the location.replace of a used link (two, below): no other way to move the page
   const moves = {}
   for (const f of files) { const n = (codeOf(text[f]).match(/location\.assign|\b(replace|push)State\b/g) ?? []).length; if (n) moves[f] = n }
   assert.deepEqual(moves, {}, 'the address is written by location.assign or the history API')
@@ -285,7 +286,25 @@ assert.equal(stripPrefix('#/pools', ''), '#/pools')
   const ib = codeOf(text['src/Ibex.tsx'])
   assert.equal(ib.split('usedLinkHash(').length - 1, 1)
   assert.ok(ib.includes('location.search + route(usedLinkHash(linkPool.poolId).slice(1))'), 'a used link leaves the page\'s chain')
-  assert.equal(Object.values(text).map(codeOf).join('\n').split('location.replace(').length - 1, 1, 'one location.replace in the site')
+  // and so is a used list link's ('#/list/<address>', from Top fee pools), by the listing page. The router hands
+  // every such link over, the page takes each one that arrives (not the first alone), and the list's file is read
+  // as this page's chain's
+  assert.equal(codeOf(text['src/main.tsx']).split('<ListPool prefill={parseListLink(hash)} ').length - 1, 1, 'the router does not hand the list link over')
+  assert.equal(codeOf(text['src/main.tsx']).split("stray={hash.startsWith('#/list/') && parseListLink(hash) === null} ").length - 1, 1, 'a broken list link is not told to the listing page')
+  assert.equal(codeOf(text['src/HotPools.tsx']).split('fmtPct(shareShown(r))').length - 1, 1, 'the share of an estimated liquidity is shown')
+  {
+    const lp = codeOf(text['src/ListPool.tsx'])
+    const eff = lp.includes(`  useEffect(() => {
+    const p = prefill?.toLowerCase() ?? null
+    if (!p && !stray) return
+    if (p && !busy && p !== addr) { setAddr(p); reset(p); setDone(null); setLinked((n) => n + 1) }
+    location.replace(location.pathname + location.search + route('/list'))
+`) && /\n  \}, \[prefill, stray\]\)/.test(lp)
+    assert.ok(eff, 'a list link that arrives while the page is open is not typed, or does not leave the address bar')
+  }
+  assert.equal(codeOf(text['src/HotPools.tsx']).split('readHuntFile(d, Date.now() / 1000, FACTS.id)').length - 1, 1, 'the list is read without the page\'s chain')
+  assert.equal(codeOf(text['src/ListPool.tsx']).split("location.replace(location.pathname + location.search + route('/list'))").length - 1, 1, 'a used list link leaves the page\'s chain')
+  assert.equal(Object.values(text).map(codeOf).join('\n').split('location.replace(').length - 1, 2, 'two location.replace in the site: a used deposit link and a used list link')
 }
 // the address bar is written only through route(), or by the router's own go()
 {

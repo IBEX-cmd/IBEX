@@ -345,7 +345,7 @@ const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
 const GROUPS: [string, [string, string][]][] = [
   ['Start here', [['start', 'Start here'], ['what', 'What IBEX does']]],
   ['Concepts', [['mm', 'Liquidity is market making'], ['bands', 'Bands and width'], ['snuggle', 'Not a rebalancer'], ['emissions', 'Emissions']]],
-  ['Pools', [['pools', 'The pools'], ['community', 'Community pools']]],
+  ['Pools', [['pools', 'The pools'], ['community', 'Community pools'], ['hot', 'Hot pools']]],
   ['Using IBEX', [['deposit', 'Ways to get in'], ['guide', 'Using IBEX'], ['keeping', 'Keeping'], ['compound', 'Compounding and claiming'], ['shapes', 'Shapes (V2)'], ['agents', 'For AI agents']]],
   ['Costs', [['gas', 'Gas'], ['fees', 'Fees'], ['referrals', 'Referrals']]],
   ['Safety', [['risk', 'What it does not protect you from'], ['custody', 'Custody'], ['contracts', 'Contracts'], ['audit', 'Security review']]],
@@ -1228,6 +1228,23 @@ export default function Docs({ onHome, scrollTo = null }: {
           <strong>Taxed tokens.</strong> A token that takes a tax on buys works. A token that
           taxes every transfer, or transfers between wallets, does not: deposits into its pool
           fail.
+        </p>
+        </Sec>
+        <Sec id="hot" active={active}>
+        <h2 id="hot">Hot pools</h2>
+        {/* the owner's approved wording (2026-12-19): a change to it needs his approval again */}
+        <p>
+          The pool board&apos;s &quot;Hot pools&quot; tab lists up to 20 pools on the up. exchange and
+          Uniswap V3 that are not on IBEX yet. They are ranked by the fees they paid their liquidity
+          providers: the middle figure of the last seven days, measured by IBEX from each pool once a
+          day. A pool needs 15 dollars or more on at least five of those days. The volume shown is
+          DexScreener&apos;s figure for the last 24 hours.
+        </p>
+        <p>
+          These are past figures for all of a pool&apos;s liquidity, not a forecast of what a position
+          will earn. IBEX has checked nothing about the tokens, and a token can carry any name, so
+          check its address. &quot;List this pool&quot; opens the listing page with the address filled
+          in; a pool listed from there becomes a community pool, at your own risk.
         </p>
         </Sec>
         <Sec id="emissions" active={active}>

@@ -435,6 +435,19 @@ button.act.newpos { margin-left: 12px; }
   .prow { grid-template-columns: minmax(0, 1fr) 64px 64px; padding: 10px 12px; }
   .pwide, .pchart, .phead > span { display: none; }
 }
+/* Top fee pools: pool, fees, volume, liquidity, share, and the link, which stays on a phone */
+.prow.hotrow { grid-template-columns: minmax(0, 2.4fr) repeat(4, minmax(72px, 1fr)) 112px; cursor: default; }
+.prow.hotrow:hover { background: none; }
+.hotlist { justify-self: end; font-size: 13px; white-space: nowrap; }
+/* on a phone the board's rule hides every heading but those it names itself; here "Pool" and "Fees a day" stay, or
+   the one figure left has no name */
+@media (max-width: 760px) {
+  .prow.hotrow { grid-template-columns: minmax(0, 1fr) 72px 96px; }
+  .prow.phead.hotrow > span:nth-child(-n+2) { display: inline; }
+}
+.hothead { margin-bottom: 16px; }
+/* the footnote sits close above the "Made ..." line (two classes: `.pempty`, further down, sets the padding) */
+.pempty.hotnote { padding-bottom: 0; }
 .pbar { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--ib-line, #1e2b25); }
 .pbar .venues { margin-left: 0; flex-wrap: wrap; }
 .pbar input { margin-left: auto; width: min(100%, 320px); background: var(--ib-bg, #0b0f0d); color: var(--ib-text, #dfe7e2); border: 1px solid var(--ib-line, #1e2b25); border-radius: 8px; padding: 7px 12px; font: inherit; font-size: 13px; font-family: ui-monospace, "IBM Plex Mono", monospace; }

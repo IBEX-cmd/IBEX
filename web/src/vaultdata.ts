@@ -1,11 +1,12 @@
 // IBEX product layer — vault-side config, ABIs and read helpers.
 // The ops dashboard (App.tsx) reads engine data; this reads the product:
 // user positions inside the vault, their gas tank, and pool metadata.
-import { client, logClient, POOL_ABI, priceLogClient, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, UP_TOKEN, WETH, USDG } from './chain'
+import { client, logClient, POOL_ABI, priceLogClient, UNI_NFPM, UNI_POOL_ABI, UP_NFPM, UP_TOKEN, IBEX_TOKEN, WETH, USDG } from './chain'
 import { IS_TESTNET, NET, TESTNET_POOL } from './net'
 import { FACTS, relayPath, savedKey } from './chainfacts'
 import type { OpenFigures } from './positions'
 import { replayBands, replayTf, type ReplayBand, type Tf } from './replay'
+import { borrowedName, knownNames } from './hunt'
 
 import { createPublicClient, fallback, http } from 'viem'
 import { ContractFunctionExecutionError, ContractFunctionRevertedError, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, keccak256, toBytes, type Abi } from 'viem'
@@ -976,8 +977,6 @@ const ZERO_ADDR = '0x0000000000000000000000000000000000000000'
  *  percent or space: "WETH/USDG" as ONE token's name would read as a pair), at most 12 characters */
 export const cleanSymbol = (raw: unknown): string =>
   (typeof raw === 'string' ? raw.slice(0, 256) : '').replace(/[^A-Za-z0-9._$+-]/g, '').slice(0, 12)
-/** a symbol without case or punctuation, for telling a copy of a listed name */
-const bareSymbol = (sym: string) => sym.replace(/[^A-Za-z0-9]/g, '').toUpperCase()
 const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 const CURATED_TOKENS: Map<string, { symbol: string; decimals: number }> = new Map(
   VAULT_POOLS.flatMap((p) => [p.token0, p.token1]).map((t) => [t.addr.toLowerCase(), { symbol: t.symbol, decimals: t.decimals }]))
@@ -986,13 +985,45 @@ export const isCuratedToken = (addr: string): boolean => CURATED_TOKENS.has(addr
 const MARKET_TOKENS = new Set(VAULT_POOLS.filter((p) => !p.observed).flatMap((p) => [p.token0.addr.toLowerCase(), p.token1.addr.toLowerCase()]))
 /** is this token in a curated pool that is held to the market (not only in one priced by its own recent trading)? */
 export const hasMarketToken = (addr: string): boolean => MARKET_TOKENS.has(addr.toLowerCase())
-const CURATED_SYMBOLS = new Set([...CURATED_TOKENS.values()].map((t) => bareSymbol(t.symbol)).concat(['WETH', 'USDG', 'UP', 'ETH', 'USD']))
+/** Every name a token may not take from another address: the curated tokens, the hubs and IBEX, compared without
+ *  case or punctuation and also with 0 read as O and 1, l and I as one letter ("Gld", "lBEX"), plus "ETH" and
+ *  "USD", which no token may take. The same rule as the box's (hunt.ts). */
+export const KNOWN_NAMES = knownNames([
+  ...[...CURATED_TOKENS].map(([a, t]): [string, string] => [a, t.symbol]),
+  [WETH, 'WETH'], [USDG, 'USDG'], [UP_TOKEN, 'UP'],
+  // the project's own token sits in a community pool only, so it is on no curated list; it is named as known here
+  // so that a second token called IBEX is told for what it is (docs/design_hunt.md 3.2, point 9). On a chain
+  // where it does not exist no token may take the name
+  ...(IBEX_TOKEN ? [[IBEX_TOKEN, 'IBEX'] as [string, string]] : []),
+], IBEX_TOKEN ? ['ETH', 'USD'] : ['ETH', 'USD', 'IBEX'])
+const POOL_IDS_ABI = [
+  { name: 'poolIdsCount', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { name: 'poolIds', type: 'function', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'bytes32' }] },
+] as const
+/** Every pool address in the vault's own pool list (poolIds), active or removed, read now; null when any part of
+ *  the read failed. Top fee pools uses it so that a pool listed since the site was built (a queued curated
+ *  listing executed, the site not yet updated) is not offered as "not on IBEX yet" (Checker on d061120). */
+export async function fetchVaultPoolAddrs(): Promise<Set<string> | null> {
+  try {
+    const n = Number(await client.readContract({ address: VAULT2, abi: POOL_IDS_ABI, functionName: 'poolIdsCount' }))
+    if (!Number.isSafeInteger(n) || n < 0 || n > 5000) return null
+    const ids = n === 0 ? [] : await client.multicall({
+      contracts: Array.from({ length: n }, (_, i) => ({ address: VAULT2, abi: POOL_IDS_ABI, functionName: 'poolIds', args: [BigInt(i)] } as const)),
+      allowFailure: false,
+    })
+    const cfgs = ids.length === 0 ? [] : await client.multicall({
+      contracts: ids.map((id) => ({ address: VAULT2, abi: VAULT_ABI, functionName: 'approvedPools', args: [id] } as const)),
+      allowFailure: false,
+    })
+    return new Set(cfgs.map((c) => String((c as readonly unknown[])[0]).toLowerCase()))
+  } catch { return null }
+}
 /** How a token that is NOT a curated one is named on the page, from what it calls itself: its
- *  cleaned symbol, or, when that copies a listed name, the name with four digits of its address. */
+ *  cleaned symbol, or, when that copies a known name from another address, the name with four digits of its address. */
 export function communitySymbol(addr: string, raw: unknown): { symbol: string; lookalike: boolean } {
   const clean = cleanSymbol(raw)
   if (!clean) return { symbol: shortAddr(addr), lookalike: false }
-  if (CURATED_SYMBOLS.has(bareSymbol(clean))) return { symbol: `${clean.slice(0, 7)}·${addr.slice(2, 6)}`, lookalike: true }
+  if (borrowedName(clean, addr, KNOWN_NAMES)) return { symbol: `${clean.slice(0, 7)}·${addr.slice(2, 6)}`, lookalike: true }
   return { symbol: clean, lookalike: false }
 }
 /** token metadata already read, by lower-case address: a token is asked once per page load */

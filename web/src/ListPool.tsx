@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { encodeAbiParameters, encodePacked, isAddress, keccak256, type Abi } from 'viem'
 import './ibex.css'
 import { Brand } from './ui'
@@ -106,6 +106,8 @@ function refusal(e: unknown, secondAdapter = false): string {
 
 interface Found {
   pool: `0x${string}`; venue: Venue; key: number
+  /** an up. pool's own swap fee, in hundredths of a basis point (its key is the tick spacing, which says nothing of it) */
+  upFee?: number
   /** Uniswap V4 only: the pool's key, its id, which of IBEX's three V4 adapters takes it, and whether it still has to be
    *  registered there (then `key` is 0 and `pool`, its facade, does not exist yet). `observed`: the third adapter's,
    *  a pool with only one token IBEX can price, held to its own recent price; `unpriced` names the other token */
@@ -162,7 +164,7 @@ async function lookUp(pool: `0x${string}`): Promise<Look> {
       const curated = VAULT_POOLS.flatMap((v) => [v.token0, v.token1]).find((k) => k.addr.toLowerCase() === t.toLowerCase())
       return curated?.symbol ?? communitySymbol(t, syms[i].status === 'success' ? syms[i].result : '').symbol
     }
-    return { state: 'found', found: { pool, venue: hit.venue, key: hit.key, token0: { addr: a, symbol: name(a, 0) }, token1: { addr: b, symbol: name(b, 1) } } }
+    return { state: 'found', found: { pool, venue: hit.venue, key: hit.key, ...(hit.venue === 'up' ? { upFee: Number(fee.result) } : {}), token0: { addr: a, symbol: name(a, 0) }, token1: { addr: b, symbol: name(b, 1) } } }
   } catch {
     return { state: 'no', why: 'The chain did not answer. Try again in a moment.' }
   }
@@ -297,11 +299,17 @@ const fmtEth = (wei: bigint) => {
 
 /** "List a pool": anyone lists a pool of the up. exchange or Uniswap V3 through ListingFacet.listPool.
  *  The page offers nothing while the vault says listing is closed. */
-export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => void; onBoard: () => void; onOpen: (poolId: string) => void }) {
+export default function ListPool({ onHome, onBoard, onOpen, prefill, stray }: { onHome: () => void; onBoard: () => void; onOpen: (poolId: string) => void; prefill?: string | null; stray?: boolean }) {
   const account = useAccount()
   const [terms, setTerms] = useState<{ open: boolean; fee: bigint; gasPrice: bigint | null } | null | 'failed'>(null)
-  const [addr, setAddr] = useState('')
-  const [look, setLook] = useState<Look>({ state: 'idle' })
+  // '#/list/<address>' (from Top fee pools): the address typed in once, as if pasted. It ticks nothing, and the
+  // address bar goes back to '#/list' so a reload does not type it again (design_hunt.md 3.3)
+  // lower case: a hand-made link with a wrong mixed-case checksum would fail the strict address check (Checker's nit)
+  // the router reads the address bar and hands the pool's address over (`prefill`): the first one is typed at
+  // mount, a later one by the effect below
+  const [pre] = useState(() => prefill?.toLowerCase() ?? null)
+  const [addr, setAddr] = useState(pre ?? '')
+  const [look, setLook] = useState<Look>(pre ? { state: 'looking' } : { state: 'idle' })
   const [ack, setAck] = useState(false)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
@@ -351,6 +359,26 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
     setAck(false); setErr('')
     setLook((l) => (valid(a) ? { state: 'looking' } : l.state === 'idle' ? l : { state: 'idle' }))
   }
+  // Every list link that arrives leaves the address bar, the way a used deposit link leaves (Ibex.tsx): this
+  // page's entry in the history is replaced, the page stays. A link that arrives while the page is open (a second
+  // one pasted into the address bar, or Forward) is typed like a paste, so the form never shows one pool under an
+  // address bar that names another (Checker at 5ddc1ae), and it brings the form back after a finished listing
+  // (Checker at 69dfc25). The one case in which a link is NOT typed: while a transaction is being sent the field
+  // is locked and the link changes nothing. `stray`: an address under '#/list/' that is no pool address; it is
+  // not typed and leaves the address bar too (Verify at 69dfc25)
+  const [linked, setLinked] = useState(pre ? 1 : 0)
+  useEffect(() => {
+    const p = prefill?.toLowerCase() ?? null
+    if (!p && !stray) return
+    if (p && !busy && p !== addr) { setAddr(p); reset(p); setDone(null); setLinked((n) => n + 1) }
+    location.replace(location.pathname + location.search + route('/list'))
+    // only a new link runs this: `busy` and `addr` are read as they are when it arrives
+  }, [prefill, stray])   // eslint-disable-line react-hooks/exhaustive-deps
+  // the field a link typed into is brought into view: on a phone it sits below the first screen (Verify at 69dfc25).
+  // Again once the terms have loaded, since the form is drawn only then
+  const field = useRef<HTMLInputElement>(null)
+  const formShown = terms !== null && terms !== 'failed' && terms.open && !done
+  useEffect(() => { if (linked > 0 && formShown) field.current?.scrollIntoView({ block: 'center' }) }, [linked, formShown])
   useEffect(() => {
     if (!valid(addr)) return
     let live = true
@@ -457,7 +485,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
             </ul>
             <label>
               <span>{v4Open ? 'Pool contract address, or the pool id for Uniswap V4' : 'Pool contract address'}</span>
-              <input className="addr" value={addr} onChange={(e) => { const a = e.target.value.trim(); if (a === addr) return; setAddr(a); reset(a) }}
+              <input ref={field} className="addr" value={addr} onChange={(e) => { const a = e.target.value.trim(); if (a === addr) return; setAddr(a); reset(a) }}
                 onPaste={() => { reset(addr); setAgain((n) => n + 1) }}
                 placeholder="0x…" spellCheck={false} autoComplete="off" disabled={!!busy} />
               {addr && !isAddress(addr) && !isPoolId(addr) && <small className="warn">{v4Open ? 'This is not a valid address or pool id.' : 'This is not a valid address.'}</small>}
@@ -468,7 +496,7 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
             {found && (
               <div className="listfound">
                 <p><b>{found.token0.symbol} / {found.token1.symbol}</b> on {VENUE_NAME[found.venue]}
-                  {found.v4 ? (found.v4.key[2] === V4_DYNAMIC_FEE ? ' · fee set by the hook' : ` · fee ${found.v4.key[2] / 10000}%`) : found.venue === 'uni' ? ` · fee ${found.key / 10000}%` : ` · tick spacing ${found.key}`}</p>
+                  {found.v4 ? (found.v4.key[2] === V4_DYNAMIC_FEE ? ' · fee set by the hook' : ` · fee ${found.v4.key[2] / 10000}%`) : found.venue === 'uni' ? ` · fee ${found.key / 10000}%` : ` · tick spacing ${found.key}${found.upFee != null ? ` · fee ${found.upFee / 10000}%` : ''}`}</p>
                 {/* decided text (owner, 2026-12-05; design 14.5): what the form says before a listing on the second adapter */}
                 {found.v4 && found.v4.key[0].toLowerCase() === ZERO && (
                   <p className="dim">This pool trades ETH itself. IBEX holds that side as WETH: deposits into the pool and withdrawals from it are in WETH.</p>
@@ -507,7 +535,9 @@ export default function ListPool({ onHome, onBoard, onOpen }: { onHome: () => vo
                 ))}
                 <label className="checkline">
                   <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
-                  {' '}These are the tokens I mean to list, and I understand the fee is not refunded
+                  {/* the amount is named here too (the owner's approved wording, 2026-12-25): a list link opens the page at
+                      this field, with the fee's own line above the screen (Verify at ce9c12d) */}
+                  {' '}These are the tokens I mean to list, and I understand the {terms.fee > 0n ? `${fmtEth(terms.fee)} ETH ` : ''}fee is not refunded
                 </label>
               </div>
             )}

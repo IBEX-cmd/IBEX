@@ -56,6 +56,7 @@ export const priceLogClient = createPublicClient({
 })
 
 export const UP_TOKEN = NET.upToken
+export const IBEX_TOKEN = NET.ibexToken
 export const WETH = NET.weth
 export const USDG = NET.usdg
 export const UP_NFPM = NET.upNfpm

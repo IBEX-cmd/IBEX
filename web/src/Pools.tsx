@@ -193,6 +193,8 @@ export default function Pools({ onOpen, onHome, pickSim }: {
                 {v.label}
               </button>
             ))}
+            {/* Top fee pools: the pools not on IBEX yet with the highest fees (docs/design_hunt.md 3.4) */}
+            <a className="vtab" href={route('/hot')}>Hot pools</a>
           </div>
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search a ticker or contract address" aria-label="search pools" spellCheck={false} />
           {/* the listing form while the vault says listing is open; the suggestion form otherwise. Read once, at load: should listing close afterwards, the listing page says so and links on to the suggestion form */}
