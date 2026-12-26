@@ -51,7 +51,10 @@ const TESTNET_NET = {
   chainId: TESTNET.chainId,
   name: TESTNET.name,
   rpcs: TESTNET.rpcs as unknown as string[],
+  // the same nodes for logs, publicnode last (it refuses every log query)
+  logRpcs: [...(TESTNET.rpcs as unknown as string[])].sort((a, b) => +a.includes('publicnode') - +b.includes('publicnode')),
   explorer: TESTNET.explorer,
+  explorerName: 'Blockscout' as string,
   zap: TESTNET.zap as `0x${string}` | null,
   zapV4: null as `0x${string}` | null,
   v4Quoter: null as `0x${string}` | null,
@@ -93,7 +96,16 @@ const ROBINHOOD = {
   rpcs: import.meta.env.DEV && import.meta.env.VITE_RPC
     ? [String(import.meta.env.VITE_RPC)]
     : ['https://robinhood-rpc.publicnode.com', 'https://rpc.mainnet.chain.robinhood.com'],
+  // The same nodes in the order LOG queries take them: publicnode LAST. It answers every eth_getLogs, any range,
+  // with 403 "archive requests require a personal token" (measured 2026-09-05), so in front it cost each history
+  // load a wasted round trip before the official RPC was reached. State reads and reverts keep the order above.
+  logRpcs: import.meta.env.DEV && import.meta.env.VITE_RPC
+    ? [String(import.meta.env.VITE_RPC)]
+    : ['https://rpc.mainnet.chain.robinhood.com', 'https://robinhood-rpc.publicnode.com'],
   explorer: 'https://robinhoodchain.blockscout.com',
+  // the explorer's name in the chain's definition (chain.ts). Nothing shows it today: a wallet that adds the
+  // chain is sent the explorer's address alone (wallet.ts)
+  explorerName: 'Blockscout' as string,
   zap: '0x36A1B2417a9868A601673aCF2495f6AFCFCedb9f' as `0x${string}` | null,
   // V4's own zap (docs/design_v4_zap.md, deployed 2026-12-16): one swap in the one Uniswap V4 pool it is given; no owner.
   // And Uniswap's own quoter, which runs that swap with the pool's hook and undoes it

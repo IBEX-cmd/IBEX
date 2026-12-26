@@ -30,6 +30,10 @@ export type ChainFacts = {
   /** the files shipped with the site itself (the token icons' list, the bundled band recommendations) are this
    *  chain's: they are one chain's, and a page of any other chain reads neither */
   bundled: boolean
+  /** the box publishes a list of top fee pools for this chain: without one the board draws no "Hot pools" tab */
+  hotPools: boolean
+  /** the box publishes price histories for this chain: without them no Simulator link and no Simulate button */
+  simulator: boolean
   /** the accent colours of the app's views on this chain's pages, by the names of COLOUR_VARS. Empty: the style
    *  sheets' own colours, which is Robinhood Chain's look. The Docs, the Academy and the landing page take none. */
   colours: Readonly<Partial<Record<ColourName, string>>>
@@ -100,6 +104,8 @@ const ROBINHOOD: ChainFacts = {
   keyPrefix: '',
   gasKeptEth: '0.0003',
   bundled: true,
+  hotPools: true,
+  simulator: true,
   colours: {},
   preview: { colour: '#5aa0ff', word: 'blue' },
   badge: null,

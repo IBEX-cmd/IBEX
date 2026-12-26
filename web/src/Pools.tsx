@@ -7,6 +7,7 @@ import tokenIcons from './tokenicons.json'
 import { DOLLAR_SYMBOL, hubOf, fetchListingOpen, fmtApr, fmtNetDay, incomeApr, isCuratedToken, netPctDay, VAULT_POOLS, fetchBandRecs, type BandRecs, type VaultPool, type Venue } from './vaultdata'
 import { usePools } from './poollist'
 import { FACTS, route } from './chainfacts'
+import { NET } from './net'
 
 /** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
  *  landing → pools → per-pool dashboard). The content decision is settled:
@@ -25,7 +26,8 @@ const VENUES: { id: Venue; label: string; mark: string }[] = [
 type Filter = Venue | 'all' | 'community'
 const TABS: { id: Filter; label: string; mark?: string }[] = [
   { id: 'all', label: 'All' },
-  ...VENUES,
+  // a venue's tab is drawn where the chain has that venue
+  ...VENUES.filter((v) => v.id !== 'up' || NET.upAdapter !== null),
   { id: 'community', label: 'Community pools' },
 ]
 
@@ -161,7 +163,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
         <div className="boardlinks">
           <a href={route('/app')}>My dashboard</a>
           <a href={route('/positions')}>My positions</a>
-          <a href={pickSim ? route('/pools') : route('/pools/simulate')} className={pickSim ? 'on' : ''}>Simulator</a>
+          {FACTS.simulator && <a href={pickSim ? route('/pools') : route('/pools/simulate')} className={pickSim ? 'on' : ''}>Simulator</a>}
           <a href={route('/docs')}>Docs</a>
           {X_URL && <a href={X_URL} target="_blank" rel="noreferrer">X</a>}
           {TG_URL && <a href={TG_URL} target="_blank" rel="noreferrer">Telegram</a>}
@@ -195,7 +197,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
               </button>
             ))}
             {/* Top fee pools: the pools not on IBEX yet with the highest fees (docs/design_hunt.md 3.4) */}
-            <a className="vtab" href={route('/hot')}>Hot pools</a>
+            {FACTS.hotPools && <a className="vtab" href={route('/hot')}>Hot pools</a>}
           </div>
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search a ticker or contract address" aria-label="search pools" spellCheck={false} />
           {/* the listing form while the vault says listing is open; the suggestion form otherwise. Read once, at load: should listing close afterwards, the listing page says so and links on to the suggestion form */}
@@ -230,13 +232,14 @@ export default function Pools({ onOpen, onHome, pickSim }: {
               <option value="USD">{DOLLAR_SYMBOL}</option>
             </select>
           </label>
-          <label>Income
+          {/* where the chain has no reward token every pool earns swap fees: nothing to choose */}
+          {NET.upToken !== null && <label>Income
             <select value={income} onChange={(e) => setIncome(e.target.value)}>
               <option value="">Any</option>
               <option value="emissions">UP emissions</option>
               <option value="fees">Swap fees</option>
             </select>
-          </label>
+          </label>}
           {activeFilters > 0 && (
             <span className="dim">{shown.length} of {pools.length} pools · <button className="linkbtn" onClick={clearFilters}>Clear</button></span>
           )}
@@ -322,12 +325,12 @@ export default function Pools({ onOpen, onHome, pickSim }: {
               </div>
               <span className={`pcell pnum ${thin || unmeasured ? 'dim' : 'cap'}`}>{loading ? '…' : unmeasured ? '?' : fmtUsd(bal?.capacity_usd)}</span>
               <span className="pcell pnum"
-                title={bal && apr != null ? `Income at the ${balName} band, annualised: ${vp.gauged ? 'a staked position earns no swap fees on this exchange, so ' : `swap fees ${fmtApr((bal.fees_pct_day ?? 0) * 365)} (estimated from the pool's fee growth) + `}UP emissions ${fmtApr((bal.emis_pct_day ?? 0) * 365)} (measured from the gauge rate and staked share), for a $${recs?.size_usd ?? 1000} position over the recorded ${days} days. Before impermanent loss and gas — today's rate, not a forecast. The venue's own "max APR" is the rate of a band one tick step wide; this band is ${Math.max(1, Math.round(bal.width_bps / vp.tickSpacing))} steps wide, so its rate is about that much lower.` : undefined}>
+                title={bal && apr != null ? NET.upToken === null ? `Income at the ${balName} band, annualised: swap fees ${fmtApr((bal.fees_pct_day ?? 0) * 365)} (estimated from the pool's fee growth), for a $${recs?.size_usd ?? 1000} position over the recorded ${days} days. Before impermanent loss and gas — today's rate, not a forecast.` : `Income at the ${balName} band, annualised: ${vp.gauged ? 'a staked position earns no swap fees on this exchange, so ' : `swap fees ${fmtApr((bal.fees_pct_day ?? 0) * 365)} (estimated from the pool's fee growth) + `}UP emissions ${fmtApr((bal.emis_pct_day ?? 0) * 365)} (measured from the gauge rate and staked share), for a $${recs?.size_usd ?? 1000} position over the recorded ${days} days. Before impermanent loss and gas — today's rate, not a forecast. The venue's own "max APR" is the rate of a band one tick step wide; this band is ${Math.max(1, Math.round(bal.width_bps / vp.tickSpacing))} steps wide, so its rate is about that much lower.` : undefined}>
                 {loading ? '…' : apr != null ? fmtApr(apr) : '—'}
               </span>
               {/* the figure the order is built on: net of impermanent loss, per day, keeper gas apart */}
               <span className={`pcell pnum pwide ${net != null && fmtNetDay(net).startsWith('-') ? 'neg' : ''}`}
-                title={net != null ? `What a $${recs?.size_usd ?? 1000} position at the ${balName} band netted per day over the recorded ${days} days: emissions on gauged pools, swap fees on fee-lane pools, minus impermanent loss with its rebalances included, against holding the same tokens (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas and IBEX's entry and exit fees are not in it (see the pool's dashboard and Docs › Fees). A daily rate over a short window — the ranking figure, not a forecast.` : undefined}>
+                title={net != null ? `What a $${recs?.size_usd ?? 1000} position at the ${balName} band netted per day over the recorded ${days} days: ${NET.upToken === null ? 'swap fees' : 'emissions on gauged pools, swap fees on fee-lane pools'}, minus impermanent loss with its rebalances included, against holding the same tokens (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas and IBEX's entry and exit fees are not in it (see the pool's dashboard and Docs › Fees). A daily rate over a short window — the ranking figure, not a forecast.` : undefined}>
                 {loading ? '…' : net != null ? fmtNetDay(net) : '—'}
               </span>
               <span className="pcell pnum pwide">{loading ? '…' : bal ? `${Math.round(bal.in_range_pct)}%` : '—'}</span>

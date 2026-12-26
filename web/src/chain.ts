@@ -8,7 +8,7 @@ export const robinhoodChain = defineChain({
   name: NET.name,
   nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
   rpcUrls: { default: { http: NET.rpcs } },
-  blockExplorers: { default: { name: 'Blockscout', url: NET.explorer } },
+  blockExplorers: { default: { name: NET.explorerName, url: NET.explorer } },
   // multicall3 verified present on both networks (2026-09-01)
   contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
 })
@@ -23,18 +23,15 @@ export const client = createPublicClient({
   transport: fallback(NET.rpcs.map((u) => http(u)), { rank: false }),
 })
 
-// Log queries put publicnode LAST (today: official first): publicnode answers
-// every eth_getLogs, any range, with 403 "archive requests require a personal
-// token" (measured 2026-09-05), so with it in front each history load paid a
-// wasted round trip before the fallback reached the official RPC. State reads
-// and reverts keep the order above.
+// Log queries take the chain's nodes in an order of their own (NET.logRpcs: on Robinhood Chain publicnode is
+// LAST, because it refuses every eth_getLogs). State reads and reverts keep the order above.
 // In production the same-origin relay (web/api/rpc.js; no upstream since 2026-10-03,
 // so it answers from the box's index or 503s) goes
 // FIRST: the official RPC rate-limits eth_getLogs so tightly that a page's
 // ~10 history queries drew 429s at random (2026-09-06). Relay unconfigured or
 // throttled -> it answers 503/429 and the fallback moves on to the public pair.
 // Dev has no relay (Vite would answer index.html), so it starts at the publics.
-const PUBLIC_LOG_RPCS = [...NET.rpcs].sort((a, b) => +a.includes('publicnode') - +b.includes('publicnode'))
+const PUBLIC_LOG_RPCS = NET.logRpcs
 const LOG_RPCS = [
   ...(import.meta.env.PROD && !IS_TESTNET && typeof location !== 'undefined' ? [`${location.origin}${relayPath()}`] : []),
   ...PUBLIC_LOG_RPCS,

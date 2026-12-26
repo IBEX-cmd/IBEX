@@ -2362,7 +2362,7 @@ export async function fetchSwapVia(vp: VaultPool): Promise<SwapVia | null> {
   if (vp.venue !== 'v4') return null
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const pools = VAULT_POOLS.filter((p) => p.venue !== 'v4' && same(p.token0.addr, vp.token0.addr) && same(p.token1.addr, vp.token1.addr))
-  const unlisted = { state: 'none', reason: 'No swap here: IBEX lists no up. or Uniswap V3 pool of these two tokens. Bring both tokens.' } as const
+  const unlisted = { state: 'none', reason: `No swap here: IBEX lists no ${NET.upAdapter === null ? '' : 'up. or '}Uniswap V3 pool of these two tokens. Bring both tokens.` } as const
   if (pools.length === 0) return unlisted
   try {
     const ref = await client.readContract({ address: vp.pool, abi: FACADE_KEY_ABI, functionName: 'priceReference' })

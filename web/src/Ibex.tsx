@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, getAddress, keccak256, parseUnits, toBytes, toEventSelector, zeroAddress, type Abi, type TransactionReceipt } from 'viem'
-import { client } from './chain'
+import { client, UP_TOKEN } from './chain'
 import { FACTS, route, savedKey } from './chainfacts'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
@@ -2982,7 +2982,7 @@ function RealPnlChip({ p, vp, now, usd1, rewardsUsdg, ethUsd, pendingUsd, fig, c
     const res = openResult(now * usd1, pendingUsd, u)
     return (
       <span className={`rpnl ${res >= 0 ? 'ok' : 'warn'}`}
-        title={`Worth now ${fmtUsd(now * usd1)} + paid out ${fmtUsd(u.paidOut)} (principal, rebalance returns, fees and UP claimed, each in the dollars of its day) + UP pending ${fmtUsd(pendingUsd)} − put in ${fmtUsd(u.deposited)} − keeper gas ${fmtUsd(u.gas)}${u.reads > 0 ? ` − price reads ${fmtUsd(u.reads)}` : ''}. The same figure as My positions.`}>
+        title={`Worth now ${fmtUsd(now * usd1)} + paid out ${fmtUsd(u.paidOut)} (${UP_TOKEN === null ? 'principal, rebalance returns and fees' : 'principal, rebalance returns, fees and UP claimed'}, each in the dollars of its day)${UP_TOKEN === null ? '' : ` + UP pending ${fmtUsd(pendingUsd)}`} − put in ${fmtUsd(u.deposited)} − keeper gas ${fmtUsd(u.gas)}${u.reads > 0 ? ` − price reads ${fmtUsd(u.reads)}` : ''}. The same figure as My positions.`}>
         <span className="dim"> · </span><a href={route('/positions')} onClick={carry}>real PnL</a> {signedUsd(res)}{pctOf(res, u.deposited)}
       </span>
     )
@@ -2992,7 +2992,7 @@ function RealPnlChip({ p, vp, now, usd1, rewardsUsdg, ethUsd, pendingUsd, fig, c
   const pct = t.real.depositUsd > 0 ? (pnl / t.real.depositUsd) * 100 : 0
   return (
     <span className={`rpnl ${pnl >= 0 ? 'ok' : 'warn'}`}
-      title={`Position ${fmtUsd(now * usd1)} + UP earned ${fmtUsd(rewardsUsdg)} − keeper gas ${fmtUsd(gasUsd)}, against the ${fmtUsd(t.real.depositUsd)} deposited, each deposit valued on the day it was made. Open PnL for the breakdown.`}>
+      title={`Position ${fmtUsd(now * usd1)}${UP_TOKEN === null ? '' : ` + UP earned ${fmtUsd(rewardsUsdg)}`} − keeper gas ${fmtUsd(gasUsd)}, against the ${fmtUsd(t.real.depositUsd)} deposited, each deposit valued on the day it was made. Open PnL for the breakdown.`}>
       <span className="dim"> · </span>real PnL {pnl >= 0 ? '+' : '-'}{fmtUsd(Math.abs(pnl))} ({pct >= 0 ? '+' : ''}{pct.toFixed(1)}%)
       {rewardsUsdg > 0 && <span className="dim"> incl. {fmtUsd(rewardsUsdg)} UP</span>}
     </span>
@@ -3099,7 +3099,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps, fig, carry
           return (
             <div className={`realpnl ${res >= 0 ? 'ok' : 'warn'}`}>
               <span className="dim">Real PnL</span> {signed(res)}{pctOf(res, u.deposited)}
-              <span className="dim"> · put in {fmtUsd(u.deposited)} → worth now {fmtUsd(worth)} + paid out {fmtUsd(u.paidOut)} (principal, rebalance returns, fees and UP claimed, each in the dollars of its day)
+              <span className="dim"> · put in {fmtUsd(u.deposited)} → worth now {fmtUsd(worth)} + paid out {fmtUsd(u.paidOut)} ({UP_TOKEN === null ? 'principal, rebalance returns and fees' : 'principal, rebalance returns, fees and UP claimed'}, each in the dollars of its day)
                 {pendingUsd > 0 && <> + UP pending {fmtUsd(pendingUsd)}</>} − keeper gas {fmtUsd(u.gas)}{u.reads > 0 && <> − price reads {fmtUsd(u.reads)}</>}
                 {' '}· the same figure as <a href={route('/positions')} onClick={carry}>My positions</a>
                 {exitBps > 0 && <> · closing pays the {bpsPct(exitBps)}% exit fee on principal (none while the vault is paused or the pool is delisted), not deducted here</>}
@@ -3288,7 +3288,7 @@ function OpenRow({ p, vp, st, upPrice, ethUsd, netOf, fig, report, carry }: {
       <td>{state.valueNow != null ? fmtUsd(state.valueNow) : '—'}</td>
       <td>{u ? fmtUsd(u.deposited) : '—'}</td>
       <td>{u ? fmtUsd(u.paidOut) : '—'}</td>
-      <td>{state.kind === 'figure' ? fmtUsd(state.upPending) : '—'}</td>
+      {UP_TOKEN !== null && <td>{state.kind === 'figure' ? fmtUsd(state.upPending) : '—'}</td>}
       <td>{u ? fmtUsd(u.gas) : '—'}</td>
       <td>{u ? (u.reads > 0 ? fmtUsd(u.reads) : '—') : '—'}</td>
       <td>{state.kind === 'figure'
@@ -3401,7 +3401,7 @@ function MyPositions({ addr, positions, listed, poolState, upPrice, ethUsd, netO
       <h3 className="myhead">Open ({positionsRead ? rows.length : '…'})</h3>
       {!positionsRead ? <div className="dim">{loading ? 'loading…' : 'Could not be read yet: retrying.'}</div> : rows.length === 0 ? <div className="dim">None.</div> : (
         <div className="mytable"><table>
-          <thead><tr><th>Pool</th><th></th><th>Opened</th><th>Worth now</th><th>Put in</th><th>Paid out</th><th>UP pending</th><th>Keeper gas</th><th>Price reads</th><th>Result</th></tr></thead>
+          <thead><tr><th>Pool</th><th></th><th>Opened</th><th>Worth now</th><th>Put in</th><th>Paid out</th>{UP_TOKEN !== null && <th>UP pending</th>}<th>Keeper gas</th><th>Price reads</th><th>Result</th></tr></thead>
           <tbody>
             {rows.map(({ p, vp }) => (
               <OpenRow key={pk(p)} p={p} vp={vp} st={poolState[vp.pool]} upPrice={upPrice} ethUsd={ethUsd} netOf={netOf}
@@ -4113,9 +4113,9 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                   }}>
                     {chartShown === vp.poolId || simOpen === vp.poolId ? 'Hide chart' : 'Chart'}
                   </button>
-                  <button className="act newpos" onClick={() => { setSimBands(null); setSimOpen(simOpen === vp.poolId ? null : vp.poolId) }}>
+                  {FACTS.simulator && <button className="act newpos" onClick={() => { setSimBands(null); setSimOpen(simOpen === vp.poolId ? null : vp.poolId) }}>
                     {simOpen === vp.poolId ? 'Hide simulator' : 'Simulate'}
-                  </button>
+                  </button>}
                 </div>
                 <div className="poolprice">
                   {/* "Spot": the owner's word, 2026-12-09. An observed pool's form speaks of its 15-minute price beside this number */}
@@ -4129,12 +4129,12 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                     return (
                       <>
                         {apr != null && (
-                          <span className="dim" title="What the recorder measured for the balanced band, annualised: UP emissions on gauged pools, swap fees on fee-lane pools. Before impermanent loss and gas; today's rate, not a forecast.">
+                          <span className="dim" title={`What the recorder measured for the balanced band, annualised: ${UP_TOKEN === null ? 'swap fees' : 'UP emissions on gauged pools, swap fees on fee-lane pools'}. Before impermanent loss and gas; today's rate, not a forecast.`}>
                             {' '}· ≈{fmtApr(apr)} APR income
                           </span>
                         )}
                         {bal && netPctDay(bal) != null && (
-                          <span className="dim" title="What the balanced band netted per day over the recorded window: emissions on gauged pools, swap fees on fee-lane pools, minus impermanent loss with its rebalances included, against holding (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas is not in it — it is the separate dollars-per-day figure — and neither are IBEX's entry and exit fees (see Docs › Fees). A short-window daily rate, not a forecast.">
+                          <span className="dim" title={`What the balanced band netted per day over the recorded window: ${UP_TOKEN === null ? 'swap fees' : 'emissions on gauged pools, swap fees on fee-lane pools'}, minus impermanent loss with its rebalances included, against holding (the vault never swaps on a rebalance, so there is no swap cost to deduct). Keeper gas is not in it — it is the separate dollars-per-day figure — and neither are IBEX's entry and exit fees (see Docs › Fees). A short-window daily rate, not a forecast.`}>
                             {' '}· {fmtNetDay(netPctDay(bal)!)} daily return
                           </span>
                         )}

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { isAddress } from 'viem'
 import './ibex.css'
 import { Brand } from './ui'
-import { route } from './chainfacts'
+import { FACTS, route } from './chainfacts'
 
 const TG_HANDLE = /^@?[A-Za-z0-9_]{5,32}$/
 
@@ -32,7 +32,7 @@ export default function Suggest({ onHome, onBoard }: { onHome: () => void; onBoa
       const r = await fetch('/api/suggest', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token, pool, tg, note, website }),
+        body: JSON.stringify({ token, pool, tg, note, website, ...(FACTS.routePrefix ? { chain: FACTS.name } : {}) }),
       })
       if (!r.ok) {
         const j = await r.json().catch(() => ({}))

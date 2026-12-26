@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 // node chainfacts.test.mjs
 // A chain's facts are written in ONE place each: its outward links, data hosts, id and block windows in
 // src/chainfacts.ts, its contracts and RPCs in src/net.ts, its pools in its own list, src/chains/<chain>.pools.ts.
@@ -11,7 +12,7 @@ import { CHAIN_FACTS, COLOUR_VARS, FACTS, badgeOf, chainOfHash, chainOfHashIn, c
 assert.deepEqual(FACTS, {
   id: 4663, name: 'Robinhood Chain', scan: 'https://robin.etherscan.io', dexscreener: 'https://dexscreener.com/robinhood',
   gecko: 'robinhood', blob: 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/',
-  lookbackBlocks: [400, 2000, 20000, 200000, 900000], indexStaleBlocks: 6000, routePrefix: '', keyPrefix: '', gasKeptEth: '0.0003', bundled: true, colours: {}, preview: { colour: '#5aa0ff', word: 'blue' }, badge: null,
+  lookbackBlocks: [400, 2000, 20000, 200000, 900000], indexStaleBlocks: 6000, routePrefix: '', keyPrefix: '', gasKeptEth: '0.0003', bundled: true, hotPools: true, simulator: true, colours: {}, preview: { colour: '#5aa0ff', word: 'blue' }, badge: null,
 })
 // Robinhood Chain's addresses are what they always were, and every hash is Robinhood Chain's
 assert.equal(route('/pools'), '#/pools')
@@ -48,7 +49,7 @@ const tableFaults = (table) => {
       if (!/^[a-z0-9]+\.$/.test(f.keyPrefix)) out.push(`${k}: key prefix ${JSON.stringify(f.keyPrefix)}`)
     }
     if (!/^https:\/\/[a-z0-9.-]+\/([a-z0-9]+\/)*$/.test(f.blob)) out.push(`${k}: blob ${f.blob}`)
-    for (const n of Object.keys(seen)) { if (seen[n].has(f[n])) out.push(`${k}: ${n} is another chain's`); seen[n].add(f[n]) }
+    for (const n of Object.keys(seen)) { const v = ['name', 'scan', 'dexscreener', 'gecko'].includes(n) ? String(f[n]).toLowerCase().replace(/\/+$/, '') : f[n]; if (seen[n].has(v)) out.push(`${k}: ${n} is another chain's`); seen[n].add(v) }
   }
   return out
 }
@@ -56,7 +57,7 @@ assert.deepEqual(tableFaults(CHAIN_FACTS), [])
 {
   const R = CHAIN_FACTS[4663], good = { ...R, id: 1, routePrefix: '/x', keyPrefix: 'x.', blob: `${R.blob}x/`, bundled: false, name: 'X', scan: 'https://scan.x.example', dexscreener: 'https://charts.x.example/x', gecko: 'x' }
   assert.deepEqual(tableFaults({ 4663: R, 1: good }), [])
-  for (const bad of [{ name: R.name }, { scan: R.scan }, { dexscreener: R.dexscreener }, { gecko: R.gecko }, { routePrefix: '' }, { keyPrefix: '' }, { blob: R.blob }, { routePrefix: 'x' }, { keyPrefix: 'x' }, { id: 2 }, { id: '1' }, { bundled: true }, { bundled: undefined },
+  for (const bad of [{ name: R.name }, { scan: R.scan }, { dexscreener: R.dexscreener }, { gecko: R.gecko }, { dexscreener: `${R.dexscreener}/` }, { gecko: R.gecko.toUpperCase() }, { name: R.name.toUpperCase() }, { routePrefix: '' }, { keyPrefix: '' }, { blob: R.blob }, { routePrefix: 'x' }, { keyPrefix: 'x' }, { id: 2 }, { id: '1' }, { bundled: true }, { bundled: undefined },
     { blob: `${R.blob.toUpperCase()}x/` }, { blob: R.blob.replace('.com/', '.com:443/') + 'x/' },
     ...[...PAGES].map((n) => ({ routePrefix: `/${n}` }))])
     assert.notDeepEqual(tableFaults({ 4663: R, 1: { ...good, ...bad } }), [], `a second chain with ${JSON.stringify(bad)} passes`)
@@ -169,7 +170,12 @@ assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100
     assert.deepEqual(from, may, `${f} imports from chains/`)
   }
   // inside the folder: the index imports the lists and a type, a list imports net.ts and pooltools.ts, and nothing else
-  assert.deepEqual([...text['src/chains/pools.ts'].matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['../pooltools', ...lists.map((l) => `./${l}.pools`)])
+  assert.deepEqual([...text['src/chains/pools.ts'].matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['../pooltools', ...lists.map((l) => `./${l}.pools`)].sort())
+  // each line of it whole: a chain's two names come from that chain's own file under their own names (no alias,
+  // which could cross two chains' lists), and nothing is imported for its effect
+  assert.deepEqual([...codeOf(text['src/chains/pools.ts']).matchAll(/^import [^\n]*$/gm)].map((m) => m[0]).sort(),
+    ["import type { VaultPool } from '../pooltools'", ...lists.map((l) => `import { ${l.toUpperCase()}_POOLS, ${l.toUpperCase()}_STOCKS } from './${l}.pools'`)].sort(), 'chains/pools.ts: an import line that is not a chain\'s two lists under their own names')
+  assert.equal((codeOf(text['src/chains/pools.ts']).match(/\bimport\b/g) ?? []).length, lists.length + 1, 'chains/pools.ts imports something else')
   for (const f of files.filter((x) => POOL_FILE.test(x))) assert.deepEqual([...text[f].matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['../net', '../pooltools'], `${f} imports something else`)
   for (const f of files) assert.ok(!/import\.meta\.glob/.test(codeOf(text[f])), `${f} imports by a pattern: every import is named`)
 
@@ -190,10 +196,18 @@ assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100
     const entryOf = Object.fromEntries([...(/export const CHAINS: [^=]*= \{([^}]*)\}/.exec(n)[1]).matchAll(/(\d+): ([A-Z_]+)/g)].map((m) => [m[1], m[2]]))
     // a further chain's entry is its own file (src/chains/<chain>.net.ts), typed as an entry: all five of up.'s, or none
     for (const f of files.filter((x) => /^src\/chains\/[a-z]+\.net\.ts$/.test(x))) {
-      const m = /\nexport const ([A-Z_0-9]+): NetEntry = \{\n([\s\S]*?)\n\}\n/.exec(text[f])
+      const m = /\nexport const ([A-Z_0-9]+): NetEntry = \{\n([\s\S]*?)\n\}\n/.exec(codeOf(text[f]))
       assert.ok(m, `${f} is not one entry typed NetEntry`)
       assert.equal(codeOf(text[f]).replace(/^import [^\n]*\n/, '').trim(), m[0].trim(), `${f} holds something besides its one entry`)
-      for (const l of m[2].split('\n')) assert.match(l, /^  [A-Za-z0-9]+: |^  \/\/|^   |^\s*$/, `${f}: a key that is not a plain name: ${l.trim().slice(0, 40)}`)
+      // a key is a plain name at the start of its line (two spaces in, or four inside an inner object); none is quoted or computed
+      for (const l of m[2].split('\n')) {
+        assert.match(l, /^  [A-Za-z0-9]+: |^    [A-Za-z0-9]+: |^    '[^']*',?$|^  [}\]],?$|^\s*$/, `${f}: a line that is not "key: value": ${l.trim().slice(0, 40)}`)
+        // one key a line: a second one may stand only inside an inner object or a list written on that line
+        if (!/^  [A-Za-z0-9]+: [[{]/.test(l)) assert.doesNotMatch(l, /,\s*['"]?[A-Za-z0-9_$]+['"]?\s*:/, `${f}: a second key on one line: ${l.trim().slice(0, 40)}`)
+        // and a list or an inner object that closes on its line ends the line: nothing may follow its bracket
+        else if (/[\]}]/.test(l)) assert.match(l.replace(/[ \t]+$/, ''), /^  [A-Za-z0-9]+: (\[[^\]]*\]|\{[^}]*\}),?$/, `${f}: something after a list or an inner object on its line: ${l.trim().slice(0, 40)}`)
+      }
+      assert.doesNotMatch(m[2], /['"`\]]\s*:/, `${f}: a quoted or computed key`)
       const set = UPS.map((u) => { const x = new RegExp(`\\n  ${u}: ([^\\n]*),`).exec('\n' + m[2]); assert.ok(x, `${m[1]} does not name ${u}`); return !/^null\b/.test(x[1].trim()) })
       assert.ok(set.every((x) => x) || set.every((x) => !x), `${m[1]} has some of up.'s addresses and not all`)
       upOf[m[1]] = set[0]
@@ -262,8 +276,8 @@ assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100
       assert.deepEqual([...text[`src/chains/${f}`].matchAll(/^import ([^\n]*)$/gm)].map((m) => m[1]), ["type { ChainFacts } from '../chainfacts.ts'"], `${f} imports something else`)
     for (const f of inFolder(/^src\/chains\/[a-z]+\.ts$/).filter((x) => !['index.ts', 'nets.ts', 'pools.ts'].includes(x))) {
       const c = codeOf(text[`src/chains/${f}`]).replace(/^import [^\n]*\n/, '').trim()
-      assert.match(c, /^export const [A-Z_0-9]+_FACTS: ChainFacts = \{\n[\s\S]*\n\}$/, `${f} holds something besides its one facts object`)
-      assert.ok(!/\bimport\b|\brequire\b|\beval\b|=>|\bfunction\b/.test(c), `${f} holds code: a facts file is values`)
+      assert.match(c, /^export const [A-Z_0-9]+_FACTS: ChainFacts = \{\n(  [^\n]*\n)*\}$/, `${f} holds something besides its one facts object`)
+      assert.ok(!/\bimport\b|\brequire\b|\beval\b|=>|\bfunction\b|[()`]|\bnew\b/.test(c), `${f} holds code: a facts file is values`)
     }
     for (const f of inFolder(/\.net\.ts$/))
       assert.deepEqual([...text[`src/chains/${f}`].matchAll(/^import ([^\n]*)$/gm)].map((m) => m[1]), ["type { NetEntry } from '../net'"], `${f} imports something else`)
@@ -280,7 +294,7 @@ assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100
   }
   assert.deepEqual(byId(entries.map((e) => e[0])), byId(Object.keys(CHAIN_FACTS)), 'CHAINS and CHAIN_FACTS name different chains')
   // the entries' source: net.ts, then each further chain's address file, then the index without its import lines
-  const netSrc = n + files.filter((f) => /^src\/chains\/[a-z]+\.net\.ts$/.test(f)).map((f) => codeOf(text[f]).replace(/^import [^\n]*\n/gm, '').replace(/^export /gm, '')).join('')
+  const netSrc = n + files.filter((f) => /^src\/chains\/[a-z]+\.net\.ts$/.test(f)).map((f) => codeOf(text[f]).replace(/[ \t]+$/gm, '').replace(/^import [^\n]*\n/gm, '').replace(/^export /gm, '')).join('')
     + codeOf(text['src/chains/nets.ts']).replace(/^import [^\n]*\n/gm, '')
   // An entry of any chain but the landing one is written out whole: no spread (a copy of Robinhood Chain's entry
   // that kept `...V2` would name Robinhood Chain's vault and gas bank in another chain's transactions), its vault
@@ -348,7 +362,49 @@ assert.equal(relayPathOf({ ...FACTS, id: 1, routePrefix: '/x' }, true), '/api/rp
   const h = r.slice(r.indexOf('export default async function handler'))
   assert.ok(h.indexOf('relayChainOf(req.url)') > 0 && h.indexOf('if (chain === null) return res.status(400)') > h.indexOf('relayChainOf(req.url)') && h.indexOf('if (chain === null) return res.status(400)') < h.indexOf("searchParams.has('status')"), 'the relay answers before it has looked at the chain')
   // one chain in the relay's table, the site's; and every read in the handler is that chain's (no call without its settings)
-  assert.ok(r.includes("const RELAY = {\n  [RELAY_CHAIN]: { vaults: VAULT_CONTRACTS, earliest: EARLIEST_BLOCK, indexPrefix: '', upstreamEnv: 'LOGS_RPC_URL' },\n}\n"), 'the relay serves one chain, with the settings it had')
+  assert.ok(r.includes("const RELAY = {\n  ...MORE_RELAY,\n  [RELAY_CHAIN]: { vaults: VAULT_CONTRACTS, earliest: EARLIEST_BLOCK, indexPrefix: '', upstreamEnv: 'LOGS_RPC_URL' },\n}\n"), 'the relay\'s table is not the further chains\' and then, last, the landing chain with the settings it had')
+  assert.equal(r.split('MORE_RELAY').length - 1, 2, 'the further chains\' table is read somewhere else in the relay')
+  // The further chains' table (web/lib/relay_more.js) and each chain's own file beside it (relay_<chain>.js): the
+  // table is its imports and its lines; it names the chains the site has configured and no other; a chain's line
+  // serves that chain's vault and gas bank and none of another chain's contracts, from its own Blob folder, with
+  // an upstream setting of its own.
+  {
+    const lib = (f) => readFileSync(new URL(`./lib/${f}`, import.meta.url), 'utf8')
+    const more = codeOf(lib('relay_more.js')), mods = readdirSync(new URL('./lib/', import.meta.url)).filter((f) => /^relay_/.test(f) && f !== 'relay_more.js').sort()
+    const imps = [...more.matchAll(/^import \{ ([A-Z_0-9]+)_RELAY \} from '\.\/(relay_[a-z]+\.js)'$/gm)].map((m) => [m[1], m[2]])
+    const rows = [...more.matchAll(/^  '(\d+)': ([A-Z_0-9]+)_RELAY,$/gm)].map((m) => [m[1], m[2]])
+    assert.equal(more.replace(/^import [^\n]*\n/gm, '').replace(/export const MORE_RELAY = \{\n(  '\d+': [A-Z_0-9]+_RELAY,\n)*\}\n/, '').trim(), '', 'lib/relay_more.js holds something besides its imports and its table')
+    assert.deepEqual(imps.map((i) => i[1]).sort(), mods, 'lib/relay_more.js and the relay files in the folder differ')
+    assert.equal((more.match(/\bimport\b/g) ?? []).length, imps.length, 'lib/relay_more.js imports something that is not a chain\'s line (it would run inside the relay)')
+    assert.deepEqual(imps.map((i) => i[0]).sort(), rows.map((x) => x[1]).sort(), 'a relay file is imported and not in the table, or the other way round')
+    const further = Object.keys(CHAIN_FACTS).filter((k) => k !== '4663')
+    assert.deepEqual(byId(rows.map((x) => x[0])), byId(further), 'the relay serves a chain the site has not configured, or not one it has')
+    const { MORE_RELAY } = await import(new URL('./lib/relay_more.js', import.meta.url))
+    assert.deepEqual(byId(Object.keys(MORE_RELAY)), byId(further))
+    const landing = [...r.matchAll(/'(0x[0-9a-f]{40})'/g)].map((m) => m[1]), taken = new Set(landing), envs = new Set(['LOGS_RPC_URL'])
+    const nameOf = Object.fromEntries([...text['src/chains/nets.ts'].matchAll(/^  (\d+): ([A-Z_0-9]+),$/gm)].map((m) => [m[1], m[2]]))
+    for (const [id, name] of rows) {
+      const c = MORE_RELAY[id], f = CHAIN_FACTS[id]
+      assert.equal(name, nameOf[id], `chain ${id}'s relay line is named for another chain`)
+      assert.deepEqual(Object.keys(c).sort(), ['earliest', 'indexPrefix', 'upstreamEnv', 'vaults'], `chain ${id}'s relay line has other settings`)
+      assert.ok(c.vaults instanceof Set && c.vaults.size >= 2 && [...c.vaults].every((a) => /^0x[0-9a-f]{40}$/.test(a)), `chain ${id}: the relay's contracts are lower-case addresses`)
+      for (const a of c.vaults) { assert.ok(!taken.has(a), `chain ${id}: ${a} is another chain's contract in the relay`); taken.add(a) }
+      const net = codeOf(text[files.find((x) => new RegExp(`^src/chains/[a-z]+\\.net\\.ts$`).test(x) && text[x].includes(`export const ${name}: NetEntry`))])
+      for (const k of ['vault2', 'gasBank2']) assert.ok(c.vaults.has(new RegExp(`\\n  ${k}: '(0x[0-9a-fA-F]{40})'`).exec(net)[1].toLowerCase()), `chain ${id}: the relay does not serve its ${k}`)
+      assert.ok(Number.isInteger(c.earliest) && c.earliest > 0, `chain ${id}: earliest`)
+      assert.ok(/^[a-z0-9]+\/$/.test(c.indexPrefix) && f.blob === `${CHAIN_FACTS[4663].blob}${c.indexPrefix}`, `chain ${id}: the relay's index is not in the chain's own Blob folder`)
+      assert.ok(c.upstreamEnv === `LOGS_RPC_URL_${name}` && !envs.has(c.upstreamEnv), `chain ${id}: the upstream setting is not LOGS_RPC_URL_${name}`); envs.add(c.upstreamEnv)
+      assert.ok(codeOf(lib(imps.find((i) => i[0] === name)[1])).includes(`\n  upstreamEnv: '${c.upstreamEnv}',\n`), `chain ${id}: the upstream setting is not written out`)
+      // nothing is asked before `earliest`: later than the chain's own vault, its first events would be refused
+      assert.ok(BigInt(c.earliest) <= BigInt(/\n  vault2DeployBlock: ([0-9_]+)n,/.exec(net)[1].replace(/_/g, '')), `chain ${id}: the relay's earliest block is after the vault's deploy block`)
+    }
+    // a chain's own file is one object of values: no import, no call but the Set of its contracts
+    for (const f of mods) {
+      const c = codeOf(lib(f)).trim()
+      assert.match(c, /^export const [A-Z_0-9]+_RELAY = \{\n(  [^\n]*\n)*\}$/, `lib/${f} holds something besides its one line of the table`)
+      assert.ok(!/\bimport\b|\brequire\b|\beval\b|=>|\bfunction\b|`|process\.|\.\.\.|globalThis|\?\?|\|\||&&|\?/.test(c) && c.replace(/new Set\(\[/g, '').replace(/\]\)/g, '').indexOf('(') < 0, `lib/${f} holds code`)
+    }
+  }
   assert.doesNotMatch(h, /indexFile\('v2'\)|validLogsRequest\(body\)|upstream\(process\.env\)/, 'a read in the handler without its chain')
   // the table is written once and never added to; the handler's settings are the REQUEST's chain's, passed by name
   assert.equal((r.match(/\bRELAY\b(?!_)/g) ?? []).length, 8, 'the relay\'s table is read or written somewhere new')
@@ -556,6 +612,130 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   assert.deepEqual(gas, { 'src/chainfacts.ts': 1 }, 'the ETH kept back for gas is written outside src/chainfacts.ts or a further chain\'s own facts')
 }
 // 6. chain facts outside the walked code: the relay's own copies, the token icons and the bundled recommendations.
+// The page's nodes for logs and the explorer's name are the entry's: chain.ts names no node and no explorer.
+{
+  const c = codeOf(text['src/chain.ts']), n = codeOf(text['src/net.ts'])
+  assert.ok(c.includes('blockExplorers: { default: { name: NET.explorerName, url: NET.explorer } },') && c.includes('const PUBLIC_LOG_RPCS = NET.logRpcs\n'), 'chain.ts does not take the explorer\'s name or the log nodes from the entry')
+  assert.doesNotMatch(c, /publicnode|blockscout|\.sort\(|\.reverse\(/i, 'chain.ts names a node or an explorer, or orders the nodes itself')
+  // the three clients take their lists as they stand: state reads the entry's nodes, logs the relay and then the
+  // entry's log nodes, price windows the entry's log nodes
+  for (const l of ['  transport: fallback(NET.rpcs.map((u) => http(u)), { rank: false }),', '  transport: fallback(LOG_RPCS.map((u) => http(u)), { rank: false }),', '  transport: fallback(PUBLIC_LOG_RPCS.map((u) => http(u)), { rank: false }),'])
+    assert.equal(c.split(l + '\n').length - 1, 1, `chain.ts: a client's node list changed: ${l.trim()}`)
+  assert.equal(c.split('fallback(').length - 1, 3, 'chain.ts builds another client')
+  // which client has which list, and the log list itself: the relay first in production, then the entry's log nodes
+  for (const [nm, list] of [['client', 'NET.rpcs'], ['logClient', 'LOG_RPCS'], ['priceLogClient', 'PUBLIC_LOG_RPCS']])
+    assert.ok(c.includes(`export const ${nm} = createPublicClient({\n  chain: robinhoodChain,\n  transport: fallback(${list}.map((u) => http(u)), { rank: false }),\n})\n`), `chain.ts: ${nm} is not on ${list}`)
+  assert.equal(c.split('createPublicClient(').length - 1, 3, 'chain.ts builds another client')
+  assert.ok(c.includes("const LOG_RPCS = [\n  ...(import.meta.env.PROD && !IS_TESTNET && typeof location !== 'undefined' ? [`${location.origin}${relayPath()}`] : []),\n  ...PUBLIC_LOG_RPCS,\n]\n"), 'chain.ts: the log list is not the relay and then the entry\'s log nodes')
+  // Robinhood Chain's order for logs is what the sort gave: the official RPC, then publicnode; in a fork build the one fork node
+  assert.ok(n.includes("  logRpcs: import.meta.env.DEV && import.meta.env.VITE_RPC\n    ? [String(import.meta.env.VITE_RPC)]\n    : ['https://rpc.mainnet.chain.robinhood.com', 'https://robinhood-rpc.publicnode.com'],\n"), 'Robinhood Chain\'s log nodes changed')
+  assert.ok(n.includes("    : ['https://robinhood-rpc.publicnode.com', 'https://rpc.mainnet.chain.robinhood.com'],\n"), 'Robinhood Chain\'s nodes changed')
+  assert.equal(n.split("explorerName: 'Blockscout' as string,").length - 1, 2)
+}
+// A further chain's files as they ship: every node is https on a public host (a local or private one is a fork
+// view's, or a mistake), and no file is one a fork view wrote (they say so on their first line; read RAW, before
+// any comment is taken out).
+{
+  const own = files.filter((f) => /^src\/chains\/[a-z]+\.(net\.|pools\.)?ts$/.test(f) && !['src/chains/index.ts', 'src/chains/nets.ts', 'src/chains/pools.ts', 'src/chains/robinhood.pools.ts'].includes(f))
+  const relays = readdirSync(new URL('./lib/', import.meta.url)).filter((f) => /^relay_/.test(f)).map((f) => [`lib/${f}`, readFileSync(new URL(`./lib/${f}`, import.meta.url), 'utf8')])
+  // the words anywhere in the raw file, not only on its first line (a blank line or a block comment could hide them there)
+  for (const [f, t] of [...own.map((f) => [f, text[f]]), ...relays]) assert.doesNotMatch(t, /fork view/i, `${f} was written for a fork view: it never ships`)
+  // https, a public name (its last label a real top-level one by shape, none of the private endings), no port, no
+  // user, no query; not a name that resolves to this machine; and not a provider whose address carries the
+  // account's key in its path
+  const PRIVATE_END = /\.(local|localhost|internal|test|lan|home|corp|intranet|arpa|invalid|localdomain|private)$/
+  const SELF_NAMES = /(^|\.)(localtest\.me|lvh\.me|nip\.io|sslip\.io|xip\.io|localhost)$/
+  const KEYED = /(^|\.)(alchemy\.com|alchemyapi\.io|infura\.io|quiknode\.pro|chainstack\.com|ankr\.com|blastapi\.io|getblock\.io|nodereal\.io|drpc\.org|blockpi\.network|tenderly\.co)$/
+  const publicNode = (u) => {
+    const m = /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(\/[A-Za-z0-9._\/-]*)?$/.exec(u)
+    if (!m) return false
+    const host = m[1], path = m[2] ?? ''
+    if (!/\.[a-z]{2,}$/.test(host) || /^[0-9.]+$/.test(host) || /^0x/i.test(host)) return false
+    if (PRIVATE_END.test(host) || SELF_NAMES.test(host)) return false
+    // a name that begins "localhost", or with an address written out (four numeric labels), points at a machine, not a service;
+    // and a label as long as a key is a key
+    if (/^localhost(\.|$)/.test(host) || /^(\d+\.){3}\d+\./.test(host) || host.split('.').some((l) => l.length >= 20)) return false
+    // a keyed provider is refused whole; anywhere else a path segment that looks like a key is refused
+    if (KEYED.test(host) || /\/[A-Za-z0-9_-]{20,}(\/|$)/.test(path)) return false
+    return true
+  }
+  for (const u of ['https://rpc.examples.org', 'https://a.b-c.examples.com/v1', 'https://1rpc.io/x', 'https://mainnet.examples.org', 'https://x-rpc.publicnode.com'])
+    assert.ok(publicNode(u), `a public node is refused: ${u}`)
+  for (const u of ['http://rpc.examples.org', 'https://127.0.0.1', 'http://127.0.0.1:8551', 'https://localhost', 'https://10.0.0.5/x', 'https://box.internal', 'https://rpc.examples.org/?k=1', 'https://[::1]',
+    'https://nas.lan', 'https://box.home', 'https://x.corp', 'https://x.intranet', 'https://x.home.arpa', 'https://localtest.me', 'https://a.lvh.me', 'https://a.127.0.0.1.nip.io', 'https://rpc.examples.org:8545',
+    'https://u@rpc.examples.org', 'https://x-mainnet.g.alchemy.com/v2/abc', 'https://rpc.examples.org/v2/abcdefghijklmnopqrstuvwx', 'https://x.gateway.tenderly.co', 'https://2130706433', 'https://0x7f000001',
+    'https://localhost.localdomain', 'https://localhost.a.org', 'https://127.0.0.1.traefik.me', 'https://x.private', 'https://0123456789abcdef0123456789abcdef.examples.org'])
+    assert.ok(!publicNode(u), `a node that is not public, or is keyed, is accepted: ${u}`)
+  for (const f of own.filter((x) => x.endsWith('.net.ts'))) {
+    const c = codeOf(text[f])
+    for (const k of ['rpcs', 'logRpcs']) {
+      const m = new RegExp(`\\n  ${k}: \\[([^\\]]*)\\]`).exec(c)
+      assert.ok(m, `${f}: no ${k}`)
+      const nodes = [...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1])
+      assert.ok(nodes.length >= 1 && m[1].replace(/'[^']*'/g, '').replace(/[\s,]/g, '') === '', `${f}: ${k} is not a list of written-out addresses`)
+      for (const u of nodes) assert.ok(publicNode(u), `${f}: ${k} names a node that is not https on a public host: ${u.slice(0, 40)}`)
+    }
+  }
+}
+// What a page does not draw, and says otherwise, on a chain that lacks a thing (design 29.23; the owner's approved
+// wording): decided by the chain's entry and facts, never by its name. Robinhood Chain has every one of them, so
+// its pages keep each control and each sentence word for word.
+{
+  const P = text['src/Pools.tsx'], I = text['src/Ibex.tsx'], V = text['src/vaultdata.ts']
+  for (const [f, t, piece] of [
+    ['Pools.tsx', P, "  ...VENUES.filter((v) => v.id !== 'up' || NET.upAdapter !== null),\n"],
+    ['Pools.tsx', P, "{FACTS.simulator && <a href={pickSim ? route('/pools') : route('/pools/simulate')} className={pickSim ? 'on' : ''}>Simulator</a>}"],
+    ['Pools.tsx', P, `{FACTS.hotPools && <a className="vtab" href={route('/hot')}>Hot pools</a>}`],
+    ['Pools.tsx', P, '{NET.upToken !== null && <label>Income\n'],
+    ['Pools.tsx', P, "(estimated from the pool's fee growth), for a $${recs?.size_usd ?? 1000} position over the recorded ${days} days. Before impermanent loss and gas — today's rate, not a forecast.` : `Income at the ${balName} band, annualised: ${vp.gauged ? 'a staked position earns no swap fees on this exchange, so ' : `swap fees ${fmtApr((bal.fees_pct_day ?? 0) * 365)} (estimated from the pool's fee growth) + `}UP emissions ${fmtApr((bal.emis_pct_day ?? 0) * 365)} (measured from the gauge rate and staked share), for a $"],
+    ['Pools.tsx', P, "${NET.upToken === null ? 'swap fees' : 'emissions on gauged pools, swap fees on fee-lane pools'}, minus impermanent loss"],
+    ['Ibex.tsx', I, "{FACTS.simulator && <button className=\"act newpos\" onClick={() => { setSimBands(null); setSimOpen(simOpen === vp.poolId ? null : vp.poolId) }}>"],
+    ['Ibex.tsx', I, "annualised: ${UP_TOKEN === null ? 'swap fees' : 'UP emissions on gauged pools, swap fees on fee-lane pools'}. Before impermanent loss and gas; today's rate, not a forecast.`}"],
+    ['Ibex.tsx', I, "(${UP_TOKEN === null ? 'principal, rebalance returns and fees' : 'principal, rebalance returns, fees and UP claimed'}, each in the dollars of its day)${UP_TOKEN === null ? '' : ` + UP pending ${fmtUsd(pendingUsd)}`} − put in"],
+    ['Ibex.tsx', I, "title={`Position ${fmtUsd(now * usd1)}${UP_TOKEN === null ? '' : ` + UP earned ${fmtUsd(rewardsUsdg)}`} − keeper gas"],
+    ['Ibex.tsx', I, "({UP_TOKEN === null ? 'principal, rebalance returns and fees' : 'principal, rebalance returns, fees and UP claimed'}, each in the dollars of its day)\n"],
+    ['Ibex.tsx', I, "What the balanced band netted per day over the recorded window: ${UP_TOKEN === null ? 'swap fees' : 'emissions on gauged pools, swap fees on fee-lane pools'}, minus impermanent loss with its rebalances included"],
+    ['Ibex.tsx', I, "<th>Put in</th><th>Paid out</th>{UP_TOKEN !== null && <th>UP pending</th>}<th>Keeper gas</th>"],
+    ['Ibex.tsx', I, "      {UP_TOKEN !== null && <td>{state.kind === 'figure' ? fmtUsd(state.upPending) : '—'}</td>}\n"],
+    ['vaultdata.ts', V, "reason: `No swap here: IBEX lists no ${NET.upAdapter === null ? '' : 'up. or '}Uniswap V3 pool of these two tokens. Bring both tokens.` }"],
+  ]) assert.equal(t.split(piece).length - 1, 1, `${f}: a control or a sentence that depends on what the chain has was changed: ${piece.slice(0, 60)}`)
+  // every word of each such sentence, in both forms: the whole line is held (its hash changes with any word; a new
+  // wording is the owner's, and this figure is written again with it)
+  const seen = {}
+  for (const [f, anchor, want] of [
+    ['src/Pools.tsx', "title={bal && apr != null ? NET.upToken === null", '07541dc74c679f88'],
+    ['src/Pools.tsx', "title={net != null ? `What a $", '39a6fdc26e7666a0'],
+    ['src/Ibex.tsx', "title={`Worth now ${fmtUsd(now * usd1)} + paid out", '5f02ebe1b60129c0'],
+    ['src/Ibex.tsx', "title={`Position ${fmtUsd(now * usd1)}", '6ac3f86d839f740a'],
+    ['src/Ibex.tsx', "· put in {fmtUsd(u.deposited)} → worth now {fmtUsd(worth)} + paid out", 'b883d1387994848a'],
+    ['src/Ibex.tsx', "{pendingUsd > 0 && <> + UP pending {fmtUsd(pendingUsd)}</>} − keeper gas", 'f1e65d5080608a5e'],
+    ['src/Ibex.tsx', "What the recorder measured for the balanced band", 'af0cae78872480e4'],
+    ['src/Ibex.tsx', "What the balanced band netted per day over the recorded window", 'b5096196ac6c5bf7'],
+    ['src/vaultdata.ts', "reason: `No swap here: IBEX lists no", 'bf56898060d333b9'],
+  ]) {
+    const ls = text[f].split('\n').filter((l) => l.includes(anchor))
+    assert.equal(ls.length, 1, `${f}: the line with "${anchor.slice(0, 40)}" is gone or doubled`)
+    assert.equal(createHash('sha256').update(ls[0].trim()).digest('hex').slice(0, 16), want, `${f}: a sentence that depends on what the chain has was reworded: ${anchor.slice(0, 50)}`)
+    // and each stays where it is: on its own element, in this order within its file (two hovers exchanged would pass the hashes)
+    const here = text[f].indexOf(anchor)
+    assert.ok(here > (seen[f] ?? -1), `${f}: the sentences that depend on what the chain has are no longer in their order: ${anchor.slice(0, 50)}`)
+    seen[f] = here
+  }
+  // a suggestion names its chain only from a page of another chain than the landing one; the relay takes a short plain name
+  assert.ok(text['src/Suggest.tsx'].includes("body: JSON.stringify({ token, pool, tg, note, website, ...(FACTS.routePrefix ? { chain: FACTS.name } : {}) }),"))
+  const sg = text['api/suggest.js']
+  // the relay's checks stand as one block, in this order, none of them a comment: the honeypot answers first
+  const block = `  if (body.website) return res.status(200).json({ ok: true })   // honeypot: pretend success
+  // a page of another chain than the landing one says which chain the suggestion is for: a short plain name
+  const chain = body.chain === undefined ? null : body.chain
+  if (chain !== null && (typeof chain !== 'string' || !/^[A-Za-z][A-Za-z ]{1,19}$/.test(chain))) return res.status(400).json({ error: 'not a chain name' })
+  // the pool: an address, or a Uniswap V4 pool id (32 bytes)
+  if (!ADDR.test(tokenCa) || !(ADDR.test(poolCa) || POOL_ID.test(poolCa))) {
+`
+  // looked for with every /* */ comment taken out, so the block cannot stand inside one
+  assert.equal(sg.replace(/\/\*[\s\S]*?\*\//g, '').split(block).length - 1, 1, 'the suggestion relay: the honeypot, the chain name and the addresses are checked in that order, as one block, outside any comment')
+  assert.ok(sg.includes("tg, note, ...(chain === null ? {} : { chain }) }),"), 'the suggestion relay stores a chain name for the landing chain, or none for another')
+}
 // The relay is a server function and cannot import the site's files, so its copies are held to them here.
 {
   const relay = codeOf(text['api/rpc.js']), net = codeOf(text['src/net.ts'])

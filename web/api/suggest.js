@@ -42,6 +42,9 @@ export default async function handler(req, res) {
   const note = String(body.note || '').trim().slice(0, NOTE_MAX)
   const tgRaw = String(body.tg || '').trim()
   if (body.website) return res.status(200).json({ ok: true })   // honeypot: pretend success
+  // a page of another chain than the landing one says which chain the suggestion is for: a short plain name
+  const chain = body.chain === undefined ? null : body.chain
+  if (chain !== null && (typeof chain !== 'string' || !/^[A-Za-z][A-Za-z ]{1,19}$/.test(chain))) return res.status(400).json({ error: 'not a chain name' })
   // the pool: an address, or a Uniswap V4 pool id (32 bytes)
   if (!ADDR.test(tokenCa) || !(ADDR.test(poolCa) || POOL_ID.test(poolCa))) {
     return res.status(400).json({ error: 'token must be a 0x address, pool a 0x address or a Uniswap V4 pool id' })
@@ -66,7 +69,7 @@ export default async function handler(req, res) {
         'x-add-random-suffix': '0',
         'x-allow-overwrite': '0',
       },
-      body: JSON.stringify({ at: new Date().toISOString(), token: tokenCa, pool: poolCa, tg, note }),
+      body: JSON.stringify({ at: new Date().toISOString(), token: tokenCa, pool: poolCa, tg, note, ...(chain === null ? {} : { chain }) }),
     })
   } catch {
     return res.status(502).json({ error: 'could not store the suggestion' })

@@ -25,6 +25,7 @@
 // the few queries that still reach here (price windows older than the index)
 // fall through to the public RPCs.
 import { makeThrottle } from '../lib/throttle.js'
+import { MORE_RELAY } from '../lib/relay_more.js'
 
 const ADDR = /^0x[0-9a-fA-F]{40}$/
 const HEX = /^0x[0-9a-fA-F]{1,16}$/
@@ -81,7 +82,9 @@ const RELAY_CHAIN = '4663'
 // Each chain the relay serves, with what is that chain's own: the contracts whose events may be asked, the block
 // nothing is asked before, the name its index file carries in the Blob store, and the setting that holds its
 // upstream node. RELAY_CHAIN is the chain of a request that names none. A chain that is not here is refused.
+// Further chains come from ../lib/relay_more.js; RELAY_CHAIN's line is written LAST, so nothing there can replace it.
 const RELAY = {
+  ...MORE_RELAY,
   [RELAY_CHAIN]: { vaults: VAULT_CONTRACTS, earliest: EARLIEST_BLOCK, indexPrefix: '', upstreamEnv: 'LOGS_RPC_URL' },
 }
 /** The chain a request is for: the one it names, RELAY_CHAIN when it names none; null when it names a chain
