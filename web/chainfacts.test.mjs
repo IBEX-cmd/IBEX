@@ -1,17 +1,17 @@
 // node chainfacts.test.mjs
 // A chain's facts are written in ONE place each: its outward links, data hosts, id and block windows in
-// src/chainfacts.ts, its contracts and RPCs in src/net.ts, its pools in the pool list of src/vaultdata.ts.
+// src/chainfacts.ts, its contracts and RPCs in src/net.ts, its pools in its own list, src/chains/<chain>.pools.ts.
 // This walks web/src and web/api and fails on any of them written elsewhere. The exceptions are listed by file
 // AND count, never by whole file: a new one fails until it is moved or listed.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { CHAIN_FACTS, FACTS, chainOfHash, pathOf, relayPath, relayPathOf, route, savedKey, stripPrefix } from './src/chainfacts.ts'
+import { CHAIN_FACTS, COLOUR_VARS, FACTS, chainOfHash, chainOfHashIn, chartColours, coloursCss, pathOf, relayPath, relayPathOf, route, savedKey, stripPrefix } from './src/chainfacts.ts'
 
 // today's values, held to the literals they replaced
 assert.deepEqual(FACTS, {
   id: 4663, name: 'Robinhood Chain', scan: 'https://robin.etherscan.io', dexscreener: 'https://dexscreener.com/robinhood',
   gecko: 'robinhood', blob: 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/',
-  lookbackBlocks: [400, 2000, 20000, 200000, 900000], indexStaleBlocks: 6000, routePrefix: '', keyPrefix: '', gasKeptEth: '0.0003', bundled: true,
+  lookbackBlocks: [400, 2000, 20000, 200000, 900000], indexStaleBlocks: 6000, routePrefix: '', keyPrefix: '', gasKeptEth: '0.0003', bundled: true, colours: {}, preview: { colour: '#5aa0ff', word: 'blue' },
 })
 // Robinhood Chain's addresses are what they always were, and every hash is Robinhood Chain's
 assert.equal(route('/pools'), '#/pools')
@@ -89,6 +89,7 @@ assert.deepEqual(count({
   chainId: /\b4663\b|\b0x1237\b/gi,
 }), {
   'src/chainfacts.ts': { explorer: 1, dexscreener: 1, blob: 1, chainId: 2 },   // the one place (the id, and its key in CHAIN_FACTS)
+  'src/chains/pools.ts': { chainId: 1 },                // the pool lists' index: the chain's id as its key
   'src/net.ts': { chainId: 2, explorer: 1 },            // NET: the chain id in the entry and as its key in CHAINS, and the explorer a wallet is told when the chain is added
   'src/BandChart.tsx': { gecko: 2 },                    // GeckoTerminal's API and page hosts; the chain's name in both comes from FACTS
   'src/lessons.ts': { chainId: 2 },                     // the Academy's captions, word for word from the videos
@@ -112,16 +113,14 @@ for (const f of files) {
 }
 assert.deepEqual(hosts, CHAIN_HOSTS, 'a web host that belongs to a chain (or an unknown one) is written outside its file')
 
-// 3. addresses (the zero address aside). vaultdata.ts may hold them only inside its pool list
+// 3. addresses (the zero address aside). A chain's pool list is a file of its own, src/chains/<chain>.pools.ts, and
+// vaultdata.ts holds none
 const ADDR = /0x[0-9a-fA-F]{40}\b/g, ZERO = /^0x0{40}$/
-const vd = text['src/vaultdata.ts']
-const from = vd.indexOf('// Curated-pool tokens'), to = vd.indexOf("/** The venues' position adapters")
-assert.ok(from > 0 && to > from, "the pool list's two markers are in vaultdata.ts")
+const POOL_FILE = /^src\/chains\/[a-z]+\.pools\.ts$/
 const addrs = {}
 for (const f of files) {
-  if (f === 'src/net.ts' || f === 'src/testnet.gen.ts') continue   // NET and the generated testnet entry: the place for them
-  const t = f === 'src/vaultdata.ts' ? vd.slice(0, from) + vd.slice(to) : text[f]
-  const n = (t.match(ADDR) ?? []).filter((a) => !ZERO.test(a)).length
+  if (f === 'src/net.ts' || f === 'src/testnet.gen.ts' || POOL_FILE.test(f)) continue   // NET, the generated testnet entry, a chain's own pool list: the places for them
+  const n = (text[f].match(ADDR) ?? []).filter((a) => !ZERO.test(a)).length
   if (n) addrs[f] = n
 }
 assert.deepEqual(addrs, {
@@ -130,7 +129,71 @@ assert.deepEqual(addrs, {
   'src/Landing.tsx': 1,      // the landing page's Contracts link (the vault); the landing page does not load the app
   'api/rpc.js': 3,           // the relay's vault set: a serverless function with no build step
 }, 'an address is written outside NET, the pool list or the listed exceptions')
-assert.ok((vd.slice(from, to).match(ADDR) ?? []).length > 100, 'the pool list holds its addresses')
+assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100, 'the pool list holds its addresses')
+// The pool lists: one file per chain, one index that names them and nothing else, and the page's list chosen by its
+// chain as the modules load (as NET is). The index is held to the folder, so a list that is there is named and a
+// list that is named is there.
+{
+  const lists = files.filter((f) => POOL_FILE.test(f)).map((f) => f.slice('src/chains/'.length, -'.pools.ts'.length)).sort()
+  const idx = text['src/chains/pools.ts']
+  const imported = [...idx.matchAll(/from '\.\/([a-z]+)\.pools'/g)].map((m) => m[1]).sort()
+  assert.deepEqual(imported, lists, 'chains/pools.ts and the pool list files in the folder name different chains')
+  assert.deepEqual(lists, ['robinhood'], 'a second pool list is there before its chain is configured')
+  const keys = [...idx.matchAll(/^  (\d+): \{ pools: ([A-Z_]+), stocks: ([A-Z_]+) \},$/gm)].map((m) => m.slice(1))
+  assert.deepEqual(keys, [['4663', 'ROBINHOOD_POOLS', 'ROBINHOOD_STOCKS']], 'the index gives each chain its own list and stock set')
+  assert.deepEqual(keys.map((k) => k[0]), Object.keys(CHAIN_FACTS), 'a pool list for a chain that is not configured, or a configured chain with none')
+  const v = text['src/vaultdata.ts']
+  assert.ok(v.includes('const OWN = CHAIN_POOLS[FACTS.id] ?? { pools: [], stocks: [] }'), 'the list is chosen by the page\'s chain, once')
+  assert.match(v, /export const VAULT_POOLS: VaultPool\[\] = TESTNET_POOL \? \[[\s\S]*?\n\] : OWN\.pools\n/)
+  assert.ok(v.includes('const STOCK_TOKENS = new Set<string>(OWN.stocks.map((a) => a.toLowerCase()))'))
+  for (const f of files) if (f !== 'src/vaultdata.ts' && f !== 'src/chains/pools.ts') assert.ok(!/\bCHAIN_POOLS\b|ROBINHOOD_(POOLS|STOCKS)\b/.test(codeOf(text[f]).replace(/export const ROBINHOOD_(POOLS|STOCKS)/g, '')), `${f} reads a chain's pool list directly: a page has one list, VAULT_POOLS`)
+  // and by any other name: nothing but vaultdata.ts imports the index, and nothing but the index imports a chain's list
+  for (const f of files) {
+    const from = [...text[f].matchAll(/(?:from|import)\s*\(?\s*['"`]([^'"`]*chains\/[^'"`]*)['"`]/g)].map((m) => m[1])
+    const may = f === 'src/vaultdata.ts' ? ['./chains/pools'] : []
+    assert.deepEqual(from, may, `${f} imports from chains/`)
+  }
+  // inside the folder: the index imports the lists and a type, a list imports net.ts and pooltools.ts, and nothing else
+  assert.deepEqual([...text['src/chains/pools.ts'].matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['../pooltools', './robinhood.pools'])
+  for (const f of files.filter((x) => POOL_FILE.test(x))) assert.deepEqual([...text[f].matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['../net', '../pooltools'], `${f} imports something else`)
+  for (const f of files) assert.ok(!/import\.meta\.glob/.test(codeOf(text[f])), `${f} imports by a pattern: every import is named`)
+
+  // The up. venue may be absent from a chain. Five fields of an entry are up.'s: a chain has all five
+  // or none; a chain with none lists no pool of venue 'up'; and no reader may assert one of them into existence. The
+  // compiler's null check is the rule (they are `| null` in the type and the build runs tsc); this is a net under it.
+  {
+    const n = text['src/net.ts'], UPS = ['upNfpm', 'upToken', 'upRouter', 'upAdapter', 'upUsdgV2']
+    const entries = [...n.matchAll(/\nconst ([A-Z_]+) = \{\n([\s\S]*?)\n\}\n/g)].filter((m) => /\n  chainId: /.test('\n' + m[2]))
+    assert.deepEqual(entries.map((m) => m[1]), ['TESTNET_NET', 'ROBINHOOD'])
+    for (const [, name, body] of entries) {
+      const set = UPS.map((f) => { const m = new RegExp(`\\n  ${f}: ([^\\n]*?) as \`0x\\$\\{string\\}\` \\| null,`).exec('\n' + body); assert.ok(m, `${name}.${f} is not typed as possibly absent`); return m[1].trim() !== 'null' })
+      assert.ok(set.every((x) => x) || set.every((x) => !x), `${name} has some of up.'s addresses and not all`)
+      if (name === 'ROBINHOOD') assert.ok(set.every((x) => x), 'Robinhood Chain has up.')
+    }
+    // a chain whose entry has no up. lists no pool of venue 'up': the list's chain (the index), its entry (CHAINS), its five
+    const upOf = Object.fromEntries(entries.map(([, name, body]) => [name, !/\n  upAdapter: null as /.test('\n' + body)]))
+    const entryOf = Object.fromEntries([...(/export const CHAINS: [^=]*= \{([^}]*)\}/.exec(n)[1]).matchAll(/(\d+): ([A-Z_]+)/g)].map((m) => [m[1], m[2]]))
+    for (const [, id, listName] of text['src/chains/pools.ts'].matchAll(/^  (\d+): \{ pools: ([A-Z]+)_POOLS,/gm)) {
+      const list = text[`src/chains/${listName.toLowerCase()}.pools.ts`]
+      assert.ok(entryOf[id] in upOf, `chain ${id} has a pool list and no entry in net.ts`)
+      if (!upOf[entryOf[id]]) assert.ok(!/venue: 'up'/.test(list), `chain ${id} has no up. and lists a pool of venue 'up'`)
+    }
+    for (const f of files) {
+      const c = codeOf(text[f])
+      assert.doesNotMatch(c, /\b(upNfpm|upToken|upRouter|upAdapter|upUsdgV2|UP_NFPM|UP_TOKEN|UP_USDG_V2)!/, `${f} asserts an up. address into existence`)
+      assert.doesNotMatch(c, /\b(UP_NFPM|UP_TOKEN|UP_USDG_V2|NET\.up[A-Za-z0-9]+) as [`A-Za-z]/, `${f} casts an up. address`)
+      assert.doesNotMatch(c, /(VENUE_ADAPTER|ZAP_ROUTER)(\.up|\[[^\]]+\])!/, `${f} asserts a venue's row into existence`)
+      assert.doesNotMatch(c, /(VENUE_ADAPTER|ZAP_ROUTER)(\.up|\[[^\]]+\]) as [`A-Za-z{]/, `${f} casts a venue's row`)
+    }
+    const v = text['src/vaultdata.ts']
+    assert.ok(v.includes("  ...(NET.upAdapter ? { up: NET.upAdapter } : {}),\n  uni: NET.uniAdapter,"), 'the adapters table has a row only for a venue the chain has')
+    assert.ok(v.includes("  ...(NET.upRouter ? { up: { addr: NET.upRouter, kind: IS_TESTNET ? 2 : 1 } } : {}),\n  uni: { addr: NET.uniRouter, kind: 2 },"))
+    assert.ok(v.includes("return venue === 'uni' ? UNI_NFPM : venue === 'up' ? UP_NFPM : null"), 'a range whose manager is not known is not read on up.\'s by default')
+  }
+  // pooltools.ts is what a list is written with: no address, no chain, no import from the app
+  const t = text['src/pooltools.ts']
+  assert.deepEqual([...t.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]), ['viem'], 'pooltools.ts imports from the app')
+}
 // NET is the entry of the page's chain (stage 2): net.ts keeps one entry per chain in CHAINS, with the same chain
 // ids as CHAIN_FACTS, each entry naming its own id and the chain's name, and NET is chosen from FACTS once.
 {
@@ -207,7 +270,20 @@ assert.equal(relayPathOf({ ...FACTS, id: 1, routePrefix: '/x' }, true), '/api/rp
   assert.equal(codeOf(text['src/vaultdata.ts']).split('fetch(`${location.origin}${relayPath(true)}`').length - 1, 1)
   const r = codeOf(text['api/rpc.js'])
   assert.ok(r.includes(`const RELAY_CHAIN = '${FACTS.id}'\n`), 'the relay serves another chain than the site\'s')
-  assert.ok(r.indexOf("searchParams.getAll('chain')") > 0 && r.indexOf("searchParams.getAll('chain')") < r.indexOf("searchParams.has('status')"), 'the relay answers before it has looked at the chain')
+  const h = r.slice(r.indexOf('export default async function handler'))
+  assert.ok(h.indexOf('relayChainOf(req.url)') > 0 && h.indexOf('if (chain === null) return res.status(400)') > h.indexOf('relayChainOf(req.url)') && h.indexOf('if (chain === null) return res.status(400)') < h.indexOf("searchParams.has('status')"), 'the relay answers before it has looked at the chain')
+  // one chain in the relay's table, the site's; and every read in the handler is that chain's (no call without its settings)
+  assert.ok(r.includes("const RELAY = {\n  [RELAY_CHAIN]: { vaults: VAULT_CONTRACTS, earliest: EARLIEST_BLOCK, indexPrefix: '', upstreamEnv: 'LOGS_RPC_URL' },\n}\n"), 'the relay serves one chain, with the settings it had')
+  assert.doesNotMatch(h, /indexFile\('v2'\)|validLogsRequest\(body\)|upstream\(process\.env\)/, 'a read in the handler without its chain')
+  // the table is written once and never added to; the handler's settings are the REQUEST's chain's, passed by name
+  assert.equal((r.match(/\bRELAY\b(?!_)/g) ?? []).length, 8, 'the relay\'s table is read or written somewhere new')
+  assert.doesNotMatch(r, /\bRELAY\[[^\]]*\]\s*=[^=]|Object\.assign\(RELAY|RELAY\.[A-Za-z_$]/, 'a chain added to the relay after its table')
+  assert.ok(h.includes('  const cfg = RELAY[chain]\n') && !h.includes('RELAY[RELAY_CHAIN]'), 'the handler\'s settings are its request\'s chain\'s')
+  assert.equal((h.match(/indexFile\('v2', cfg\)/g) ?? []).length, 2); assert.ok(h.includes('validLogsRequest(body, cfg)') && h.includes('upstream(process.env, cfg)'))
+  // a chain's index file is named in one place, prefix first, and both fetches and the cache go by that name
+  assert.ok(r.includes('  return `${cfg.indexPrefix}logs_${kind}.json`\n') && r.includes('const name = indexName(kindOf, cfg), kind = name\n'))
+  assert.equal((r.match(/fetch\(`\$\{INDEX_BASE\}\$\{name\}/g) ?? []).length, 2, 'an index fetch that does not use the chain\'s file name')
+  assert.equal((r.match(/logs_/g) ?? []).length, 1, 'the index file is named somewhere else')
 }
 // The files shipped with the site are one chain's (stage 2): the icons' list is used, and the bundled recommendations
 // are fetched, only on the pages of the chain that claims them; a recommendations file that names a chain is read
@@ -234,6 +310,7 @@ for (const f of files) {
 }
 assert.deepEqual(routes, {
   'src/main.tsx': 16, // the router: the one place that reads the address
+  'src/chainfacts.ts': 1, // stripPrefix(): a chain's prefix alone is that chain's first page, '#/'
   'src/agentlink.ts': 4,  // the agent links' readers and the hash a used link leaves, all as the ROUTER knows them (prefix off)
   'src/hunt.ts': 1,  // the list link's reader ('#/list/<address>'), handed the address as the router knows it (pathOf, in main.tsx)
 }, 'a route is written without route() (src/chainfacts.ts), or read outside the router')
@@ -244,7 +321,7 @@ for (const f of files) {
   if (n) built[f] = n
 }
 assert.deepEqual(built, {
-  'src/chainfacts.ts': 4, // route(), chainOfHash() and stripPrefix() (twice)
+  'src/chainfacts.ts': 3, // route(), hasPrefix() and stripPrefix()
   'src/BandChart.tsx': 1, 'src/Ibex.tsx': 3, 'src/ZapOutFlow.tsx': 1, // position numbers as text (#12), not addresses
 }, 'a hash is put together outside route() and chainOfHash() (src/chainfacts.ts)')
 // the send refuses when the address bar names another chain than the page's, and BEFORE it asks the wallet anything
@@ -255,12 +332,76 @@ assert.deepEqual(built, {
   assert.ok(w.indexOf('export async function sendTx') >= 0 && chk >= 0 && ens >= 0 && chk < ens, 'sendTx compares the address bar with the page before ensureChain')
   assert.equal(w.split('chainOfHash(location.hash) !== FACTS.id').length, 2, 'one such check, in sendTx')
 }
+// a wallet that left the page's network between the switch and the send: viem refuses before it
+// asks the wallet to send; sendTx asks for the switch once more and sends again, and otherwise stops in plain words
+{
+  const { onPageNetwork, isChainMismatch, WrongNetwork } = await import('./src/network.ts')
+  const { ChainMismatchError, ContractFunctionExecutionError, BaseError } = await import('viem')
+  const mismatch = () => new ChainMismatchError({ chain: { id: 4663, name: 'Robinhood Chain' }, currentChainId: 1 })
+  const wrapped = () => new ContractFunctionExecutionError(mismatch(), { abi: [], functionName: 'f' })
+  assert.ok(isChainMismatch(mismatch()) && isChainMismatch(wrapped()))
+  for (const e of [new Error('x'), new BaseError('y'), null, undefined, 'ChainMismatchError', { name: 'ChainMismatchError' }]) assert.ok(!isChainMismatch(e))
+  const run = async (answers, switchFails = false) => {
+    const log = []
+    const send = async () => { const a = answers[log.filter((x) => x === 'send').length]; log.push('send'); if (a instanceof Error) throw a; return a }
+    const out = await onPageNetwork(send, async () => { log.push('switch'); if (switchFails) throw new Error('rejected') }, 'Robinhood Chain').then((v) => ({ v }), (e) => ({ e }))
+    return { ...out, log: log.join(' ') }
+  }
+  const STOP = 'Your wallet is on another network, so this stopped. Nothing more was sent. Switch it to Robinhood Chain and try again.'
+  assert.deepEqual(await run(['0xh']), { v: '0xh', log: 'send' })                                  // the usual send: one try, no switch
+  assert.deepEqual(await run([wrapped(), '0xh']), { v: '0xh', log: 'send switch send' })          // switched back: sent once
+  let r = await run([wrapped(), mismatch()]); assert.ok(r.e instanceof WrongNetwork && r.e.message === STOP && r.log === 'send switch send')
+  r = await run([mismatch(), '0xh'], true); assert.ok(r.e instanceof WrongNetwork && r.e.message === STOP && r.log === 'send switch', 'a switch that is not made sends nothing')
+  const other = new Error('user rejected')
+  r = await run([other]); assert.ok(r.e === other && r.log === 'send', 'another failure is not sent again')
+  r = await run([wrapped(), other]); assert.ok(r.e === other && r.log === 'send switch send')
+  // viem itself, as installed: a wallet on another chain is refused with an error isChainMismatch knows, and the
+  // wallet is asked for its chain and NOTHING else (so "nothing was sent" is true, and sending again is safe)
+  {
+    const { createWalletClient, custom } = await import('viem')
+    const asked = []
+    const fake = (chainHex) => custom({ request: async ({ method }) => { asked.push(method); if (method === 'eth_chainId') return chainHex; if (method === 'eth_sendTransaction') return '0x' + 'ab'.repeat(32); throw new Error('not expected: ' + method) } })
+    const chain = { id: 4663, name: 'Robinhood Chain', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: ['http://127.0.0.1:1'] } } }
+    const call = { address: '0x' + '11'.repeat(20), abi: [{ type: 'function', name: 'f', stateMutability: 'nonpayable', inputs: [], outputs: [] }], functionName: 'f', gas: 100000n }
+    const err = await createWalletClient({ chain, account: '0x' + '22'.repeat(20), transport: fake('0x1') }).writeContract(call).then(() => null, (e) => e)
+    assert.ok(err && isChainMismatch(err), 'viem\'s refusal of a wallet on another chain is not recognised: ' + (err && err.name))
+    assert.deepEqual(asked, ['eth_chainId'], 'viem asked the wallet for more than its chain before refusing')
+    asked.length = 0
+    assert.equal(await createWalletClient({ chain, account: '0x' + '22'.repeat(20), transport: fake('0x1237') }).writeContract(call), '0x' + 'ab'.repeat(32))
+    assert.deepEqual(asked, ['eth_chainId', 'eth_sendTransaction'])
+  }
+  // the one caller that tries a send again by itself, the panic sell after a deposit, ends at the first WrongNetwork
+  {
+    const x = codeOf(text['src/Ibex.tsx'])
+    const acc = x.indexOf("if (e instanceof AccountChanged) throw new Error('Deposited, but the panic sell was not set because your wallet account changed."), wn = x.indexOf("if (e instanceof WrongNetwork) throw new Error(`Deposited, but the panic sell was not set because your wallet is on another network. Switch it to ${FACTS.name} and set it from the card.`)")
+    assert.ok(acc > 0 && wn > acc && wn < x.indexOf("step('Panic sell · the network is catching up, trying again')"), 'the panic sell after a deposit tries again after a wallet that stayed on another network')
+  }
+  // both of sendTx's sends go through it, and nothing else in the site sends
+  const w = codeOf(text['src/wallet.ts'])
+  assert.equal((w.match(/\.writeContract\(/g) ?? []).length, 2)
+  assert.equal((w.match(/await onPageNetwork\(\(\) => wcb?\.writeContract\(/g) ?? []).length, 2, 'a send that does not go through onPageNetwork')
+  assert.equal((w.match(/\), \(\) => ensureChain\(p\), FACTS\.name\)/g) ?? []).length, 2)
+  for (const f of files) if (f !== 'src/wallet.ts') assert.doesNotMatch(codeOf(text[f]), /\.writeContract\(|\.sendTransaction\(|eth_sendTransaction/, `${f} sends a transaction itself`)
+}
 // the router reads the address through pathOf(): with Robinhood Chain's empty prefix every hash comes back as it is
 for (const h of ['', '#/', '#/pools', '#/app/0xabc/deposit?w=1000', '#/x/pools', '#x/pools']) assert.equal(pathOf(h), h)
 assert.equal(stripPrefix('#/x/pools', '/x'), '#/pools')
 assert.equal(stripPrefix('#/x/', '/x'), '#/')
 assert.equal(stripPrefix('#/xy/pools', '/x'), '#/xy/pools')
-assert.equal(stripPrefix('#/x', '/x'), '#/x')
+// a chain's prefix with nothing after it is that chain's first page, with or without a query
+assert.equal(stripPrefix('#/x', '/x'), '#/')
+assert.equal(stripPrefix('#/x?a=1', '/x'), '#/?a=1')
+assert.equal(stripPrefix('#/x/pools?a=1', '/x'), '#/pools?a=1')
+for (const h of ['#/xy', '#/xy?a=1', '#/X', '#x', '#/', '', '#/pools/x']) assert.equal(stripPrefix(h, '/x'), h)
+{
+  // ids on both sides of the landing chain's: a table is walked in the order of its ids, and a chain after the
+  // landing chain must not lose its addresses to the landing chain's empty prefix
+  const T = { 4663: { id: 4663, routePrefix: '' }, 1: { id: 1, routePrefix: '/x' }, 99999: { id: 2, routePrefix: '/xy' } }
+  for (const [h, want] of [['#/x', 1], ['#/x/', 1], ['#/x/pools', 1], ['#/x?a=1', 1], ['#/xy', 2], ['#/xy/app', 2], ['#/xyz', 4663], ['#/xz/pools', 4663],
+                           ['#/X/pools', 4663], ['#x/pools', 4663], ['', 4663], ['#/', 4663], ['#/pools', 4663], ['#/pools/x', 4663], ['#/app/x/deposit', 4663]]) {
+    assert.equal(chainOfHashIn(h, T, 4663), want, `chainOfHashIn(${h})`)
+  }
+}
 assert.equal(stripPrefix('#/pools', ''), '#/pools')
 {
   // the address bar is READ in three places only: the page's chain at load, the router, sendTx
@@ -381,8 +522,11 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   const calls = [...w.matchAll(/\.(writeContract|sendTransaction)\(([^\n]*)/g)]
   assert.equal(calls.length, 3)
   for (const c of calls) {
-    assert.match(c[2], /^\{.*\}( as any)?\)$/, `a send that is not one closed line: ${c[0].slice(0, 60)}`)
-    assert.doesNotMatch(c[2].replace('...(request as any)', ''), /chain|assertChainId|\.\.\./i, `a send that names its own chain, skips the check or spreads something in: ${c[0].slice(0, 60)}`)
+    // a contract send is handed to onPageNetwork with the switch and the network's name after it, and nothing else
+    const AFTER = ', () => ensureChain(p), FACTS.name)'
+    const arg = c[1] === 'writeContract' && c[2].endsWith(AFTER) ? c[2].slice(0, -AFTER.length) : c[2]
+    assert.match(arg, /^\{.*\}( as any)?\)$/, `a send that is not one closed line: ${c[0].slice(0, 60)}`)
+    assert.doesNotMatch(arg.replace('...(request as any)', ''), /chain|assertChainId|\.\.\./i, `a send that names its own chain, skips the check or spreads something in: ${c[0].slice(0, 60)}`)
   }
   assert.ok(w.includes('const simulate = () => client.simulateContract({ ...req, account } as any)'), 'the simulated request is sendTx\'s own req')
   assert.match(w, /export async function sendTx\(req: \{\n  address: Address; abi: Abi; functionName: string\n  args\?: readonly unknown\[\]; value\?: bigint\n\}, /, "sendTx's request has no chain field")
@@ -390,4 +534,183 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   for (const c of clients) assert.match(c[1], /(^|[\s,{])chain: robinhoodChain(,|\s|$)/, `a wallet client without the page's chain: ${c[0]}`)
   assert.equal(codeOf(Object.values(text).join('\n')).split('robinhoodChain = ').length - 1, 1, 'robinhoodChain is defined once (src/chain.ts)')
 }
+// Eighth: the accent colours. A filled thing (a button, a bar, an outline) reads --ib-fill, the text on it --ib-on-fill,
+// and each falls back to today's value. A chain's entry may set them for the app's views (colours, through coloursCss and
+// one style rule written by main.tsx); Robinhood Chain's entry sets NONE, so its pages are drawn from the style sheets as
+// before. Every other mention of a name must be a read with its fallback.
+{
+  assert.deepEqual(CHAIN_FACTS[4663].colours, {}, "Robinhood Chain sets no colour: its look is the style sheets'")
+  assert.equal(coloursCss(CHAIN_FACTS[4663]), '')
+  assert.equal(coloursCss({ colours: { accent: '#c080ff', fill: '#a050f0', onFill: '#120420' } }), '.ibex{--ib-green:#c080ff;--ib-fill:#a050f0;--ib-on-fill:#120420}')
+  for (const bad of [{ colour: '#fff000' }, { accent: 'red' }, { accent: '#fff' }, { fill: '#a050f0;} body{display:none' }, { fill: 'url(x)' }, { accent: 7 }, { constructor: '#000000' }, { toString: '#000000' }, { '--ib-fill': '#000000' }])
+    assert.throws(() => coloursCss({ colours: bad }), /not a (colour a chain may set|hex colour)/, `a colour entry that must be refused: ${JSON.stringify(bad)}`)
+  for (const f of Object.values(CHAIN_FACTS)) assert.doesNotThrow(() => coloursCss(f), `${f.name}'s colours`)
+  // the price chart (a canvas): with no colours set, its own greens, to the letter; a chain's fill and dim accent otherwise
+  const P = { colour: '#5aa0ff', word: 'blue' }
+  assert.deepEqual(chartColours(CHAIN_FACTS[4663]), { band: '#3ddc84', bandDim: '#1f7a4c', bandRgb: '61,220,132', preview: '#5aa0ff', previewRgb: '90,160,255', previewWord: 'blue' })
+  assert.deepEqual(chartColours({ colours: { fill: '#a050f0', accentDim: '#6030a0', accent: '#c080ff' }, preview: { colour: '#f0e0d0', word: 'cream' } }),
+    { band: '#a050f0', bandDim: '#6030a0', bandRgb: '160,80,240', preview: '#f0e0d0', previewRgb: '240,224,208', previewWord: 'cream' })
+  assert.throws(() => chartColours({ colours: { fill: '#a050f080' }, preview: P }), /six-digit/)
+  assert.throws(() => chartColours({ colours: {}, preview: { colour: 'red', word: 'cream' } }), /six-digit/)
+  for (const w of ['', 'Cream', "blue's", 'a b c', '<b>', 7]) assert.throws(() => chartColours({ colours: {}, preview: { colour: '#f0e0d0', word: w } }), /plain word|test is not/, `a preview word that must be refused: ${w}`)
+  // a preview must stand apart from the band it is drawn over: never the band's own colour
+  for (const f of Object.values(CHAIN_FACTS)) { const c = chartColours(f); assert.notEqual(c.preview.toLowerCase(), c.band.toLowerCase(), `${f.name}: the preview is the band's colour`) }
+  for (const f of Object.values(CHAIN_FACTS)) assert.doesNotThrow(() => chartColours(f), `${f.name}'s chart colours`)
+  {
+    const b = srcOf('BandChart.tsx')
+    assert.ok(b.includes('const { band: BAND, bandDim: BAND_DIM, bandRgb: BAND_RGB, preview: PREVIEW, previewRgb: PREVIEW_RGB, previewWord: PREVIEW_WORD } = chartColours(FACTS)'))
+    assert.ok(b.includes("line(e.hi, PREVIEW, 'preview max', LineStyle.Dashed); line(e.lo, PREVIEW, 'preview min', LineStyle.Dashed)"))
+    assert.ok(b.includes("{preview?.length ? ` · ${PREVIEW_WORD}: the deposit form's shape` : ''}"))
+    assert.doesNotMatch(b, /#5aa0ff|90,160,255|blue: the deposit/, 'the preview colour or its word is written in the chart again')
+    // the candles and the volume bars keep the fixed green and red
+    assert.ok(b.includes('upColor: GREEN, downColor: RED, borderVisible: false, wickUpColor: GREEN, wickDownColor: RED,'))
+    assert.ok(b.includes("r.close >= r.open ? 'rgba(61,220,132,0.35)' : 'rgba(217,95,95,0.35)'"))
+    // bids and asks, and a limit order's sides, too
+    assert.ok(b.includes('fill: green ? `rgba(61,220,132,${a})` : `rgba(217,95,95,${a})`'))
+    assert.ok(b.includes('sellOfBase ? RED : GREEN'))
+    assert.equal(b.split(/\bBAND_RGB\b/).length - 1, 3); assert.equal(b.split('BAND_DIM').length - 1, 4)
+    // the now line follows the chain; the out-of-range amber and the replay's keeper mark do not
+    assert.ok(b.includes("inAny || positions.length === 0 ? BAND : WARN, 'now'"))
+    assert.ok(b.includes('const color = inRange ? BAND_DIM : WARN'))
+    assert.ok(b.includes("fill: inRange ? `rgba(${BAND_RGB},0.13)` : 'rgba(224,179,65,0.11)'"))
+    assert.ok(b.includes('mark: b.manual == null ? undefined : b.manual ? WARN : GREEN,'))
+    assert.equal(b.split(/\bBAND\b/).length - 1, 2, 'BAND: its definition and the now line')
+  }
+  // a chain that sets an accent and no fill: its buttons take the accent (the style sheet's fallback), and so does its chart
+  assert.equal(chartColours({ colours: { accent: '#c080ff' }, preview: { colour: '#5aa0ff', word: 'blue' } }).band, '#c080ff')
+  {
+    const ib = srcOf('ibex.css')
+    assert.ok(ib.includes(':where(.ibex) :is(button, a, select):focus-visible { outline: 2px solid var(--ib-fill, var(--ib-green, #3ddc84)); outline-offset: 2px; }'))
+    // the one parent that clips its buttons: the outline is drawn inside there
+    assert.match(ib, /\.stakechoice \.seg \{[^}]*overflow: hidden/)
+    // every text box of the app has its own border on focus: the six groups, by name
+    for (const g of ['.addr:focus', '.tankact input:focus', '.deprow input:focus, .deprow select:focus', '.pbar input:focus', '.simrow input:focus', '.stopedit input:focus'])
+      assert.ok(ib.includes(`${g} { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }`), `${g} lost its focus border`)
+    // the panic sell editor's price box is wide enough for the longest price the editor fills in
+    assert.ok(ib.includes('.stopedit input:first-of-type { width: 11em; }'))
+    // the simulator's boxes: the dark border on focus, and the invalid red still wins (it comes after)
+    assert.ok(ib.includes('.simrow input:focus { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }\n.simrow input[aria-invalid="true"] { border-color: var(--ib-red, #e06c6c); }'))
+    assert.ok(ib.includes('.stakechoice .seg button:focus-visible { outline-offset: -2px; }'))
+  }
+  assert.deepEqual(Object.values(COLOUR_VARS), ['--ib-green', '--ib-green-dim', '--ib-fill', '--ib-on-fill', '--ib-band-edge', '--ib-sel-bg'])
+  // the rule is written once, by main.tsx, from the page's own entry, before the first render; nothing else writes a style
+  const m = srcOf('main.tsx')
+  assert.equal(codeOf(Object.values(text).join('\n')).split('coloursCss(').length - 1, 1, 'coloursCss is called once')
+  assert.ok(m.includes("const css = coloursCss(FACTS)\n  if (css) { const el = document.createElement('style'); el.id = 'chain-colours'; el.textContent = css; document.head.appendChild(el) }"))
+  assert.ok(m.indexOf('coloursCss(FACTS)') < m.indexOf('createRoot('), 'the colours are set before the page is drawn')
+  // however it is spelt: one style element in our whole source, no rule written any other way, and coloursCss under its own name only
+  const code = codeOf(Object.values(text).join('\n'))
+  assert.equal(code.split("createElement('style')").length - 1, 1, 'one style element is made in our source')
+  assert.equal([...code.matchAll(/createElement\(\s*["'`]style["'`]\s*\)/g)].length, 1, 'a style element made under another spelling')
+  for (const re of [/<style[\s>/]/, /insertRule|adoptedStyleSheets|CSSStyleSheet|replaceSync/, /setProperty\(/, /cssText/])
+    assert.doesNotMatch(code, re, `a style written another way: ${re}`)
+  assert.equal(code.split('coloursCss').length - 1, 3, 'coloursCss: its definition, its import in main.tsx, its one call')
+  assert.doesNotMatch(code, /coloursCss\s+as\s|\*\s+as\s+\w+\s+from\s+'\.\/chainfacts'/, 'coloursCss under another name')
+  // the two older accent names: set in landing.css alone, to today's values, and in no inline style
+  {
+    const sheets = readdirSync(new URL('./src/', import.meta.url)).filter((n) => /\.css$/.test(n))
+    const sets = sheets.flatMap((n) => [...srcOf(n).matchAll(/(--ib-green(?:-dim)?)\s*:\s*([^;}]+)/g)].map((x) => `${n} ${x[1]}: ${x[2].trim()}`))
+    assert.deepEqual(sets, ['landing.css --ib-green: #B9F511', 'landing.css --ib-green-dim: #1f7a4c'], 'the accent is set somewhere else, or to another colour: every page would change')
+    assert.doesNotMatch(code + readFileSync(new URL('./index.html', import.meta.url), 'utf8'), /['"`]--ib-green(-dim)?['"`]\s*:/, 'an accent set in an inline style')
+    assert.equal(srcOf('chainfacts.ts').split("'--ib-green").length - 1, 2, 'the two older names are written once each, in COLOUR_VARS')
+    // every mention outside the style sheets, however it is written: the two in COLOUR_VARS and the one read in shapes.tsx
+    const outside = Object.entries(text).map(([f, t]) => [f, t.split('ib-green').length - 1]).filter((x) => x[1])
+    assert.deepEqual(outside, [['src/chainfacts.ts', 2], ['src/shapes.tsx', 1]], 'the accent is named somewhere new outside the style sheets')
+    assert.equal(readFileSync(new URL('./index.html', import.meta.url), 'utf8').split('ib-green').length - 1, 0, 'index.html names the accent')
+  }
+  const css = readdirSync(new URL('./src/', import.meta.url)).filter((n) => /\.css$/.test(n)).map((n) => srcOf(n)).join('\n')
+  const all = css + '\n' + Object.values(text).join('\n') + '\n' + readFileSync(new URL('./index.html', import.meta.url), 'utf8')
+  // EVERY mention of a name is counted, and each must be a read with its fallback, written exactly so: an inline style,
+  // a name held in a variable, @property, or var( ) with spaces is then a mention that is not such a read, and fails
+  const READ = { '--ib-fill': 'var(--ib-fill, var(--ib-green, #3ddc84))', '--ib-on-fill': 'var(--ib-on-fill, #07130d)', '--ib-band-edge': 'var(--ib-band-edge, #00c805)', '--ib-sel-bg': 'var(--ib-sel-bg, #10201766)' }
+  const COUNT = { '--ib-fill': 13, '--ib-on-fill': 3, '--ib-band-edge': 2, '--ib-sel-bg': 1 }
+  // the one mention that is not a read: its line in COLOUR_VARS (src/chainfacts.ts), held above
+  const facts = srcOf('chainfacts.ts')
+  for (const v of Object.keys(READ)) {
+    assert.equal(facts.split(v.slice(2)).length - 1, 1, `${v} is written once in chainfacts.ts, in COLOUR_VARS`)
+    const mentions = all.split(v.slice(2)).length - 1 - 1      // the bare word, however it is written around it; less that one
+    assert.equal(all.split(READ[v]).length - 1, COUNT[v], `${v}: reads with today's fallback`)
+    assert.equal(mentions, COUNT[v], `${v} is mentioned ${mentions} times, ${COUNT[v]} of them reads with a fallback: something sets it or reads it another way`)
+  }
+  const ib = srcOf('ibex.css')
+  assert.equal(ib.split('var(--ib-fill, var(--ib-green, #3ddc84))').length - 1, 12, 'the twelve fills of the app stylesheet')
+  assert.equal(ib.split('var(--ib-on-fill, #07130d)').length - 1, 3)
+  assert.doesNotMatch(ib.split('var(--ib-fill, var(--ib-green, #3ddc84))').join('FILL'), /(background|border[a-z-]*|outline|fill|stroke)\s*:[^;{}]*var\(--ib-green,/, 'a fill or an outline that still reads the text colour')
+}
+// A stop's allowance must be more than the pool's swap fee on up. and Uniswap V3 (the Auditor's LOW of 2026-12-26):
+// the rule itself, and that each of the site's three places that set a stop asks it.
+{
+  const { allowanceUnderFee, underFeeText, feeUnreadText } = await import('./src/stopfee.ts')
+  for (const [bps, fee, want] of [[300, 3000, null], [300, 10000, null], [101, 10000, null], [100, 10000, underFeeText(10000)], [50, 10000, underFeeText(10000)],
+                                  [30, 3000, underFeeText(3000)], [31, 3000, null], [10, 500, null], [10, 1000, underFeeText(1000)], [10, 100, null], [300, 30000, underFeeText(30000)],
+                                  [300, 0, null], [300, null, ''], [300, 'unread', feeUnreadText], [300, NaN, feeUnreadText], [300, -1, feeUnreadText]]) {
+    assert.equal(allowanceUnderFee(bps, fee), want, `allowanceUnderFee(${bps}, ${fee})`)
+  }
+  assert.equal(underFeeText(10000), "The allowance must be more than the pool's swap fee (1%), or the sale could never go through.")
+  assert.equal(underFeeText(500), "The allowance must be more than the pool's swap fee (0.05%), or the sale could never go through.")
+  // the same line as the agent API's refusal draws (hundredths of a bip against bps)
+  const api = (await import('node:fs')).readFileSync(new URL('../agent-api/lib/stop_build.js', import.meta.url), 'utf8')
+  assert.ok(api.includes("else if (bps * 100 <= f.fee) add('allowance', false,"), 'the agent API\'s rule is no longer the one this was written from')
+  const x = codeOf(text['src/Ibex.tsx'])
+  assert.ok(x.includes(": vp.venue !== 'v4' ? (allowanceUnderFee(stopSlipBps, pool.feePips) || null)"), 'the deposit form\'s stop does not ask the rule')
+  assert.ok(x.includes(": vp.venue !== 'v4' && pool ? (allowanceUnderFee(STOP_DEFAULT_BPS, pool.feePips) || null)"), 'the deposit form\'s panic sell does not ask the rule')
+  assert.ok(x.includes("const feeWhy = vp.venue === 'v4' ? null : allowanceUnderFee(bps, stopFee && stopFee.key === pk(p) ? stopFee.fee : null)")
+    && x.includes('const ok = beyond && inRange && feeWhy === null'), 'the card\'s editor saves without asking the rule')
+  // every place the site sends a setStop is counted: a new one must ask the rule too (a removal, tick 0, needs none)
+  assert.equal((x.match(/functionName: 'setStop'/g) ?? []).length, 4, 'a new place sets a stop: it must ask the rule too')
+  // and no other file sends a stop or a shape: the one depositShape carries its stop only when stopOn
+  for (const f of files) if (f !== 'src/Ibex.tsx') assert.doesNotMatch(codeOf(text[f]), /functionName: '(setStop|depositShape)'/, `${f} sets a stop or places an order itself`)
+  assert.equal((x.match(/functionName: 'depositShape'/g) ?? []).length, 1)
+  assert.ok(x.includes('args: (stopOn ? [params, !(vp.gauged && !stake), stopTick, stopSlipBps]'), 'the order carries a stop on another condition than stopOn')
+  // a stop that is typed and cannot be set holds the order: the button is off and a press sends nothing
+  assert.ok(x.includes("const stopHeld = stopsHere && shape === STRATEGY_LIMIT && sell && stopPrice !== '' && !stopOn\n"))
+  // no stop is on before the pool has been read (its fee is not known then), and its note shows only with its boxes
+  assert.ok(x.includes("&& !stopWrong && stopTick !== null && !!pool\n"), 'a stop counts as set before the pool has been read')
+  assert.ok(x.includes("const stopWhy = stopWrong ?? (pool ? null : 'The pool price has not loaded yet; wait a moment')\n"), 'a held order says nothing while the pool has not been read')
+  assert.ok(x.includes('{stopHeld && stopWhy && <div className="wrapnote">{stopWhy}</div>}') && !x.includes('{stopWrong && <div'), 'the stop\'s note shows where its boxes are not')
+  assert.ok(x.includes('readsUnfunded || capWrong !== null || stopHeld || !!busy} onClick={submitShape}>'), 'the order button is on while its typed stop cannot be set')
+  {
+    const sub = x.slice(x.indexOf('const submitShape = () =>'))
+    assert.ok(sub.indexOf('if (stopHeld) throw new Error(`The stop is typed but not set.') > 0 && sub.indexOf('if (stopHeld) throw new Error(') < sub.indexOf('await refuseEarly(VAULT2!)'), 'a press with a stop that cannot be set goes on to send')
+  }
+  // each opening of the card's editor is a read of its own
+  assert.ok(x.includes('const key = pk(p), read = ++stopFeeRead.current') && x.includes('if (stopFeeRead.current === read) setStopFee({ key, fee })'), 'a late fee of another opening is taken')
+}
+
+// The dollar token is the chain's. Its name is written in an entry (dollarSymbol), in a chain's
+// pool list, in the testnet's one pool, in up.'s UP / USDG pair's own name, and in the fixed texts; nowhere else
+// in code. The money paths tell it by ADDRESS (hubOf answers 'USD'), and no figure assumes its decimals.
+{
+  const FIXED = new Set(['src/Docs.tsx', 'src/lessons.ts'])
+  for (const f of files) {
+    if (FIXED.has(f) || POOL_FILE.test(f)) continue
+    let c = codeOf(text[f]).replace(/\bUP_USDG_V2\b|\bupUsdgV2\b/g, '')
+    if (f === 'src/net.ts') c = c.replace(/\n  dollarSymbol: 'USDG' as string,/g, '')
+    if (f === 'src/vaultdata.ts') {
+      const row = /export const VAULT_POOLS: VaultPool\[\] = TESTNET_POOL \? \[[\s\S]*?\n\] : OWN\.pools/.exec(c)
+      assert.ok(row, 'the testnet\'s one pool is where it was')
+      c = c.replace(row[0], '')
+    }
+    assert.doesNotMatch(c, /USDG/, `${f} names USDG in code: the dollar token is the entry's`)
+  }
+  const n = text['src/net.ts'], v = text['src/vaultdata.ts']
+  assert.equal((n.match(/\n  dollarToken: /g) ?? []).length, 2, 'each entry has a dollar token')
+  assert.equal((n.match(/\n  dollarSymbol: '[A-Za-z]+' as string,\n  dollarDecimals: \d+ as number,/g) ?? []).length, 2, 'with its symbol and its decimals')
+  assert.ok(n.includes("  dollarToken: '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168' as `0x${string}`,\n  dollarSymbol: 'USDG' as string,\n  dollarDecimals: 6 as number,"), 'Robinhood Chain: USDG, 6 decimals')
+  assert.ok(v.includes("a === DOLLAR.toLowerCase() ? 'USD'"), 'the dollar hub is told by its address')
+  assert.ok(v.includes("const DOLLAR_UNIT = 10 ** DOLLAR_DECIMALS"))
+  // the ETH price and a hub's dollar worth find the WETH / dollar pool by ADDRESS: by symbol a chain whose dollar
+  // token has another name got no ETH price and no dollar value, without an error
+  for (const fn of ['export async function fetchEthPrice', 'export async function fetchHubUsdAt']) {
+    const body = v.slice(v.indexOf(fn), v.indexOf('\n}\n', v.indexOf(fn)))
+    assert.ok(body.length > 100 && !/\bsymbol\b/.test(codeOf(body)), `${fn} reads a token's symbol`)
+  }
+  assert.doesNotMatch(codeOf(text['src/Pools.tsx']), /token[01]\.symbol [!=]== quote/, 'the board\'s "Paired with" compares addresses')
+  // no hub figure divides by a fixed million, however it is written: the three left are up.'s own UP / USDG pair
+  // (twice) and the observed caps' own unit
+  const MILLION = /\b1e6\b|\b1e-6\b|\b1_?000_?000\b(?!_)|10 \*\* -?6\b/g
+  assert.equal((codeOf(v).match(MILLION) ?? []).length, 3, 'a new fixed million in vaultdata.ts')
+  for (const f of ['src/Ibex.tsx', 'src/Pools.tsx', 'src/ZapOutFlow.tsx', 'src/positions.ts']) assert.equal((codeOf(text[f]).match(MILLION) ?? []).length, 0, `a fixed million in ${f}`)
+}
+
 console.log(`chainfacts: all pass (${files.length} files walked)`)

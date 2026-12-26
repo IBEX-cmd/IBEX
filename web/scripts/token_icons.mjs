@@ -1,6 +1,6 @@
 // Token logos for the pool table. Run from web/:  node scripts/token_icons.mjs
 //
-// Reads every pool address in src/vaultdata.ts, asks DexScreener which tokens those pools
+// Reads every pool address in src/chains/robinhood.pools.ts, asks DexScreener which tokens those pools
 // trade and whether it has a logo for them, downloads each MISSING logo at icon size into
 // public/tokens/<lowercase token address>.<ext>, and rewrites src/tokenicons.json (address →
 // path) from the files that are there. A token DexScreener has no logo for is looked up on
@@ -33,7 +33,8 @@ mkdirSync(DIR, { recursive: true })
 const have = () => Object.fromEntries(readdirSync(DIR)
   .filter((f) => /^0x[0-9a-f]{40}\.(png|jpg|webp)$/.test(f)).map((f) => [f.slice(0, 42), `/tokens/${f}`]))
 
-const src = readFileSync('src/vaultdata.ts', 'utf8')
+// the bundled icons are Robinhood Chain's (chainfacts.ts, bundled): its own pool list
+const src = readFileSync('src/chains/robinhood.pools.ts', 'utf8')
 const pools = [...new Set([...src.matchAll(/pool: '(0x[0-9a-fA-F]{40})'/g)].map((m) => m[1]))]
 const tokens = new Map()   // lowercase address → { symbol, image }
 // every listed token, from the pool list itself: a pool DexScreener does not know still gets its

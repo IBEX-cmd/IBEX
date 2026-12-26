@@ -9,6 +9,8 @@ import { DIAMOND, GAS_BANK, OUT_OF_SCOPE, ZAP, ZAP_ROUTERS } from './lib/address
 
 const root = new URL('../web/src/', import.meta.url)
 const net = readFileSync(new URL('net.ts', root), 'utf8'), vd = readFileSync(new URL('vaultdata.ts', root), 'utf8')
+  // the site's pool list is the chain's own file since 2026-12-26: read after vaultdata.ts, so every check below sees both
+  + '\n' + readFileSync(new URL('chains/robinhood.pools.ts', root), 'utf8')
 let n = 0, fails = 0
 const check = (name, ok, detail = '') => { n++; if (!ok) { fails++; console.log(`FAIL  ${name} ${detail}`) } }
 const low = (a) => a.toLowerCase()
@@ -42,7 +44,7 @@ check('the same number of up. and V3 pools', siteIn.length === POOLS.length, `${
 // and its id, which the site computes from a label and the API carries as read from the vault
 const consts = Object.fromEntries([...vd.matchAll(/^const (\w+) = '(0x[0-9a-fA-F]{40})'/gm)].map((m) => [m[1], m[2]]))
 consts.WETH = one(/\n  weth: '(0x[0-9a-fA-F]{40})' as/, net, 'the mainnet weth')
-consts.USDG = one(/\n  usdg: '(0x[0-9a-fA-F]{40})' as/, net, 'the mainnet usdg')
+consts.USDG = one(/\n  dollarToken: '(0x[0-9a-fA-F]{40})' as/, net, 'the mainnet dollar token')
 const FULL = /poolId: pid\('([^']+)'\),\s*\n\s*label: [^\n]*venue: '(\w+)',?[^\n]*\n\s*pool: '(0x[0-9a-fA-F]{40})',\s*\n\s*token0: \{ symbol: '([^']+)', decimals: (\d+), addr: (\w+) \}, token1: \{ symbol: '([^']+)', decimals: (\d+), addr: (\w+) \},\s*\n\s*tickSpacing: (\d+), gauged: (true|false)/g
 const full = new Map([...vd.matchAll(FULL)].map((m) => [low(m[3]), m]))
 // keccak256 of a label, by Foundry's cast (on the Mac; a missing cast stops this script, it does not skip the check)
@@ -171,7 +173,7 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
 // cast's, its calldata too, and the planner answers as the site's own planSellAll over a grid
 {
   const z = await import('./lib/zap_build.js'), b = await import('./lib/build.js')
-  check('the zap is the site\'s', low(ZAP) === low(one(/usdg: [^]*?\n  zap: '(0x[0-9a-fA-F]{40})' as/, net, 'the mainnet zap')))
+  check('the zap is the site\'s', low(ZAP) === low(one(/dollarToken: [^]*?\n  zap: '(0x[0-9a-fA-F]{40})' as/, net, 'the mainnet zap')))
   for (const [v, k] of [['up', 'upRouter'], ['uni', 'uniRouter']]) {
     check(`the ${v} router is the site's`, low(ZAP_ROUTERS[v].router) === low(one(new RegExp(`  ${k}: '(0x[0-9a-fA-F]{40})' as`), net, k)))
     check(`the ${v} router's kind is the site's`, vd.includes(v === 'up' ? "up: { addr: NET.upRouter, kind: IS_TESTNET ? 2 : 1 }" : "uni: { addr: NET.uniRouter, kind: 2 }") && ZAP_ROUTERS[v].kind === (v === 'up' ? 1 : 2))
@@ -214,7 +216,7 @@ check('exactly the two venues have a manager', Object.keys(POSITION_MANAGERS).so
   for (const [id, tick, bps] of [['53', -201000, 300], ['1', 887272, 1000], ['7', 0, 10]]) check(`setStop ${tick} equals cast's calldata`, b.setStopTx({ positionId: id, stopTick: tick, slippageBps: bps }).data === execFileSync('cast', ['calldata', '--', 'setStop(uint256,int24,uint16)', id, String(tick), String(bps)], { encoding: 'utf8' }).trim())
   check('clearing equals cast\'s calldata', b.clearStopTx('53').data === execFileSync('cast', ['calldata', 'setStop(uint256,int24,uint16)', '53', '0', '0'], { encoding: 'utf8' }).trim())
   check('the allowance\'s limits are the site\'s', b.MIN_STOP_BPS === Number(one(/STOP_SLIPPAGE_MIN_BPS = (\d+)/, vd, 'the least allowance')) && b.MAX_STOP_BPS === Number(one(/STOP_SLIPPAGE_MAX_BPS = (\d+)/, vd, 'the most allowance')))
-  check('the site\'s rule for the quote token is the one this was written from', vd.includes("const QUOTE_RANK: Record<string, number> = { USDG: 2, WETH: 1 }") && vd.includes("const quoteRank = (t: { addr: string }) => QUOTE_RANK[hubOf(t) ?? ''] ?? 0")
+  check('the site\'s rule for the quote token is the one this was written from', vd.includes("const QUOTE_RANK: Record<string, number> = { USD: 2, WETH: 1 }") && vd.includes("a === DOLLAR.toLowerCase() ? 'USD'") && low(consts.USDG) === low('0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168') && vd.includes("const quoteRank = (t: { addr: string }) => QUOTE_RANK[hubOf(t) ?? ''] ?? 0")
     && vd.includes('export const quoteInToken0 = (vp: VaultPool): boolean => quoteRank(vp.token0) > quoteRank(vp.token1)'))
   const rank = (a) => (low(a) === low(consts.USDG) ? 2 : low(a) === low(consts.WETH) ? 1 : 0)
   const wrong = POOLS.filter((p) => o.quoteIs0(p) !== rank(p.token0) > rank(p.token1))

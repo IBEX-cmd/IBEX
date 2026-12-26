@@ -4,7 +4,7 @@ import upMark from './assets/up-mark.svg'
 import uniMark from './assets/uniswap-mark.png'
 import { ago, Brand } from './ui'
 import tokenIcons from './tokenicons.json'
-import { fetchListingOpen, fmtApr, fmtNetDay, incomeApr, isCuratedToken, netPctDay, VAULT_POOLS, fetchBandRecs, type BandRecs, type VaultPool, type Venue } from './vaultdata'
+import { DOLLAR_SYMBOL, hubOf, fetchListingOpen, fmtApr, fmtNetDay, incomeApr, isCuratedToken, netPctDay, VAULT_POOLS, fetchBandRecs, type BandRecs, type VaultPool, type Venue } from './vaultdata'
 import { usePools } from './poollist'
 import { FACTS, route } from './chainfacts'
 
@@ -136,7 +136,8 @@ export default function Pools({ onOpen, onHome, pickSim }: {
     if (minApr > 0 && !(b && (incomeApr(b) ?? -Infinity) >= minApr)) return false
     // "Positive" means what the row SHOWS as positive: +0.005 is the smallest figure printed with a plus sign
     if (netMin !== '' && !(b && netOf(vp) >= Number(netMin) && (Number(netMin) > 0 || netOf(vp) >= 0.005))) return false
-    if (quote && vp.token0.symbol !== quote && vp.token1.symbol !== quote) return false
+    // by ADDRESS: the wrapped ETH or the chain's dollar token, not a token that took the name
+    if (quote && hubOf(vp.token0) !== quote && hubOf(vp.token1) !== quote) return false
     if (income && (income === 'emissions') !== vp.gauged) return false
     return true
   }
@@ -226,7 +227,7 @@ export default function Pools({ onOpen, onHome, pickSim }: {
             <select value={quote} onChange={(e) => setQuote(e.target.value)}>
               <option value="">Any</option>
               <option value="WETH">WETH</option>
-              <option value="USDG">USDG</option>
+              <option value="USD">{DOLLAR_SYMBOL}</option>
             </select>
           </label>
           <label>Income

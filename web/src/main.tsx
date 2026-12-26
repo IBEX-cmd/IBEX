@@ -13,7 +13,7 @@ import { captureRef } from './referral'
 import { appViewKey, parseDepositLink, parseWatchLink } from './agentlink'
 import { parseListLink } from './hunt'
 import './index.css'
-import { chainOfHash, FACTS, pathOf, route } from './chainfacts'
+import { chainOfHash, coloursCss, FACTS, pathOf, route } from './chainfacts'
 
 /** Hash routing, no dependency: #/ landing · #/pools board · #/app dashboard
  *  (optionally #/app/<poolId> focused on one pool) · #/positions the wallet's positions · #/docs · #/academy.
@@ -117,5 +117,11 @@ addEventListener('vite:preloadError', () => {
   } catch { return }
   location.reload()
 })
+
+// the page's chain may bring its own accent colours for the app's views: one style rule, written before anything is drawn
+{
+  const css = coloursCss(FACTS)
+  if (css) { const el = document.createElement('style'); el.id = 'chain-colours'; el.textContent = css; document.head.appendChild(el) }
+}
 
 createRoot(document.getElementById('root')!).render(<StrictMode><Boundary><Router /></Boundary><NewVersion /></StrictMode>)

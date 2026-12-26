@@ -15,7 +15,7 @@ import {
 } from './vaultdata'
 import type { ShapeRange } from './shapes'
 import { bandAt, type ReplayBand, type Tf } from './replay'
-import { FACTS } from './chainfacts'
+import { chartColours, FACTS } from './chainfacts'
 /** GeckoTerminal path + how many candles: a day of 5m, two weeks of 1h, half a year of 1d */
 const TF: Record<Tf, { path: string; limit: number }> = {
   '5m': { path: 'minute?aggregate=5', limit: 288 },
@@ -26,6 +26,9 @@ const GECKO = `https://api.geckoterminal.com/api/v2/networks/${FACTS.gecko}/pool
 const REFRESH_MS = 60_000
 
 const GREEN = '#3ddc84', GREEN_DIM = '#1f7a4c', WARN = '#e0b341', RED = '#d95f5f'
+// the band a position holds, its edge lines and tags, and the "now" line follow the page's chain; with none set they are
+// GREEN and GREEN_DIM. Candles, bids and asks, and a limit's sides stay GREEN and RED on every chain.
+const { band: BAND, bandDim: BAND_DIM, bandRgb: BAND_RGB, preview: PREVIEW, previewRgb: PREVIEW_RGB, previewWord: PREVIEW_WORD } = chartColours(FACTS)
 const DIM = '#8b9a92', LINE = '#1e2b25'
 
 interface Candle { time: Time; open: number; high: number; low: number; close: number; volume: number }
@@ -273,7 +276,7 @@ export default function BandChart({ vp, positions, tick, preview, sim, replay }:
       // zoom-out cap (minBarSpacing) are applied in fit(), once candles exist:
       // set on an empty chart, fixed edges throw inside the library's draw loop
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
-      crosshair: { horzLine: { labelBackgroundColor: GREEN_DIM }, vertLine: { labelBackgroundColor: GREEN_DIM } },
+      crosshair: { horzLine: { labelBackgroundColor: BAND_DIM }, vertLine: { labelBackgroundColor: BAND_DIM } },
       // the wheel zooms the chart, always (user, 2026-09-07: the click-first
       // version "moved only a tiny bit"; page scrolling over the chart is the
       // accepted cost). Safe now because zoom-out is capped at 'all candles
@@ -445,7 +448,7 @@ export default function BandChart({ vp, positions, tick, preview, sim, replay }:
   // A shape draws every range: a curve's shells stacked (the core darkest, each
   // shell lighter — alpha follows liquidity density), a bid-ask's bid green and
   // ask red, a limit red (sell) or green (buy), a tail faint grey; a preview
-  // from the deposit form in blue. Edge lines: the band the keeper judges gets
+  // from the deposit form in the chain's preview colour (blue on Robinhood Chain). Edge lines: the band the keeper judges gets
   // max / min; a curve's outermost shell, a bid-ask's second flank and a limit's
   // trigger edge are named as such.
   useEffect(() => {
@@ -465,14 +468,14 @@ export default function BandChart({ vp, positions, tick, preview, sim, replay }:
       lines.current.push(cs.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title }))
     for (const p of positions) {
       const inRange = tick != null && tick >= p.tickLower && tick < p.tickUpper
-      const color = inRange ? GREEN_DIM : WARN
+      const color = inRange ? BAND_DIM : WARN
       const tag = many ? `#${p.id} ` : ''
       // a V1 band, or a V2 spot band (one range, strategy spot): the band and its two
       // edges. Before 2026-09-10 a V2 spot took the flank branch below: a faint red
       // fill as if it were an ask, and no edge lines (user: "band not showing on the
       // chart", the first V2 position).
       if (!p.ranges || p.strategy === STRATEGY_SPOT) {
-        fills.push({ ...edges(p.tickLower, p.tickUpper), fill: inRange ? 'rgba(61,220,132,0.13)' : 'rgba(224,179,65,0.11)' })
+        fills.push({ ...edges(p.tickLower, p.tickUpper), fill: inRange ? `rgba(${BAND_RGB},0.13)` : 'rgba(224,179,65,0.11)' })
         const { lo, hi } = edges(p.tickLower, p.tickUpper)
         line(hi, color, `${tag}max`); line(lo, color, `${tag}min`)
         continue
@@ -498,7 +501,7 @@ export default function BandChart({ vp, positions, tick, preview, sim, replay }:
           const dens = r.weightBps / Math.max(1, r.upper - r.lower)
           const top = Math.max(...shape.map((x) => x.weightBps / Math.max(1, x.upper - x.lower)))
           const a = 0.05 + 0.13 * (dens / top)
-          fills.push({ ...e, fill: inRange ? `rgba(61,220,132,${a.toFixed(3)})` : `rgba(224,179,65,${(a * 0.85).toFixed(3)})` })
+          fills.push({ ...e, fill: inRange ? `rgba(${BAND_RGB},${a.toFixed(3)})` : `rgba(224,179,65,${(a * 0.85).toFixed(3)})` })
         } else {
           // green holds the quote (a bid, a buy of the base); red holds the base (an ask, a sell)
           const green = p.strategy === STRATEGY_LIMIT ? !sellOfBase : isBid(r)
@@ -535,15 +538,15 @@ export default function BandChart({ vp, positions, tick, preview, sim, replay }:
       }
     }
     if (preview && preview.length) {
-      for (const r of preview) fills.push({ ...edges(r.lower, r.upper), fill: `rgba(90,160,255,${(0.05 + 0.09 * r.weightBps / 10_000).toFixed(3)})` })
+      for (const r of preview) fills.push({ ...edges(r.lower, r.upper), fill: `rgba(${PREVIEW_RGB},${(0.05 + 0.09 * r.weightBps / 10_000).toFixed(3)})` })
       const lo = Math.min(...preview.map((r) => r.lower)), hi = Math.max(...preview.map((r) => r.upper))
       const e = edges(lo, hi)
-      line(e.hi, '#5aa0ff', 'preview max', LineStyle.Dashed); line(e.lo, '#5aa0ff', 'preview min', LineStyle.Dashed)
+      line(e.hi, PREVIEW, 'preview max', LineStyle.Dashed); line(e.lo, PREVIEW, 'preview min', LineStyle.Dashed)
     }
     bp.set(fills)
     if (price != null) {
       const inAny = positions.some((p) => tick! >= p.tickLower && tick! < p.tickUpper)
-      line(shownPrice(vp, price), inAny || positions.length === 0 ? GREEN : WARN, 'now', LineStyle.Dotted)
+      line(shownPrice(vp, price), inAny || positions.length === 0 ? BAND : WARN, 'now', LineStyle.Dotted)
     }
   }, [positions, tick, price, dec0, dec1, vp, lastClose, preview])   // lastClose: re-run once candles exist, so the lines land on a scaled chart
 
@@ -606,7 +609,7 @@ export default function BandChart({ vp, positions, tick, preview, sim, replay }:
           )}
         </span>
         <span className="dim">
-          {replayNote ? <span className="warn">{replayNote}</span> : note || <>{priceLabel(vp)} · candles from <a href={`https://www.geckoterminal.com/${FACTS.gecko}/pools/${vp.v4Id ?? vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · bands and price from the chain{preview?.length ? ' · blue: the deposit form\'s shape' : ''}{replay ? ' · light blue: the replayed position\'s bands' : ''}</>}
+          {replayNote ? <span className="warn">{replayNote}</span> : note || <>{priceLabel(vp)} · candles from <a href={`https://www.geckoterminal.com/${FACTS.gecko}/pools/${vp.v4Id ?? vp.pool}`} target="_blank" rel="noreferrer">GeckoTerminal</a> · bands and price from the chain{preview?.length ? ` · ${PREVIEW_WORD}: the deposit form's shape` : ''}{replay ? ' · light blue: the replayed position\'s bands' : ''}</>}
         </span>
       </div>
     </div>

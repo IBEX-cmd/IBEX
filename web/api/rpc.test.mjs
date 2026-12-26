@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 // the vault contracts are built in since V1 was closed out (2026-11-25): the diamond, its
 // gas bank and its StakingManager; V1's are refused
-const { default: handler, validLogsRequest, upstreamBody, upstream, filterIndexed, pathOf, validIndexLog } = await import('./rpc.js')
+const { default: handler, validLogsRequest, upstreamBody, upstream, filterIndexed, pathOf, validIndexLog, relayChainOf, indexName } = await import('./rpc.js')
 
 const VAULT = '0xb5F57050A16fa7054fDf59B241F34ac99B713369'   // the diamond, mixed case on purpose
 const V1_VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
@@ -135,6 +135,23 @@ console.log('pathOf / validIndexLog: ok')
   }
   assert.equal(fetched, 0, 'a request for another chain read the index')
   globalThis.fetch = realFetch
+  // the chain a request is for: none named is the relay's own; two that agree are one; anything else is no chain
+  for (const [u, want] of [['/api/rpc', '4663'], ['/api/rpc?chain=4663', '4663'], ['/api/rpc?chain=4663&chain=4663', '4663'], ['/api/rpc?status=1', '4663'],
+                           ['/api/rpc?chain=1', null], ['/api/rpc?chain=', null], ['/api/rpc?chain=__proto__', null], ['/api/rpc?chain=constructor', null],
+                           ['/api/rpc?chain=toString', null], ['/api/rpc?chain=4663&chain=1', null], ['/api/rpc?chain=1&chain=4663', null], ['/api/rpc?CHAIN=1', '4663']]) {
+    assert.equal(relayChainOf(u), want, `relayChainOf(${u})`)
+  }
+  // each chain's own: another chain's settings take none of this chain's contracts, block or upstream
+  const other = { vaults: new Set(['0x' + '77'.repeat(20)]), earliest: 100, indexPrefix: 'x/', upstreamEnv: 'OTHER_RPC_URL' }
+  assert.match(validLogsRequest(req({ address: VAULT, topics: [CREATED_V2], fromBlock: '0x2a12e83' }), other) ?? '', /not a vault contract/)
+  assert.equal(validLogsRequest(req({ address: '0x' + '77'.repeat(20), topics: [CREATED_V2], fromBlock: '0x64' }), other), null)
+  assert.match(validLogsRequest(req({ address: '0x' + '77'.repeat(20), topics: [CREATED_V2], fromBlock: '0x63' }), other) ?? '', /before the vault/)
+  assert.match(validLogsRequest(req({ address: '0x' + '77'.repeat(20), topics: [CREATED_V2], fromBlock: '0x2a12e83' })) ?? '', /not a vault contract/)
+  // a chain's index file: its prefix in front of the name, as the box publishes it; none for this chain
+  assert.equal(indexName('v2'), 'logs_v2.json')
+  assert.equal(indexName('v2', other), 'x/logs_v2.json')
+  assert.equal(upstream({ LOGS_RPC_URL: 'https://x.example/a' }, other), null)
+  assert.deepEqual(upstream({ OTHER_RPC_URL: 'https://y.example/b' }, other), { url: 'https://y.example/b', headers: {} })
   console.log('handler without upstream: index served, price window 503, another chain refused: ok')
 }
 

@@ -11,6 +11,7 @@
 // directly again.
 import { useSyncExternalStore } from 'react'
 import { createWalletClient, custom, type Abi, type Address, type TransactionReceipt } from 'viem'
+import { onPageNetwork } from './network'
 import { chainOfHash, FACTS } from './chainfacts'
 import { client, robinhoodChain } from './chain'
 import { WC_PROJECT_ID } from './net'
@@ -306,7 +307,7 @@ export async function sendTx(req: {
     // after the transaction it builds on (the panic sell after a deposit, 2026-10-05). The wallet
     // signs with a fixed gas limit and the chain is the judge; a revert is reported below.
     const wcb = createWalletClient({ chain: robinhoodChain, account, transport: custom(p) })
-    const h = await wcb.writeContract({ address: req.address, abi: req.abi, functionName: req.functionName, args: req.args, value: req.value, gas: opts.blindGas } as any)
+    const h = await onPageNetwork(() => wcb.writeContract({ address: req.address, abi: req.abi, functionName: req.functionName, args: req.args, value: req.value, gas: opts.blindGas } as any), () => ensureChain(p), FACTS.name)
     opts?.onSent?.(h)
     const r = await minedReceipt(client, h, 180_000)
     if (r.status !== 'success') throw new Error(`Transaction reverted on-chain (${h.slice(0, 10)}…)`)
@@ -329,7 +330,7 @@ export async function sendTx(req: {
   // the headroom costs nothing. 1.5 times, not 1.3: taking a position out of its gauge has needed 1.4 times an
   // estimate made while the gauge owed it nothing (measured on a fork, 2026-12-16).
   const gas = await client.estimateContractGas({ ...req, account } as any)
-  const hash = await wc.writeContract({ ...(request as any), gas: (gas * 150n) / 100n })
+  const hash = await onPageNetwork(() => wc.writeContract({ ...(request as any), gas: (gas * 150n) / 100n }), () => ensureChain(p), FACTS.name)
   opts?.onSent?.(hash)   // signed and sent: the caller can say it is now waiting on the chain, not the wallet
   // slow inclusion is not failure: thirteen minutes, so a caller (the zap) never re-plans from pre-swap amounts for a
   // swap that mined (gate-2 review 2026-09-07)

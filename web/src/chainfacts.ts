@@ -27,6 +27,45 @@ export type ChainFacts = {
   /** the files shipped with the site itself (the token icons' list, the bundled band recommendations) are this
    *  chain's: they are one chain's, and a page of any other chain reads neither */
   bundled: boolean
+  /** the accent colours of the app's views on this chain's pages, by the names of COLOUR_VARS. Empty: the style
+   *  sheets' own colours, which is Robinhood Chain's look. The Docs, the Academy and the landing page take none. */
+  colours: Readonly<Partial<Record<ColourName, string>>>
+  /** the deposit form's preview on the price chart: its colour, and the word the line under the chart calls it by.
+   *  It must stand apart from the chain's band colour. */
+  preview: { colour: string; word: string }
+}
+
+/** The colours a chain may set, and the style variable each one is. `fill` is a button, a bar or an outline, `onFill`
+ *  the text on it; `accent` is text. The ONE place these variable names are written outside a read in a style sheet. */
+export const COLOUR_VARS = {
+  accent: '--ib-green', accentDim: '--ib-green-dim', fill: '--ib-fill', onFill: '--ib-on-fill', bandEdge: '--ib-band-edge', selBg: '--ib-sel-bg',
+} as const
+export type ColourName = keyof typeof COLOUR_VARS
+
+/** The style rule that gives a chain's pages their colours, or '' when the chain sets none. It names the app's
+ *  views only (.ibex). A name that is not on the list, or a value that is not a plain hex colour, is refused. */
+export const coloursCss = (f: Pick<ChainFacts, 'colours'>): string => {
+  const out: string[] = []
+  for (const [name, value] of Object.entries(f.colours)) {
+    const v = (COLOUR_VARS as Record<string, string | undefined>)[name]
+    if (!v || !Object.prototype.hasOwnProperty.call(COLOUR_VARS, name)) throw new Error(`not a colour a chain may set: ${name}`)
+    if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(value)) throw new Error(`not a hex colour for ${name}`)
+    out.push(`${v}:${value}`)
+  }
+  return out.length ? `.ibex{${out.join(';')}}` : ''
+}
+
+/** The price chart is drawn on a canvas and reads no style sheet, so its band colours come from here (the fill, or the accent where a chain sets no fill, as the style sheet does): the shaded
+ *  band a position holds, the band's edge lines and tags, and the "now" line. With no colours set they are the
+ *  chart's own greens, as they always were. The candles, a bid and an ask, and a limit order's sides are NOT a
+ *  chain's: green and red mean up and down, buy and sell, on every chain. */
+export const chartColours = (f: Pick<ChainFacts, 'colours' | 'preview'>): { band: string; bandDim: string; bandRgb: string; preview: string; previewRgb: string; previewWord: string } => {
+  const band = f.colours.fill ?? f.colours.accent ?? '#3ddc84', bandDim = f.colours.accentDim ?? '#1f7a4c'
+  const preview = f.preview.colour
+  if (![band, bandDim, preview].every((c) => /^#[0-9a-fA-F]{6}$/.test(c))) throw new Error('the chart needs six-digit hex colours')
+  if (!/^[a-z]+( [a-z]+)?$/.test(f.preview.word)) throw new Error('the preview is called by a plain word')
+  const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).join(',')
+  return { band, bandDim, bandRgb: rgb(band), preview, previewRgb: rgb(preview), previewWord: f.preview.word }
 }
 
 const ROBINHOOD: ChainFacts = {
@@ -43,15 +82,26 @@ const ROBINHOOD: ChainFacts = {
   keyPrefix: '',
   gasKeptEth: '0.0003',
   bundled: true,
+  colours: {},
+  preview: { colour: '#5aa0ff', word: 'blue' },
 }
 
 export const CHAIN_FACTS: Record<number, ChainFacts> = { 4663: ROBINHOOD }
 
 /** The chain an address-bar hash names: the ONE reader. The page asks it when it loads, the router at every
  *  change of the address, and sendTx before every send. */
-export const chainOfHash = (hash: string): number => {
-  for (const f of Object.values(CHAIN_FACTS)) if (f.routePrefix && hash.startsWith(`#${f.routePrefix}/`)) return f.id
-  return ROBINHOOD.id   // an address that names no chain is Robinhood Chain's, for good
+export const chainOfHash = (hash: string): number => chainOfHashIn(hash, CHAIN_FACTS, ROBINHOOD.id)
+
+/** Does this hash carry this chain's prefix: the prefix and then a slash, a question mark, or nothing more. So
+ *  '#/x', '#/x/' and '#/x/pools' are prefix '/x', and '#/xy/pools' is not. */
+const hasPrefix = (hash: string, prefix: string): boolean =>
+  !!prefix && hash.startsWith(`#${prefix}`) && ['', '/', '?'].includes(hash.charAt(1 + prefix.length))
+
+/** chainOfHash over any table of chains (the test runs it with more than one): the chain whose prefix the hash
+ *  carries; an address that names no chain is the landing chain's, for good. */
+export const chainOfHashIn = (hash: string, table: Record<number, { id: number; routePrefix: string }>, landing: number): number => {
+  for (const f of Object.values(table)) if (hasPrefix(hash, f.routePrefix)) return f.id
+  return landing
 }
 
 /** The page's chain: chosen ONCE, from the address the page was loaded with, and never changed after. A page is
@@ -63,9 +113,13 @@ export const FACTS: ChainFacts = CHAIN_FACTS[chainOfHash(typeof location === 'un
 export const route = (path: string): string => `#${FACTS.routePrefix}${path}`
 
 /** A hash without a chain's prefix, as the router and the link readers know it: with prefix '/x', '#/x/pools'
- *  is '#/pools'. Robinhood Chain's prefix is '', so its addresses come back as they are. */
-export const stripPrefix = (hash: string, prefix: string): string =>
-  prefix && hash.startsWith(`#${prefix}/`) ? `#${hash.slice(1 + prefix.length)}` : hash
+ *  is '#/pools', and the prefix alone ('#/x') is that chain's first page, '#/'. Robinhood Chain's prefix is '', so
+ *  its addresses come back as they are. */
+export const stripPrefix = (hash: string, prefix: string): string => {
+  if (!hasPrefix(hash, prefix)) return hash
+  const rest = hash.slice(1 + prefix.length)
+  return rest.startsWith('/') ? `#${rest}` : `#/${rest}`
+}
 
 /** The address bar as the page's router reads it: the page's own prefix taken off. */
 export const pathOf = (hash: string): string => stripPrefix(hash, FACTS.routePrefix)

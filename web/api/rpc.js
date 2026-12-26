@@ -78,11 +78,25 @@ const VAULT_CONTRACTS = new Set([
 // not with the number of IPs an abuser can bring
 const GLOBAL_PER_WINDOW = 1000
 const RELAY_CHAIN = '4663'
+// Each chain the relay serves, with what is that chain's own: the contracts whose events may be asked, the block
+// nothing is asked before, the name its index file carries in the Blob store, and the setting that holds its
+// upstream node. RELAY_CHAIN is the chain of a request that names none. A chain that is not here is refused.
+const RELAY = {
+  [RELAY_CHAIN]: { vaults: VAULT_CONTRACTS, earliest: EARLIEST_BLOCK, indexPrefix: '', upstreamEnv: 'LOGS_RPC_URL' },
+}
+/** The chain a request is for: the one it names, RELAY_CHAIN when it names none; null when it names a chain
+ *  this relay does not serve, or two different ones. */
+export function relayChainOf(url) {
+  let named
+  try { named = new URL(String(url || ''), 'http://x').searchParams.getAll('chain') } catch { return null }
+  const chain = named.length ? named[0] : RELAY_CHAIN
+  return named.every((c) => c === chain) && Object.hasOwn(RELAY, chain) ? chain : null
+}
 export const maxDuration = 20   // Vercel: a hung upstream must not hold the function for minutes
 // a dashboard load is ~10-20 queries (the limiter itself: lib/throttle.js)
 const throttled = makeThrottle({ perWindow: 120, globalPerWindow: GLOBAL_PER_WINDOW })
 
-export function validLogsRequest(body) {
+export function validLogsRequest(body, cfg = RELAY[RELAY_CHAIN]) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'one request at a time'
   if (body.jsonrpc !== '2.0' || body.method !== 'eth_getLogs') return 'eth_getLogs only'
   const f = Array.isArray(body.params) && body.params.length === 1 ? body.params[0] : null
@@ -92,7 +106,7 @@ export function validLogsRequest(body) {
     const v = f[k]
     if (v !== undefined && v !== 'latest' && !(typeof v === 'string' && HEX.test(v))) return `${k}: hex or latest`
   }
-  if (typeof f.fromBlock === 'string' && f.fromBlock !== 'latest' && parseInt(f.fromBlock, 16) < EARLIEST_BLOCK) return 'fromBlock: before the vault'
+  if (typeof f.fromBlock === 'string' && f.fromBlock !== 'latest' && parseInt(f.fromBlock, 16) < cfg.earliest) return 'fromBlock: before the vault'
   if (f.fromBlock === undefined) return 'fromBlock required'
   if (f.blockHash !== undefined) return 'no blockHash'
   // every dashboard query names its event: an unfiltered scan of a busy pool
@@ -107,7 +121,7 @@ export function validLogsRequest(body) {
     if (f.fromBlock === 'latest') return 'fromBlock: a block number for price queries'
     const span = parseInt(f.toBlock, 16) - parseInt(f.fromBlock, 16)
     if (!(span >= 0 && span <= MAX_PRICE_SPAN)) return `price window: at most ${MAX_PRICE_SPAN} blocks`
-  } else if (!VAULT_CONTRACTS.has(f.address.toLowerCase())) {
+  } else if (!cfg.vaults.has(f.address.toLowerCase())) {
     return 'address: not a vault contract for this event'
   }
   for (const t of f.topics) {
@@ -151,13 +165,20 @@ const indexCache = new Map()   // kind -> { at, etag, file, p: Promise<file | nu
 function usable(file) {
   return file && Date.now() / 1000 - file.generated <= INDEX_HARD_S ? file : null
 }
-async function indexFile(kind) {
+/** The name a chain's index file has in the Blob store: the chain's prefix IN FRONT, as the box writes it
+ *  (blob_path in up_keeper/chains.py: prefix + "logs_v2.json"). */
+export function indexName(kind, cfg = RELAY[RELAY_CHAIN]) {
+  return `${cfg.indexPrefix}logs_${kind}.json`
+}
+async function indexFile(kindOf, cfg = RELAY[RELAY_CHAIN]) {
+  // a chain's file has its own name and its own place in the cache: one chain's index never answers for another
+  const name = indexName(kindOf, cfg), kind = name
   const hit = indexCache.get(kind)
   if (hit && Date.now() - hit.at < INDEX_TTL_MS) return hit.p
   const prev = hit?.file || null, etag = hit?.etag || null
   const p = (async () => {
     try {
-      const r = await fetch(`${INDEX_BASE}logs_${kind}.json?t=${Math.floor(Date.now() / INDEX_TTL_MS)}`,
+      const r = await fetch(`${INDEX_BASE}${name}?t=${Math.floor(Date.now() / INDEX_TTL_MS)}`,
         { signal: AbortSignal.timeout(4_000), headers: etag ? { 'if-none-match': etag } : {} })
       let file = prev
       if (r.status !== 304) {
@@ -171,7 +192,7 @@ async function indexFile(kind) {
         // old-looking file is fetched once more before it is trusted (sixth pass 2026-09-17).
         if (Date.now() / 1000 - j.generated > 1800) {
           try {
-            const r2 = await fetch(`${INDEX_BASE}logs_${kind}.json`, { signal: AbortSignal.timeout(4_000), cache: 'no-store' })
+            const r2 = await fetch(`${INDEX_BASE}${name}`, { signal: AbortSignal.timeout(4_000), cache: 'no-store' })
             if (r2.ok) {
               const j2 = await r2.json()
               if (j2 && Array.isArray(j2.logs) && typeof j2.generated === 'number' && Array.isArray(j2.contracts) && j2.generated > j.generated) { fresh = j2; freshEtag = r2.headers.get('etag') }
@@ -230,8 +251,8 @@ export function pathOf(url) {
   try { return new URL(String(url || ''), 'http://x').pathname } catch { return '' }
 }
 
-export function upstream(env) {
-  const u = String(env.LOGS_RPC_URL || '').trim()
+export function upstream(env, cfg = RELAY[RELAY_CHAIN]) {
+  const u = String(env[cfg.upstreamEnv] || '').trim()
   return u && u.startsWith('https://') ? { url: u, headers: {} } : null
 }
 
@@ -243,14 +264,15 @@ export default async function handler(req, res) {
   // One chain's relay: its vault set and its index are that chain's. A request that names another chain is refused
   // before anything is read, so another chain's page is never answered with this chain's history or index head.
   // No chain named = this one, as the site has always asked.
-  const named = new URL(String(req.url || ''), 'http://x').searchParams.getAll('chain')
-  if (named.some((c) => c !== RELAY_CHAIN)) return res.status(400).json({ error: `this relay serves chain ${RELAY_CHAIN}` })
+  const chain = relayChainOf(req.url)
+  if (chain === null) return res.status(400).json({ error: `this relay serves chain ${Object.keys(RELAY).join(', ')}` })
+  const cfg = RELAY[chain]
   // GET ?status: how far the served history runs, so the client can say "as of
   // block N" when the index is behind instead of showing a short history as
   // complete (sixth pass 2026-09-17, M3). Public chain metadata, cheap: the
   // cached files only.
   if (req.method === 'GET' && new URL(String(req.url || ''), 'http://x').searchParams.has('status')) {
-    const v2 = await indexFile('v2')
+    const v2 = await indexFile('v2', cfg)
     res.setHeader('cache-control', 'no-store')
     return res.status(200).json({
       v2: v2 ? { head: v2.head ?? null, generated: v2.generated } : null,
@@ -264,11 +286,11 @@ export default async function handler(req, res) {
   if (throttled(ip)) return res.status(429).json({ error: 'slow down' })
   if (+(req.headers['content-length'] || 0) > MAX_BODY) return res.status(413).json({ error: 'too large' })
   const body = req.body
-  const bad = validLogsRequest(body)
+  const bad = validLogsRequest(body, cfg)
   if (bad) return res.status(400).json({ error: bad })
   const f = body.params[0]
   if (!PRICE_TOPICS.has(f.topics[0].toLowerCase())) {
-    const idx = await indexFile('v2')
+    const idx = await indexFile('v2', cfg)
     // only for contracts the file names: a contract in the allowlist but not yet
     // indexed must go upstream, not get an empty answer (review 2026-09-11)
     if (idx && idx.contracts.includes(f.address.toLowerCase())) {
@@ -280,7 +302,7 @@ export default async function handler(req, res) {
   }
   // the index answers first (above), so "not configured" only refuses what would
   // have gone upstream: price windows and contracts the index does not carry yet
-  const up = upstream(process.env)
+  const up = upstream(process.env, cfg)
   if (!up) return res.status(503).json({ error: 'relay not configured' })
   // a thrown fetch (DNS, reset, the redirect:'error' path) or a hung socket
   // becomes the same JSON-RPC error the client already handles, instead of a

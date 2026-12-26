@@ -73,7 +73,7 @@ export interface ReferralStats {
 }
 
 const TOKENS: Record<string, { symbol: string; decimals: number }> = (() => {
-  const m: Record<string, { symbol: string; decimals: number }> = { [UP_TOKEN.toLowerCase()]: { symbol: 'UP', decimals: 18 } }
+  const m: Record<string, { symbol: string; decimals: number }> = UP_TOKEN ? { [UP_TOKEN.toLowerCase()]: { symbol: 'UP', decimals: 18 } } : {}
   for (const p of VAULT_POOLS) for (const t of [p.token0, p.token1]) m[t.addr.toLowerCase()] = { symbol: t.symbol, decimals: t.decimals }
   return m
 })()

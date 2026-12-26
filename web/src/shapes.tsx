@@ -173,7 +173,7 @@ export function ShapeGlyph({ strategy, shells = 3, sell = false, ranges, width =
     <svg className="glyph" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       {bars.map((b, i) => (
         <rect key={i} x={(flip ? width - b.x1 : b.x0) + 0.5} y={height - b.h} width={Math.max(1, b.x1 - b.x0 - 1)} height={b.h}
-          fill={b.faint ? 'var(--ib-dim, #8b9a92)' : b.red ? 'var(--ib-red, #d95f5f)' : 'var(--ib-green, #3ddc84)'}
+          fill={b.faint ? 'var(--ib-dim, #8b9a92)' : b.red ? 'var(--ib-red, #d95f5f)' : 'var(--ib-fill, var(--ib-green, #3ddc84))'}
           opacity={b.faint ? 0.35 : 0.8} rx={1} />
       ))}
       {!ranges && <line x1={mid} x2={mid} y1={0} y2={height} stroke="var(--ib-dim, #8b9a92)" strokeDasharray="2 2" opacity={0.7} />}

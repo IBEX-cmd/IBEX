@@ -55,20 +55,23 @@ const TESTNET_NET = {
   zapV4: null as `0x${string}` | null,
   v4Quoter: null as `0x${string}` | null,
   weth: TESTNET.weth as `0x${string}`,
-  usdg: TESTNET.usdg as `0x${string}`,
+  // the chain's dollar token: what a dollar figure is counted in, and the quote of its dollar pools
+  dollarToken: TESTNET.usdg as `0x${string}`,
+  dollarSymbol: 'USDG' as string,
+  dollarDecimals: 6 as number,
   uniNfpm: TESTNET.uniNfpm as `0x${string}`,
   // no up. protocol on testnet; the up-lane consts fall back to harmless
   // stand-ins (the ops page and UP pricing are mainnet-only surfaces)
-  upNfpm: TESTNET.uniNfpm as `0x${string}`,
-  upToken: '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as `0x${string}`,
+  upNfpm: TESTNET.uniNfpm as `0x${string}` | null,
+  upToken: '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as `0x${string}` | null,
   ibexToken: null as `0x${string}` | null,
   uniRouter: TESTNET.router02 as `0x${string}`,
-  upRouter: TESTNET.router02 as `0x${string}`,
+  upRouter: TESTNET.router02 as `0x${string}` | null,
   voter: null as `0x${string}` | null,
   // mainnet's, as before these moved here: the testnet lists no public pool and prices nothing in UP
-  upAdapter: '0x42e6f1C48e3581998609E368CC4CF2e62c72558f' as `0x${string}`,
+  upAdapter: '0x42e6f1C48e3581998609E368CC4CF2e62c72558f' as `0x${string}` | null,
   uniAdapter: '0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1' as `0x${string}`,
-  upUsdgV2: '0x87086329B677c94dF4dA5DFE9a8DA90C73c535bf' as `0x${string}`,
+  upUsdgV2: '0x87086329B677c94dF4dA5DFE9a8DA90C73c535bf' as `0x${string}` | null,
   v4Posm: null as `0x${string}` | null,
   v4Adapter: null as `0x${string}` | null,
   v4HookAdapter: null as `0x${string}` | null,
@@ -96,21 +99,23 @@ const ROBINHOOD = {
   zapV4: '0x4CDE7005966f9988C021DAD2e591Ba94c7D11345' as `0x${string}` | null,
   v4Quoter: '0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94' as `0x${string}` | null,
   weth: '0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73' as `0x${string}`,
-  usdg: '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168' as `0x${string}`,
+  dollarToken: '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168' as `0x${string}`,
+  dollarSymbol: 'USDG' as string,
+  dollarDecimals: 6 as number,
   uniNfpm: '0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3' as `0x${string}`,
-  upNfpm: '0x07F44c47743A2f36414A82b9F558ECFCf0EEdCEf' as `0x${string}`,
-  upToken: '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as `0x${string}`,
+  upNfpm: '0x07F44c47743A2f36414A82b9F558ECFCf0EEdCEf' as `0x${string}` | null,
+  upToken: '0x57C0E45cB534413D1C20A4240955d6bB250BB4F1' as `0x${string}` | null,
   // the project's own token on this chain (in a community pool only, so on no curated list); null where there is none
   ibexToken: '0xcc802555c727f5a259509ea865e65585b5131547' as `0x${string}` | null,
   uniRouter: '0xCaf681a66D020601342297493863E78C959E5cb2' as `0x${string}`,
-  upRouter: '0xC062b870E813fcA720f1e002c234369Ab3aB9415' as `0x${string}`,
+  upRouter: '0xC062b870E813fcA720f1e002c234369Ab3aB9415' as `0x${string}` | null,
   // up. protocol Voter — maps pool -> gauge for the pending-rewards read
   voter: '0x7F749fDD351C1Ceed82d76d7699CB631Eb8332a7' as `0x${string}` | null,
   // the venues' position adapters: the address a public listing names, and how a community pool's venue is told
-  upAdapter: '0x42e6f1C48e3581998609E368CC4CF2e62c72558f' as `0x${string}`,
+  upAdapter: '0x42e6f1C48e3581998609E368CC4CF2e62c72558f' as `0x${string}` | null,
   uniAdapter: '0xC0BE610B9FD0c20aBF83868F8B969Cc5F93BE5d1' as `0x${string}`,
   // the up. V2 pair UP / USDG, which prices UP
-  upUsdgV2: '0x87086329B677c94dF4dA5DFE9a8DA90C73c535bf' as `0x${string}`,
+  upUsdgV2: '0x87086329B677c94dF4dA5DFE9a8DA90C73c535bf' as `0x${string}` | null,
   // Uniswap V4: the PositionManager. The V4 paths of the app run only for a pool entry of venue 'v4' (vaultdata.ts)
   v4Posm: '0x58daec3116aae6D93017bAAea7749052E8a04fA7' as `0x${string}` | null,
   // IBEX's position adapter for Uniswap V4: the venue a public V4 listing names, and how a community pool is told to be a V4 pool

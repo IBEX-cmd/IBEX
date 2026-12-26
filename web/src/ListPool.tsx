@@ -72,7 +72,12 @@ const LIST_ABI = [
 
 const VENUE_NAME: Record<Venue, string> = { up: 'up.', uni: 'Uniswap V3', v4: 'Uniswap V4' }
 /** the adapter a listing names: a V4 pool carries its own (one of IBEX's three V4 adapters); the other venues have one each */
-const adapterOf = (f: { venue: Venue; v4?: { adapter: `0x${string}` } }): `0x${string}` => (f.v4 ? f.v4.adapter : VENUE_ADAPTER[f.venue as V3Venue])
+const adapterOf = (f: { venue: Venue; v4?: { adapter: `0x${string}` } }): `0x${string}` => {
+  const a = f.v4 ? f.v4.adapter : VENUE_ADAPTER[f.venue as V3Venue]
+  // a pool is found only through its venue's adapter, so this cannot happen; it must never answer an address it does not have
+  if (!a) throw new Error('this venue has no adapter on this chain')
+  return a
+}
 
 /** A refusal in plain words. The names are ListingFacet's errors. */
 function refusal(e: unknown, secondAdapter = false): string {
@@ -133,18 +138,20 @@ async function lookUp(pool: `0x${string}`): Promise<Look> {
     }
     const a = t0.result as `0x${string}`, b = t1.result as `0x${string}`
     // the vault names a pool by the venue's own key: the fee tier on Uniswap V3, the tick spacing on up.
-    const tries: { venue: V3Venue; key: number }[] = [{ venue: 'up', key: Number(spacing.result) }]
-    if (fee.status === 'success') tries.push({ venue: 'uni', key: Number(fee.result) })
+    // each venue the page's chain has, with its own adapter: up. first, as ever
+    const tries: { venue: V3Venue; key: number; adapter: `0x${string}` }[] = []
+    if (VENUE_ADAPTER.up) tries.push({ venue: 'up', key: Number(spacing.result), adapter: VENUE_ADAPTER.up })
+    if (fee.status === 'success') tries.push({ venue: 'uni', key: Number(fee.result), adapter: VENUE_ADAPTER.uni })
     const got = await client.multicall({
-      contracts: tries.map((t) => ({ address: VENUE_ADAPTER[t.venue], abi: ADAPTER_ABI, functionName: 'getPool', args: [a, b, t.key] } as const)),
+      contracts: tries.map((t) => ({ address: t.adapter, abi: ADAPTER_ABI, functionName: 'getPool', args: [a, b, t.key] } as const)),
       allowFailure: true,
     })
     const hit = tries.find((_, i) => got[i].status === 'success' && String(got[i].result).toLowerCase() === pool.toLowerCase())
     if (!hit) return { state: 'no', why: NOT_A_POOL }
     const [open, id] = await client.multicall({
       contracts: [
-        { address: VAULT2, abi: LISTING_ABI, functionName: 'listingVenue', args: [VENUE_ADAPTER[hit.venue]] },
-        { address: VAULT2, abi: LISTING_ABI, functionName: 'poolIdOf', args: [VENUE_ADAPTER[hit.venue], pool] },
+        { address: VAULT2, abi: LISTING_ABI, functionName: 'listingVenue', args: [hit.adapter] },
+        { address: VAULT2, abi: LISTING_ABI, functionName: 'poolIdOf', args: [hit.adapter, pool] },
       ],
       allowFailure: false,
     })

@@ -107,6 +107,11 @@ eq(rowName({ address: A(55), symbol: 'TOK', known: true }, k), { symbol: 'TOK', 
   // the listing form: the tick names the amount, an up. pool's line names its fee
   has(lp, "and I understand the {terms.fee > 0n ? `${fmtEth(terms.fee)} ETH ` : ''}fee is not refunded", 'the tick no longer names the fee')
   has(lp, "...(hit.venue === 'up' ? { upFee: Number(fee.result) } : {})", "the lookup no longer carries an up. pool's fee")
+  has(page, `        {rows.some((r) => r.twoDay) && (
+          <div className="pempty dim hotnote">
+            † The newest daily reading behind this figure covers two days, counted as one day&apos;s average: one daily reading was missed.
+          </div>
+        )}`, "the dagger's footnote, its condition or its wording changed, or it is hidden where the dagger shows")
   has(page, "v >= 999.5e6 ? '>$1B' : v >= 999_500 ?", 'a huge liquidity is no longer printed in a bounded form')
   has(lp, "` · tick spacing ${found.key}${found.upFee != null ? ` · fee ${found.upFee / 10000}%` : ''}`", "an up. pool's line no longer names its fee")
   has(page, `        {rows.some((r) => r.liquidityHubOnly) && (

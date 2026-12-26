@@ -24,6 +24,8 @@ import { endTokenChoices } from './zapout'
 import { closeIntoOne, PendingSales } from './ZapOutFlow'
 import { TxReplaced } from './replaced'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, TRACK_GAS, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
+import { WrongNetwork } from './network'
+import { allowanceUnderFee, type PoolFee } from './stopfee'
 import { AccountChanged, confirmedTxs, connect, disconnect, errText, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
@@ -800,8 +802,16 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     : marketTick !== null && (contractSell ? stopTick >= marketTick : stopTick <= marketTick)
       ? 'The stop must also sit below the market price of these tokens'
     : !Number.isFinite(stopSlipBps) || stopSlipBps < STOP_SLIPPAGE_MIN_BPS || stopSlipBps > STOP_SLIPPAGE_MAX_BPS ? 'The allowance is 0.1% to 10%'
+    // on up. and Uniswap V3 an allowance that is not more than the pool's swap fee could never be met (stopfee.ts)
+    : vp.venue !== 'v4' ? (allowanceUnderFee(stopSlipBps, pool.feePips) || null)
     : null
-  const stopOn = stopsHere && shape === STRATEGY_LIMIT && sell && stopPrice !== '' && !stopWrong && stopTick !== null
+  // not before the pool has been read: until then nothing about the stop has been judged, its allowance against
+  // the pool's fee included (the Checker's nit at 04412f8), and the order waits as the panic sell's deposit does
+  const stopOn = stopsHere && shape === STRATEGY_LIMIT && sell && stopPrice !== '' && !stopWrong && stopTick !== null && !!pool
+  const stopWhy = stopWrong ?? (pool ? null : 'The pool price has not loaded yet; wait a moment')
+  // a stop that is typed and cannot be set HOLDS the order: placed without it, the order would go out with no stop
+  // and no word (the Checker's LOW at 840ac56; the panic sell has held its deposit the same way since 2026-10-05)
+  const stopHeld = stopsHere && shape === STRATEGY_LIMIT && sell && stopPrice !== '' && !stopOn
   useEffect(() => { if (!expert) setShape(STRATEGY_SPOT) }, [expert])
   // an observed pool takes plain bands only: no curve, bid-ask or limit order (the owner's decisions of 2026-12-06,
   // design_v4_price_observer.md section 6). A site rule: nothing on chain refuses them
@@ -931,6 +941,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       ? `The panic sell must sit below the band — its lower edge is ${fmtShown(panicEdge!)} ${priceLabel(vp)}; ${panicSuggest} would be ${panicPctOk ? Number(panicPct) : 10}% under it`
     : marketTick !== null && (inv ? panicTick <= marketTick : panicTick >= marketTick)
       ? 'The panic sell must also sit below the market price of these tokens'
+    // its allowance is fixed (STOP_DEFAULT_BPS): a pool whose swap fee is that much or more could never sell it (stopfee.ts)
+    : vp.venue !== 'v4' && pool ? (allowanceUnderFee(STOP_DEFAULT_BPS, pool.feePips) || null)
     : null
   const panicOn = stopsHere && shape === STRATEGY_SPOT && panicPrice !== '' && !panicWrong && panicTick !== null
   // simple mode keeps a 0.1% floor as a typo guard; expert mode goes down to the
@@ -1215,6 +1227,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       : 'Swap · confirm in your wallet')
     let swapRcpt: TransactionReceipt | undefined
     const venue = swapPool.venue === 'v4' ? null : ZAP_ROUTER[swapPool.venue]
+    // a pool of a venue the page's chain does not have cannot be on its list: never a call with no router
+    if (!own && !venue) throw new Error('This venue has no swap route on this chain. Nothing was sent.')
     const hash = await sendTx(own ? {
       address: zap, abi: ZAP_V4_ABI, functionName: 'zap',
       args: [own.key, own.sellToken0, own.amountIn, own.amountIn, own.minOut, own.sqrtLimit, deadline],
@@ -1279,7 +1293,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     // silence (owner, 2026-10-05: a ticked box, a deposit, no stop and no message). Nothing
     // has been sent at this point.
     if (stopsHere && shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '') && !panicOn) {
-      throw new Error(`The panic sell is ticked but not set. ${panicWrong ?? (!panicPctOk ? 'Its percentage must be 1 to 90' : 'The pool price has not loaded yet; wait a moment')}. Fix it or untick the box, then deposit again. Nothing was sent.`)
+      throw new Error(`The panic sell is ticked but not set. ${(panicWrong ?? (!panicPctOk ? 'Its percentage must be 1 to 90' : 'The pool price has not loaded yet; wait a moment')).replace(/\.$/, '')}. Fix it or untick the box, then deposit again. Nothing was sent.`)
     }
     console.info(`deposit mode=${mode} panicOn=${panicOn} panicAuto=${panicAuto} panicPrice=${panicPrice || '(empty)'} panicTick=${panicTick} pct=${panicPct} expert=${expert} shape=${shape}`)
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
@@ -1425,6 +1439,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           // the account was switched after the deposit: final, and said in its own words (the general
           // sentence is cut at 80 characters below and says "nothing more was sent" after a deposit that was)
           if (e instanceof AccountChanged) throw new Error('Deposited, but the panic sell was not set because your wallet account changed. Switch back and set it from the card.')
+          // the wallet left the page's network and did not come back (sendTx has asked for the switch once more already):
+          // final at the first such refusal, as the account's, and in its own words for the same two reasons
+          if (e instanceof WrongNetwork) throw new Error(`Deposited, but the panic sell was not set because your wallet is on another network. Switch it to ${FACTS.name} and set it from the card.`)
           const said = shapeRefusal(e)
           const declined = isUserRejection(e)
           // a stop refusal, the user's own no, or a transaction already sent is final; anything
@@ -1444,6 +1461,9 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
    *  mint at today's price decides the real split; what the shape cannot hold
    *  comes straight back in the same transaction. */
   const submitShape = () => { if (nudge()) return; return run('Depositing', async (step) => {
+    // the button is off while a typed stop cannot be set; should a press get here all the same, nothing is sent
+    // (the owner's approved wording, 2026-12-26)
+    if (stopHeld) throw new Error(`The stop is typed but not set. ${(stopWhy ?? 'Enter the stop as a price').replace(/\.$/, '')}. Fix it or clear its price, then place the order again. Nothing was sent.`)
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
     await refuseEarly(VAULT2!)
     await payReads(step)
@@ -1795,7 +1815,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               </>
             )}
           </div>
-          {stopWrong && <div className="wrapnote">{stopWrong}</div>}
+          {/* only where the stop's boxes are: a stop left in them says nothing on a buy order, a curve or a bid-ask */}
+          {stopHeld && stopWhy && <div className="wrapnote">{stopWhy}</div>}
           {curveTooWide && (
             <div className="wrapnote">
               The outermost shell ({(effWidth * 2 ** (shells - 1) / 100).toFixed(0)}%) is wider than the vault allows —
@@ -2003,7 +2024,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       )}
       {shape !== STRATEGY_SPOT ? (
         <div className="deprow">
-          <button className="act primaryact" disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || !!busy} onClick={submitShape}>
+          <button className="act primaryact" disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || stopHeld || !!busy} onClick={submitShape}>
             {shape === STRATEGY_LIMIT ? `Place ${sell ? 'sell' : 'buy'} order` : `Deposit ${shapeName(shape).toLowerCase()}`}
           </button>
           <span className="dim depnote">
@@ -3038,7 +3059,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps, fig, carry
   // the same figures in dollars: the token1 amounts times dollars-per-token1,
   // so each dollar figure says exactly what the token1 figure beside it says
   // (skipped on a USDG-quoted pool, where the token1 figures already are dollars)
-  const dollars = hubOf(vp.token1) === 'USDG' ? null : usd1
+  const dollars = hubOf(vp.token1) === 'USD' ? null : usd1
   const heldUsd = dollars != null ? held * dollars : null
   const nowUsd = dollars != null ? now * dollars : null
   const diffUsd = heldUsd != null && nowUsd != null ? nowUsd - heldUsd : null
@@ -3140,7 +3161,7 @@ function PnlPanel({ p, vp, tick, upPrice, usd1, ethUsd, net, exitBps, fig, carry
  *  side at all (YARD/STONKBROKER) — either way no dollar figure is shown. */
 function quoteUsd(vp: VaultPool, price: number, upPrice: number | null, ethUsd: number | null): number | null {
   // a hub by its ADDRESS: a token that merely calls itself USDG is not worth a dollar
-  const hub = (t: { addr: string }) => { const h = hubOf(t); return h === 'USDG' ? 1 : h === 'WETH' ? ethUsd : h === 'UP' ? upPrice : null }
+  const hub = (t: { addr: string }) => { const h = hubOf(t); return h === 'USD' ? 1 : h === 'WETH' ? ethUsd : h === 'UP' ? upPrice : null }
   const q = hub(vp.token1)
   if (q != null) return q
   const b = hub(vp.token0)
@@ -3519,6 +3540,9 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
   const [endTok, setEndTok] = useState<Record<string, string>>({})
   // a limit order's stop, edited on its card (cut 2026-10-03): price in the shown orientation, allowance in %
   const [stopEdit, setStopEdit] = useState<{ key: string; price: string; slip: string } | null>(null)
+  // the swap fee of the pool whose stop is being edited, read when the editor opens (up. and Uniswap V3; stopfee.ts)
+  const [stopFee, setStopFee] = useState<{ key: string; fee: PoolFee } | null>(null)
+  const stopFeeRead = useRef(0)   // each opening of the editor is a read of its own: a late answer of an earlier one is dropped
   const [pnlOpen, setPnlOpen] = useState<string | null>(null)
   const [tank2, setTank2] = useState<{ balance: bigint; floor: bigint; active: boolean } | null>(null)
   // the deposit form's shape, drawn on the pool's chart before it is signed
@@ -4448,6 +4472,19 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                                   const edge = shownPrice(vp, tickToPrice(edgeTick, vp.token0.decimals, vp.token1.decimals)) * 0.9
                                   const prefill = spot && !p.stop && edge > 0 ? edge.toFixed(pricePrecision(edge)) : ''
                                   setStopEdit({ key: pk(p), price: p.stop ? shownAt(p.stop.tick) : prefill, slip: p.stop ? String(p.stop.slippageBps / 100) : String(STOP_DEFAULT_BPS / 100) })
+                                  if (vp.venue !== 'v4') {
+                                    const key = pk(p), read = ++stopFeeRead.current
+                                    setStopFee({ key, fee: null })
+                                    // three tries, three seconds apart, before the line that says it could not be read
+                                    void (async () => {
+                                      let fee: PoolFee = 'unread'
+                                      for (let i = 0; i < 3 && fee === 'unread' && stopFeeRead.current === read; i++) {
+                                        if (i) await new Promise((r) => setTimeout(r, 3000))
+                                        fee = await fetchZapPoolState(vp).then((s) => s ? s.feePips : 'unread' as const, () => 'unread' as const)
+                                      }
+                                      if (stopFeeRead.current === read) setStopFee({ key, fee })
+                                    })()
+                                  }
                                 }}>{p.stop ? `Edit ${word}` : `Set ${word}`}</button>
                               {p.stop && <button className="act ghosted" disabled={!!busy}
                                 onClick={() => run(`Removing the ${word} on #${p.id}`, () => sendTx({ ...VAULT2_TARGET, functionName: 'setStop', args: [p.id, 0, 0] }))}>Remove {word}</button>}
@@ -4458,7 +4495,11 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                           // a limit order: beyond the order on its far side; a band: below it in the shown
                           // orientation (which is above it in ticks when the quote is token0)
                           const beyond = t !== null && (spot ? (inv ? t > p.tickUpper : t < p.tickLower) : p.sellSide ? t < p.tickLower : t > p.tickUpper)
-                          const ok = beyond && bps >= STOP_SLIPPAGE_MIN_BPS && bps <= STOP_SLIPPAGE_MAX_BPS
+                          const inRange = bps >= STOP_SLIPPAGE_MIN_BPS && bps <= STOP_SLIPPAGE_MAX_BPS
+                          // up. and Uniswap V3: not saved while the allowance is not more than the pool's swap fee,
+                          // nor before that fee is known (stopfee.ts)
+                          const feeWhy = vp.venue === 'v4' ? null : allowanceUnderFee(bps, stopFee && stopFee.key === pk(p) ? stopFee.fee : null)
+                          const ok = beyond && inRange && feeWhy === null
                           // why the button is off, said next to it — a tooltip alone left the owner
                           // guessing (2026-10-03: a panic sell typed inside the band)
                           const why = ok ? null
@@ -4467,7 +4508,8 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                             : !beyond ? (spot
                                 ? `Below the band — its lower edge is ${shownAt(inv ? p.tickUpper : p.tickLower)}`
                                 : `Beyond the order on its far side from the fill — past ${shownAt(p.sellSide ? p.tickLower : p.tickUpper)}`)
-                            : 'The allowance is 0.1% to 10%'
+                            : !inRange ? 'The allowance is 0.1% to 10%'
+                            : feeWhy || null
                           return (
                             <span className="stopedit">
                               <span className="dim">Sell {spot ? 'everything' : ''} to {out} if the price falls to</span>

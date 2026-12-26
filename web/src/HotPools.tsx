@@ -14,8 +14,8 @@ import { HUNT_FILE, readHuntFile, shareShown, rowName, showable, type HuntFile, 
 const VENUE = { up: { label: 'up.', mark: upMark }, uni: { label: 'Uniswap V3', mark: uniMark } } as const
 const DEXSCREENER = FACTS.dexscreener
 const EXPLORER = FACTS.scan
-// a token's issuer can make an own-priced liquidity any size (design_hunt.md 3.3): past a billion the cell says
-// only that, never a number that runs across the row
+// a token's issuer can make an own-priced liquidity any size (design_hunt.md 3.3): from 999.5 million up the cell
+// says only ">$1B", never a number that runs across the row
 const fmtUsd = (v: number | null) =>
   v == null ? '—' : v >= 999.5e6 ? '>$1B' : v >= 999_500 ? `$${(v / 1e6).toFixed(v >= 9.95e6 ? 0 : 1)}M`
     : v >= 1000 ? `$${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` : `$${Math.round(v)}`
@@ -61,17 +61,12 @@ export default function HotPools({ onHome }: { onHome: () => void }) {
       <header className="boardhead hothead">
         <div>
           <h1>Top fee pools</h1>
-          {/* the owner's approved wording (2026-12-19, design D3): a change to it needs his approval again */}
+          {/* the owner's approved wording (2026-12-26: two sentences and a link; the full account is the Docs'
+              "Hot pools" section): a change to it needs his approval again */}
           <p className="dim">
-            Pools on the up. exchange and Uniswap V3 that are not on IBEX yet, ranked by the fees they paid their
-            liquidity providers: the middle figure of the last seven days, measured by IBEX from each pool. A pool
-            needs 15 dollars or more on at least five of those days. The volume is DexScreener&apos;s figure for the
-            last 24 hours.
-          </p>
-          <p className="dim" style={{ marginTop: 8 }}>
-            These are past figures for all of a pool&apos;s liquidity. They say nothing about what a position will
-            earn. IBEX has checked nothing about these tokens: a token can carry any name, so check its address. A
-            pool listed from here becomes a community pool, at your own risk.
+            Pools not on IBEX yet, ranked by the fees they paid their liquidity providers over the last seven days.
+            IBEX has checked nothing about these tokens, and a pool listed from here is a community pool, at your own
+            risk. <a href={route('/docs/hot')}>How this is measured</a>
           </p>
         </div>
       </header>
@@ -103,6 +98,13 @@ export default function HotPools({ onHome }: { onHome: () => void }) {
         {rows.some((r) => r.liquidityOwnPrice) && (
           <div className="pempty dim hotnote pwide">
             * IBEX has no outside price for this pool&apos;s other token: it is valued at this pool&apos;s own price.
+          </div>
+        )}
+        {/* the dagger's footnote (the owner's approved wording, 2026-12-25). Not hidden on a phone: the Fees a day
+            column, and so the dagger, shows there too. Only after a missed daily run does a row carry one */}
+        {rows.some((r) => r.twoDay) && (
+          <div className="pempty dim hotnote">
+            † The newest daily reading behind this figure covers two days, counted as one day&apos;s average: one daily reading was missed.
           </div>
         )}
         {!waiting && !unavailable && file?.state === 'ok' && (

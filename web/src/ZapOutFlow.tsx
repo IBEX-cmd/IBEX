@@ -118,6 +118,8 @@ async function planV3(vp: VaultPool & { venue: 'up' | 'uni' }, s: PendingSale, s
   const avgTick = Math.floor(Number(cum[1] - cum[0]) / win)
   const plan = planSellAll({ amountIn: amount, sellToken0: sellIs0, tick: st.tick, avgTick, feePips: st.feePips, liquidity: st.liquidity, slippageBps: SLIPPAGE_BPS })
   const venue = ZAP_ROUTER[vp.venue]
+  // a pool of a venue the page's chain does not have cannot be on its list: never a call with no router
+  if (!venue) throw new Error('This venue has no swap route on this chain. Nothing was sold.')
   return {
     note: '',
     call: (deadline: bigint) => ({

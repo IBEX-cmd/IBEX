@@ -58,7 +58,10 @@ export const priceLogClient = createPublicClient({
 export const UP_TOKEN = NET.upToken
 export const IBEX_TOKEN = NET.ibexToken
 export const WETH = NET.weth
-export const USDG = NET.usdg
+/** the chain's dollar token (USDG on Robinhood Chain): its address, the name the page shows, its decimals */
+export const DOLLAR = NET.dollarToken
+export const DOLLAR_SYMBOL = NET.dollarSymbol
+export const DOLLAR_DECIMALS = NET.dollarDecimals
 export const UP_NFPM = NET.upNfpm
 export const UNI_NFPM = NET.uniNfpm
 
