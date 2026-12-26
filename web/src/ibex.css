@@ -331,6 +331,11 @@ button.act.newpos { margin-left: 12px; }
 /* the i logo: white stem, the lime dot its own (brand/i-mark, 2026-12-09) */
 .bword { display: block; height: 30px; width: auto; color: var(--ib-text, #dfe7e2); transition: color 120ms ease; }
 .bbrand:hover .bword { color: #fff; }
+/* the logo's dot in the app's bar: a chain's colour where it sets one, else the brand lime */
+.bword .ldot { fill: var(--ib-dot, #B9F511); }
+/* a chain's badge beside the logo (its two colours come from the chain's entry) */
+.bbrandrow { display: flex; align-items: center; gap: 10px; }
+.cbadge { font: 600 12px/1 system-ui, sans-serif; letter-spacing: 0.02em; padding: 5px 9px; border-radius: 6px; white-space: nowrap; }
 .vmark { display: inline-flex; align-items: center; gap: 7px; }
 .vmark img { border-radius: 4px; display: block; }
 .boardlinks { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; font-size: 13px; margin-left: 10px; }

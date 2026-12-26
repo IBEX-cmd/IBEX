@@ -1,11 +1,21 @@
 import { Logo } from './Wordmark'
+import { FACTS, badgeOf } from './chainfacts'
 
-/** The dark-theme brand button (board + dashboard navs). */
+const BADGE = badgeOf(FACTS)
+
+/** The dark-theme brand button (board + dashboard navs), and beside it the chain's badge where the chain has one. */
 export function Brand({ onHome }: { onHome: () => void }) {
-  return (
+  const home = (
     <button className="bbrand" onClick={onHome} aria-label="IBEX — home">
       <Logo className="bword" />
     </button>
+  )
+  if (!BADGE) return home
+  return (
+    <span className="bbrandrow">
+      {home}
+      <span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>
+    </span>
   )
 }
 

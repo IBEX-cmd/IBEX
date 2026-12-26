@@ -5,21 +5,22 @@
 // AND count, never by whole file: a new one fails until it is moved or listed.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { CHAIN_FACTS, COLOUR_VARS, FACTS, chainOfHash, chainOfHashIn, chartColours, coloursCss, pathOf, relayPath, relayPathOf, route, savedKey, stripPrefix } from './src/chainfacts.ts'
+import { CHAIN_FACTS, COLOUR_VARS, FACTS, badgeOf, chainOfHash, chainOfHashIn, chartColours, coloursCss, pathOf, relayPath, relayPathOf, route, savedKey, stripPrefix } from './src/chainfacts.ts'
 
 // today's values, held to the literals they replaced
 assert.deepEqual(FACTS, {
   id: 4663, name: 'Robinhood Chain', scan: 'https://robin.etherscan.io', dexscreener: 'https://dexscreener.com/robinhood',
   gecko: 'robinhood', blob: 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/',
-  lookbackBlocks: [400, 2000, 20000, 200000, 900000], indexStaleBlocks: 6000, routePrefix: '', keyPrefix: '', gasKeptEth: '0.0003', bundled: true, colours: {}, preview: { colour: '#5aa0ff', word: 'blue' },
+  lookbackBlocks: [400, 2000, 20000, 200000, 900000], indexStaleBlocks: 6000, routePrefix: '', keyPrefix: '', gasKeptEth: '0.0003', bundled: true, colours: {}, preview: { colour: '#5aa0ff', word: 'blue' }, badge: null,
 })
 // Robinhood Chain's addresses are what they always were, and every hash is Robinhood Chain's
 assert.equal(route('/pools'), '#/pools')
 assert.equal(route('/app/0xabc/replay/7'), '#/app/0xabc/replay/7')
 assert.equal(route('/'), '#/')
 for (const h of ['', '#/', '#/pools', '#/app/0xabc/deposit?w=1000', '#/positions/0x0000000000000000000000000000000000000001', '#/nonsense/x']) assert.equal(chainOfHash(h), 4663)
-// one chain only for now
-assert.deepEqual(Object.keys(CHAIN_FACTS), ['4663'], 'a second chain is configured before stage 2 is whole (NET, the relay, the icons and the bundled recommendations are still one chain\'s)')
+// the chain a visitor lands on is in the table; further chains come from src/chains/ (held further down)
+assert.ok(Object.keys(CHAIN_FACTS).includes('4663'))
+const byId = (list) => [...list].map(String).sort((a, b) => Number(a) - Number(b))
 // What any table of chains must hold (stage 2): the chain a visitor lands on keeps bare addresses and bare saved
 // names; every other chain has a route prefix, a key prefix and a Blob folder of its own, shared with no chain.
 // A route prefix may not be the name of a page: '#/pools/simulate' would then be read as the other chain's. The
@@ -33,7 +34,7 @@ for (const f of readdirSync(new URL('./src/', import.meta.url)).filter((n) => /\
   for (const m of codeOf(srcOf(f)).matchAll(/(?:#\\?\/|route\([`'"]\/)([a-z0-9]+)/g)) PAGES.add(m[1])
 assert.deepEqual([...PAGES].sort(), ['academy', 'app', 'docs', 'hot', 'list', 'pools', 'positions', 'suggest'], 'a page was added or removed: a chain\'s route prefix may not be its name')
 const tableFaults = (table) => {
-  const out = [], seen = { routePrefix: new Set(), keyPrefix: new Set(), blob: new Set() }
+  const out = [], seen = { routePrefix: new Set(), keyPrefix: new Set(), blob: new Set(), name: new Set(), scan: new Set(), dexscreener: new Set(), gecko: new Set() }
   if (!table[4663]) out.push('no landing chain')
   // the files shipped with the site (token icons, bundled recommendations) are one chain's: exactly one entry claims them
   if (Object.values(table).filter((f) => f.bundled === true).length !== 1 || Object.values(table).some((f) => typeof f.bundled !== 'boolean')) out.push('the bundled files are claimed by no chain or by two')
@@ -53,13 +54,13 @@ const tableFaults = (table) => {
 }
 assert.deepEqual(tableFaults(CHAIN_FACTS), [])
 {
-  const R = CHAIN_FACTS[4663], good = { ...R, id: 1, routePrefix: '/x', keyPrefix: 'x.', blob: `${R.blob}x/`, bundled: false }
+  const R = CHAIN_FACTS[4663], good = { ...R, id: 1, routePrefix: '/x', keyPrefix: 'x.', blob: `${R.blob}x/`, bundled: false, name: 'X', scan: 'https://scan.x.example', dexscreener: 'https://charts.x.example/x', gecko: 'x' }
   assert.deepEqual(tableFaults({ 4663: R, 1: good }), [])
-  for (const bad of [{ routePrefix: '' }, { keyPrefix: '' }, { blob: R.blob }, { routePrefix: 'x' }, { keyPrefix: 'x' }, { id: 2 }, { id: '1' }, { bundled: true }, { bundled: undefined },
+  for (const bad of [{ name: R.name }, { scan: R.scan }, { dexscreener: R.dexscreener }, { gecko: R.gecko }, { routePrefix: '' }, { keyPrefix: '' }, { blob: R.blob }, { routePrefix: 'x' }, { keyPrefix: 'x' }, { id: 2 }, { id: '1' }, { bundled: true }, { bundled: undefined },
     { blob: `${R.blob.toUpperCase()}x/` }, { blob: R.blob.replace('.com/', '.com:443/') + 'x/' },
     ...[...PAGES].map((n) => ({ routePrefix: `/${n}` }))])
     assert.notDeepEqual(tableFaults({ 4663: R, 1: { ...good, ...bad } }), [], `a second chain with ${JSON.stringify(bad)} passes`)
-  assert.notDeepEqual(tableFaults({ 4663: R, 1: good, 2: { ...good, id: 2 } }), [], 'two chains with one prefix pass')
+  assert.notDeepEqual(tableFaults({ 4663: R, 1: good, 2: { ...good, id: 2, name: 'Y', scan: 'https://scan.y.example', dexscreener: 'https://charts.y.example/y', gecko: 'y' } }), [], 'two chains with one prefix pass')
   assert.notDeepEqual(tableFaults({ 4663: { ...R, keyPrefix: 'r.' } }), [], 'the landing chain with a key prefix passes')
   assert.notDeepEqual(tableFaults({ 1: good }), [], 'a table with no landing chain passes')
 }
@@ -70,9 +71,12 @@ const walk = (dir, ext) => readdirSync(new URL(`./${dir}/`, import.meta.url), { 
 const files = [...walk('src', /\.(ts|tsx)$/), ...walk('api', /\.js$/)]
 assert.ok(files.length > 30, 'the walk found the source files')
 const text = Object.fromEntries(files.map((f) => [f, readFileSync(new URL(`./${f}`, import.meta.url), 'utf8')]))
+// a further chain's own files (its facts and its addresses) are that chain's one place, as chainfacts.ts and
+// net.ts are Robinhood Chain's: the two rules below pass them by, and a third holds their hosts to them
+const OWN_FILE = (f) => /^src\/chains\/[a-z]+\.(net\.)?ts$/.test(f) && !['src/chains/index.ts', 'src/chains/nets.ts', 'src/chains/pools.ts'].includes(f)
 const count = (patterns) => {
   const found = {}
-  for (const f of files) for (const [name, re] of Object.entries(patterns)) {
+  for (const f of files.filter((x) => !OWN_FILE(x))) for (const [name, re] of Object.entries(patterns)) {
     const n = (text[f].match(re) ?? []).length
     if (n) (found[f] ??= {})[name] = n
   }
@@ -106,12 +110,19 @@ const CHAIN_HOSTS = {
   'src/testnet.gen.ts': ['explorer.testnet.chain.robinhood.com', 'robinhood-sepolia-rpc.publicnode.com', 'rpc.testnet.chain.robinhood.com'],
   'api/rpc.js': ['byeqiotui2qlazma.public.blob.vercel-storage.com'],
 }
-const hosts = {}
+const hosts = {}, ownHosts = {}
 for (const f of files) {
   const own = [...new Set([...text[f].matchAll(/https?:\/\/([A-Za-z0-9.-]+)/g)].map((m) => m[1].toLowerCase()))].filter((h) => !NEUTRAL.has(h)).sort()
-  if (own.length) hosts[f] = own
+  if (own.length) (OWN_FILE(f) ? ownHosts : hosts)[f] = own
 }
 assert.deepEqual(hosts, CHAIN_HOSTS, 'a web host that belongs to a chain (or an unknown one) is written outside its file')
+// a further chain's hosts are in its own two files and nowhere else; the Blob store is one store with a folder a chain
+{
+  const STORE = 'byeqiotui2qlazma.public.blob.vercel-storage.com', chainOf = (f) => /^src\/chains\/([a-z]+)\./.exec(f)[1]
+  for (const [f, list] of Object.entries(ownHosts)) for (const h of list.filter((x) => x !== STORE)) {
+    for (const g of files) if (g !== f && !(OWN_FILE(g) && chainOf(g) === chainOf(f))) assert.ok(!text[g].toLowerCase().includes(h), `${h}, a host of ${f}, is also written in ${g}`)
+  }
+}
 
 // 3. addresses (the zero address aside). A chain's pool list is a file of its own, src/chains/<chain>.pools.ts, and
 // vaultdata.ts holds none
@@ -119,7 +130,8 @@ const ADDR = /0x[0-9a-fA-F]{40}\b/g, ZERO = /^0x0{40}$/
 const POOL_FILE = /^src\/chains\/[a-z]+\.pools\.ts$/
 const addrs = {}
 for (const f of files) {
-  if (f === 'src/net.ts' || f === 'src/testnet.gen.ts' || POOL_FILE.test(f)) continue   // NET, the generated testnet entry, a chain's own pool list: the places for them
+  // NET, the generated testnet entry, a chain's own pool list and a further chain's address file: the places for them
+  if (f === 'src/net.ts' || f === 'src/testnet.gen.ts' || POOL_FILE.test(f) || /^src\/chains\/[a-z]+\.net\.ts$/.test(f)) continue
   const n = (text[f].match(ADDR) ?? []).filter((a) => !ZERO.test(a)).length
   if (n) addrs[f] = n
 }
@@ -138,10 +150,12 @@ assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100
   const idx = text['src/chains/pools.ts']
   const imported = [...idx.matchAll(/from '\.\/([a-z]+)\.pools'/g)].map((m) => m[1]).sort()
   assert.deepEqual(imported, lists, 'chains/pools.ts and the pool list files in the folder name different chains')
-  assert.deepEqual(lists, ['robinhood'], 'a second pool list is there before its chain is configured')
   const keys = [...idx.matchAll(/^  (\d+): \{ pools: ([A-Z_]+), stocks: ([A-Z_]+) \},$/gm)].map((m) => m.slice(1))
-  assert.deepEqual(keys, [['4663', 'ROBINHOOD_POOLS', 'ROBINHOOD_STOCKS']], 'the index gives each chain its own list and stock set')
-  assert.deepEqual(keys.map((k) => k[0]), Object.keys(CHAIN_FACTS), 'a pool list for a chain that is not configured, or a configured chain with none')
+  assert.deepEqual(keys.find((k) => k[0] === '4663'), ['4663', 'ROBINHOOD_POOLS', 'ROBINHOOD_STOCKS'], 'the index gives each chain its own list and stock set')
+  for (const k of keys) assert.ok(/^([A-Z]+)_POOLS,\1_STOCKS$/.test(`${k[1]},${k[2]}`), `chain ${k[0]}'s list and stock set are not one chain's`)
+  assert.equal(new Set(keys.flatMap((k) => [k[1], k[2]])).size, 2 * keys.length, 'two chains share a list or a stock set')
+  assert.equal(codeOf(idx).replace(/^import [^\n]*\n/gm, '').replace(/export const CHAIN_POOLS: Record<number, \{ pools: VaultPool\[\]; stocks: readonly string\[\] \}> = \{\n(  \d+: \{ pools: [A-Z_]+, stocks: [A-Z_]+ \},\n)*\}\n/, '').trim(), '', 'chains/pools.ts holds something besides its imports and its table')
+  assert.deepEqual(byId(keys.map((k) => k[0])), byId(Object.keys(CHAIN_FACTS)), 'a pool list for a chain that is not configured, or a configured chain with none')
   const v = text['src/vaultdata.ts']
   assert.ok(v.includes('const OWN = CHAIN_POOLS[FACTS.id] ?? { pools: [], stocks: [] }'), 'the list is chosen by the page\'s chain, once')
   assert.match(v, /export const VAULT_POOLS: VaultPool\[\] = TESTNET_POOL \? \[[\s\S]*?\n\] : OWN\.pools\n/)
@@ -150,11 +164,12 @@ assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100
   // and by any other name: nothing but vaultdata.ts imports the index, and nothing but the index imports a chain's list
   for (const f of files) {
     const from = [...text[f].matchAll(/(?:from|import)\s*\(?\s*['"`]([^'"`]*chains\/[^'"`]*)['"`]/g)].map((m) => m[1])
-    const may = f === 'src/vaultdata.ts' ? ['./chains/pools'] : []
+    // the three tables, each read by the one module that builds from it: the pool lists, the further chains' facts, their addresses
+    const may = { 'src/vaultdata.ts': ['./chains/pools'], 'src/chainfacts.ts': ['./chains/index.ts'], 'src/net.ts': ['./chains/nets'] }[f] ?? []
     assert.deepEqual(from, may, `${f} imports from chains/`)
   }
   // inside the folder: the index imports the lists and a type, a list imports net.ts and pooltools.ts, and nothing else
-  assert.deepEqual([...text['src/chains/pools.ts'].matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['../pooltools', './robinhood.pools'])
+  assert.deepEqual([...text['src/chains/pools.ts'].matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['../pooltools', ...lists.map((l) => `./${l}.pools`)])
   for (const f of files.filter((x) => POOL_FILE.test(x))) assert.deepEqual([...text[f].matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['../net', '../pooltools'], `${f} imports something else`)
   for (const f of files) assert.ok(!/import\.meta\.glob/.test(codeOf(text[f])), `${f} imports by a pattern: every import is named`)
 
@@ -173,6 +188,17 @@ assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100
     // a chain whose entry has no up. lists no pool of venue 'up': the list's chain (the index), its entry (CHAINS), its five
     const upOf = Object.fromEntries(entries.map(([, name, body]) => [name, !/\n  upAdapter: null as /.test('\n' + body)]))
     const entryOf = Object.fromEntries([...(/export const CHAINS: [^=]*= \{([^}]*)\}/.exec(n)[1]).matchAll(/(\d+): ([A-Z_]+)/g)].map((m) => [m[1], m[2]]))
+    // a further chain's entry is its own file (src/chains/<chain>.net.ts), typed as an entry: all five of up.'s, or none
+    for (const f of files.filter((x) => /^src\/chains\/[a-z]+\.net\.ts$/.test(x))) {
+      const m = /\nexport const ([A-Z_0-9]+): NetEntry = \{\n([\s\S]*?)\n\}\n/.exec(text[f])
+      assert.ok(m, `${f} is not one entry typed NetEntry`)
+      assert.equal(codeOf(text[f]).replace(/^import [^\n]*\n/, '').trim(), m[0].trim(), `${f} holds something besides its one entry`)
+      for (const l of m[2].split('\n')) assert.match(l, /^  [A-Za-z0-9]+: |^  \/\/|^   |^\s*$/, `${f}: a key that is not a plain name: ${l.trim().slice(0, 40)}`)
+      const set = UPS.map((u) => { const x = new RegExp(`\\n  ${u}: ([^\\n]*),`).exec('\n' + m[2]); assert.ok(x, `${m[1]} does not name ${u}`); return !/^null\b/.test(x[1].trim()) })
+      assert.ok(set.every((x) => x) || set.every((x) => !x), `${m[1]} has some of up.'s addresses and not all`)
+      upOf[m[1]] = set[0]
+    }
+    for (const [, id, name] of text['src/chains/nets.ts'].matchAll(/^  (\d+): ([A-Z_0-9]+),$/gm)) entryOf[id] = name
     for (const [, id, listName] of text['src/chains/pools.ts'].matchAll(/^  (\d+): \{ pools: ([A-Z]+)_POOLS,/gm)) {
       const list = text[`src/chains/${listName.toLowerCase()}.pools.ts`]
       assert.ok(entryOf[id] in upOf, `chain ${id} has a pool list and no entry in net.ts`)
@@ -200,19 +226,68 @@ assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100
   const n = codeOf(text['src/net.ts'])
   assert.equal(n.split('export const NET = IS_TESTNET ? TESTNET_NET : CHAINS[FACTS.id]\n').length - 1, 1, 'NET is not the entry of the page\'s chain')
   assert.equal(n.split('export const NET').length - 1, 1)
-  assert.equal(n.split('CHAINS').length - 1, 2, 'CHAINS is read or written somewhere else in net.ts')
+  assert.equal(n.split(/\bCHAINS\b/).length - 1, 2, 'CHAINS is read or written somewhere else in net.ts')
   for (const f of files) if (f !== 'src/net.ts') assert.ok(!/\bCHAINS\b/.test(codeOf(text[f])), `${f} reads CHAINS: a page holds one chain's addresses, NET`)
-  const table = /export const CHAINS: Record<number, typeof ROBINHOOD> = \{([^}]*)\}\n/.exec(n)
-  assert.ok(table, 'the CHAINS table is not where it was')
-  const entries = [...table[1].matchAll(/(\d+):\s*([A-Z_0-9]+)/g)].map((m) => [m[1], m[2]])
-  assert.deepEqual(entries.map((e) => e[0]), Object.keys(CHAIN_FACTS), 'CHAINS and CHAIN_FACTS name different chains')
-  assert.equal(table[1].replace(/\s*\d+:\s*[A-Z_0-9]+\s*,?/g, '').trim(), '', 'the CHAINS table holds something else than id: ENTRY')
+  // The table is Robinhood Chain's entry and then the further chains' (chains/nets.ts), as CHAIN_FACTS is its facts
+  // and then theirs (chains/index.ts). A further chain is three files of its own in src/chains/: <chain>.ts (facts),
+  // <chain>.net.ts (addresses) and <chain>.pools.ts (its list); each index names exactly the files that are there.
+  assert.ok(n.includes('export const CHAINS: Record<number, NetEntry> = { 4663: ROBINHOOD, ...MORE_NET }\n'), 'the CHAINS table is not where it was')
+  assert.ok(n.includes('export type NetEntry = typeof ROBINHOOD\n'))
+  assert.ok(text['src/chainfacts.ts'].includes('export const CHAIN_FACTS: Record<number, ChainFacts> = { 4663: ROBINHOOD, ...MORE_FACTS }\n'), 'the CHAIN_FACTS table is not where it was')
+  const tableOf = (f, name, type) => {
+    const t = codeOf(text[f]), m = new RegExp(`export const ${name}: Record<number, ${type}> = \\{\\n([\\s\\S]*?)\\}\\n`).exec(t)
+    assert.ok(m, `${f}: no table ${name}`)
+    assert.equal(m[1].replace(/^  \d+: [A-Z_0-9]+,\n/gm, ''), '', `${f}: the table holds something else than "id: ENTRY," lines`)
+    assert.equal(t.split(name).length - 1, 1, `${f}: ${name} is read or written again`)
+    const rows = [...m[1].matchAll(/^  (\d+): ([A-Z_0-9]+),$/gm)].map((x) => [x[1], x[2]])
+    const imps = [...t.matchAll(/^import (type )?\{ ([^}]+) \} from '([^']+)'$/gm)].map((x) => [x[1] ? 'type' : 'value', x[2], x[3]])
+    assert.equal(t.replace(/^import [^\n]*\n/gm, '').replace(m[0], '').trim(), '', `${f} holds something besides its imports and its table`)
+    return { rows, imps }
+  }
+  const moreNet = tableOf('src/chains/nets.ts', 'MORE_NET', 'NetEntry'), moreFacts = tableOf('src/chains/index.ts', 'MORE_FACTS', 'ChainFacts')
+  assert.deepEqual(moreNet.rows.map((r) => r[0]), moreFacts.rows.map((r) => r[0]), 'the two indexes name different chains')
+  assert.ok(!moreNet.rows.some((r) => r[0] === '4663') && new Set(moreNet.rows.map((r) => r[0])).size === moreNet.rows.length, 'a chain is listed twice, or the landing chain again')
+  {
+    const inFolder = (re) => files.filter((f) => f.startsWith('src/chains/') && re.test(f)).map((f) => f.slice('src/chains/'.length)).sort()
+    const others = inFolder(/./).filter((f) => !['index.ts', 'nets.ts', 'pools.ts'].includes(f) && !/^[a-z]+\.(pools\.|net\.)?ts$/.test(f))
+    assert.deepEqual(others, [], 'a file in src/chains/ that is no chain\'s facts, addresses or list')
+    const named = (t, tail) => t.imps.filter((i) => i[0] === 'value').map((i) => i[2].replace(/^\.\//, '') + tail).sort()
+    assert.deepEqual(named(moreFacts, ''), inFolder(/^src\/chains\/[a-z]+\.ts$/).filter((f) => !['index.ts', 'nets.ts', 'pools.ts'].includes(f)), 'chains/index.ts and the facts files in the folder differ')
+    assert.deepEqual(named(moreNet, '.ts'), inFolder(/\.net\.ts$/), 'chains/nets.ts and the address files in the folder differ')
+    assert.deepEqual(moreFacts.imps.filter((i) => i[0] === 'type'), [['type', 'ChainFacts', '../chainfacts.ts']])
+    assert.deepEqual(moreNet.imps.filter((i) => i[0] === 'type'), [['type', 'NetEntry', '../net']])
+    // a facts file is loaded outside the app (by the landing page and by this test): a type is all it may import; an
+    // address file imports the entry's type and nothing else
+    for (const f of inFolder(/^src\/chains\/[a-z]+\.ts$/).filter((x) => !['index.ts', 'nets.ts', 'pools.ts'].includes(x)))
+      assert.deepEqual([...text[`src/chains/${f}`].matchAll(/^import ([^\n]*)$/gm)].map((m) => m[1]), ["type { ChainFacts } from '../chainfacts.ts'"], `${f} imports something else`)
+    for (const f of inFolder(/^src\/chains\/[a-z]+\.ts$/).filter((x) => !['index.ts', 'nets.ts', 'pools.ts'].includes(x))) {
+      const c = codeOf(text[`src/chains/${f}`]).replace(/^import [^\n]*\n/, '').trim()
+      assert.match(c, /^export const [A-Z_0-9]+_FACTS: ChainFacts = \{\n[\s\S]*\n\}$/, `${f} holds something besides its one facts object`)
+      assert.ok(!/\bimport\b|\brequire\b|\beval\b|=>|\bfunction\b/.test(c), `${f} holds code: a facts file is values`)
+    }
+    for (const f of inFolder(/\.net\.ts$/))
+      assert.deepEqual([...text[`src/chains/${f}`].matchAll(/^import ([^\n]*)$/gm)].map((m) => m[1]), ["type { NetEntry } from '../net'"], `${f} imports something else`)
+  }
+  const entries = [['4663', 'ROBINHOOD'], ...moreNet.rows]
+  // one chain, one name: its entry NAME, its facts NAME_FACTS, its list NAME_POOLS (so two chains' rows cannot be swapped)
+  {
+    const poolRows = Object.fromEntries([...text['src/chains/pools.ts'].matchAll(/^  (\d+): \{ pools: ([A-Z_0-9]+)_POOLS,/gm)].map((m) => [m[1], m[2]]))
+    const factRows = Object.fromEntries(moreFacts.rows)
+    for (const [id, name] of entries) {
+      assert.equal(poolRows[id], name, `chain ${id}'s pool list is named for another chain`)
+      if (id !== '4663') assert.equal(factRows[id], `${name}_FACTS`, `chain ${id}'s facts are named for another chain`)
+    }
+  }
+  assert.deepEqual(byId(entries.map((e) => e[0])), byId(Object.keys(CHAIN_FACTS)), 'CHAINS and CHAIN_FACTS name different chains')
+  // the entries' source: net.ts, then each further chain's address file, then the index without its import lines
+  const netSrc = n + files.filter((f) => /^src\/chains\/[a-z]+\.net\.ts$/.test(f)).map((f) => codeOf(text[f]).replace(/^import [^\n]*\n/gm, '').replace(/^export /gm, '')).join('')
+    + codeOf(text['src/chains/nets.ts']).replace(/^import [^\n]*\n/gm, '')
   // An entry of any chain but the landing one is written out whole: no spread (a copy of Robinhood Chain's entry
   // that kept `...V2` would name Robinhood Chain's vault and gas bank in another chain's transactions), its vault
   // and gas bank named in it, and none of IBEX's own contracts the address of another entry's or of V2's.
   const IBEX_FIELDS = ['vault2', 'gasBank2', 'zap', 'zapV4', 'upAdapter', 'uniAdapter', 'v4Adapter', 'v4HookAdapter', 'v4ObservedAdapter', 'readTank', 'facade', 'observer']
   const entryFaults = (src, list) => {
-    const out = [], bodyOf = (nm) => new RegExp(`const ${nm} = \\{\\n([\\s\\S]*?)\\n\\}\\n`).exec(src)?.[1] ?? ''
+    const out = [], bodyOf = (nm) => new RegExp(`const ${nm}(?:: NetEntry)? = \\{\\n([\\s\\S]*?)\\n\\}\\n`).exec(src)?.[1] ?? ''
     const ibex = (b) => IBEX_FIELDS.flatMap((f) => [...b.matchAll(new RegExp(`\\b${f}: '(0x[0-9a-fA-F]{40})'`, 'g'))].map((m) => m[1].toLowerCase()))
     const taken = new Map(ibex(bodyOf('MAINNET_V2')).map((x) => [x, 'MAINNET_V2']))
     for (const [id, nm] of list) {
@@ -230,12 +305,12 @@ assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100
     }
     return out
   }
-  assert.deepEqual(entryFaults(n, entries), [])
+  assert.deepEqual(entryFaults(netSrc, entries), [])
   {
     const A = (c) => `0x${c.repeat(40)}`, tail = "\n  chainId: 1,\n  name: 'X',\n}\n"
     const own = `const OTHER = {\n  vault2: '${A('1')}' as \`0x\${string}\`,\n  gasBank2: '${A('2')}',\n  zap: '${A('3')}',${tail}`
     const two = [...entries, ['1', 'OTHER']]
-    assert.deepEqual(entryFaults(n + own + 'const T = { 1: OTHER }\n', two), [], 'a second entry with contracts of its own is refused')
+    assert.deepEqual(entryFaults(netSrc + own + 'const T = { 1: OTHER }\n', two), [], 'a second entry with contracts of its own is refused')
     const rob = /const ROBINHOOD = \{\n([\s\S]*?)\n\}\n/.exec(n)[1], robZap = /\bzap: '(0x[0-9a-fA-F]{40})'/.exec(rob)[1]
     for (const [why, bad] of [
       ['a copy that kept ...V2', `const OTHER = {\n${rob.replace('chainId: 4663', 'chainId: 1')}\n}\n`],
@@ -247,10 +322,10 @@ assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100
       ['an address in double quotes', own.replace(`'${A('3')}'`, `"${robZap}"`)],
       ['Robinhood Chain\'s observed pool by name', own.replace(tail, `\n  v4ObservedAmc: ROBINHOOD.v4ObservedAmc,${tail}`)],
       ['a write after the table', own + 'Object.assign(OTHER, MAINNET_V2)\n'],
-    ]) assert.notDeepEqual(entryFaults(n + bad + 'const T = { 1: OTHER }\n', two), [], `a second entry with ${why} passes`)
+    ]) assert.notDeepEqual(entryFaults(netSrc + bad + 'const T = { 1: OTHER }\n', two), [], `a second entry with ${why} passes`)
   }
   for (const [id, name] of entries) {
-    const body = new RegExp(`const ${name} = \\{\\n([\\s\\S]*?)\\n\\}\\n`).exec(n)
+    const body = new RegExp(`const ${name}(?:: NetEntry)? = \\{\\n([\\s\\S]*?)\\n\\}\\n`).exec(netSrc)
     assert.ok(body, `no entry ${name}`)
     assert.ok(body[1].includes(`\n  chainId: ${id},\n`), `${name} does not name chain ${id}`)
     assert.ok(body[1].includes(`\n  name: '${CHAIN_FACTS[id].name}',\n`), `${name} has another name than the chain's facts`)
@@ -477,8 +552,8 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   assert.deepEqual([...found].sort(), [...SHARED, ...ONE_CHAIN].sort(), 'a saved name is new: put it on SHARED or ONE_CHAIN (and through savedKey())')
   assert.ok(codeOf(text['src/Ibex.tsx']).includes('const GAS_DUST = parseUnits(FACTS.gasKeptEth, 18)'), 'GAS_DUST reads the entry')
   const gas = {}
-  for (const f of files) { const n = codeOf(text[f]).split('0.0003').length - 1; if (n) gas[f] = n }
-  assert.deepEqual(gas, { 'src/chainfacts.ts': 1 }, 'the ETH kept back for gas is written outside src/chainfacts.ts')
+  for (const f of files.filter((x) => !OWN_FILE(x))) { const n = codeOf(text[f]).split('0.0003').length - 1; if (n) gas[f] = n }
+  assert.deepEqual(gas, { 'src/chainfacts.ts': 1 }, 'the ETH kept back for gas is written outside src/chainfacts.ts or a further chain\'s own facts')
 }
 // 6. chain facts outside the walked code: the relay's own copies, the token icons and the bundled recommendations.
 // The relay is a server function and cannot import the site's files, so its copies are held to them here.
@@ -592,7 +667,26 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
     assert.ok(ib.includes('.simrow input:focus { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }\n.simrow input[aria-invalid="true"] { border-color: var(--ib-red, #e06c6c); }'))
     assert.ok(ib.includes('.stakechoice .seg button:focus-visible { outline-offset: -2px; }'))
   }
-  assert.deepEqual(Object.values(COLOUR_VARS), ['--ib-green', '--ib-green-dim', '--ib-fill', '--ib-on-fill', '--ib-band-edge', '--ib-sel-bg'])
+  assert.deepEqual(Object.values(COLOUR_VARS), ['--ib-green', '--ib-green-dim', '--ib-fill', '--ib-on-fill', '--ib-band-edge', '--ib-sel-bg', '--ib-dot'])
+  // the logo's dot and the badge beside it: a chain may set both, and the chain a visitor lands on sets neither
+  assert.equal(coloursCss({ colours: { dot: '#c080ff' } }), '.ibex{--ib-dot:#c080ff}')
+  assert.equal(badgeOf(CHAIN_FACTS[4663]), null)
+  // every configured chain's badge is checked here, as its colours are: a mistyped one would throw when the bar loads
+  for (const f of Object.values(CHAIN_FACTS)) assert.doesNotThrow(() => badgeOf(f), `chain ${f.id}'s badge`)
+  assert.deepEqual(badgeOf({ badge: { text: 'Some Chain', colour: '#a050f0', onColour: '#ffffff', extra: 1 } }), { text: 'Some Chain', colour: '#a050f0', onColour: '#ffffff' })
+  for (const bad of [{ text: '', colour: '#a050f0', onColour: '#ffffff' }, { text: '<b>x</b>', colour: '#a050f0', onColour: '#ffffff' }, { text: 'x'.repeat(21), colour: '#a050f0', onColour: '#ffffff' },
+    { text: 'Chain', colour: 'red', onColour: '#ffffff' }, { text: 'Chain', colour: '#a050f0', onColour: '#fff' }, { text: 'Chain', colour: '#a050f0;x', onColour: '#ffffff' }, { text: 7, colour: '#a050f0', onColour: '#ffffff' }])
+    assert.throws(() => badgeOf({ badge: bad }), /short plain name|six-digit hex/, `a badge that must be refused: ${JSON.stringify(bad)}`)
+  {
+    const ui = srcOf('ui.tsx'), wm = srcOf('Wordmark.tsx'), css = srcOf('ibex.css')
+    assert.ok(ui.includes('const BADGE = badgeOf(FACTS)') && ui.includes('if (!BADGE) return home'), 'the badge is drawn from something other than the checked entry, or where a chain has none')
+    assert.equal(ui.split('cbadge').length - 1, 1, 'the badge is drawn once')
+    assert.ok(ui.includes('<span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>'), 'the badge shows something other than its name on its ground, in its text colour')
+    assert.ok(css.includes('.bword .ldot { fill: var(--ib-dot, #B9F511); }'), "the bar's dot does not fall back to the brand lime")
+    // the wordmark of the landing page, the Docs and the Academy keeps its lime dot: only the bar's logo has the class
+    assert.equal(wm.split('className="ldot"').length - 1, 1)
+    assert.equal(wm.split('fill="#B9F511"').length - 1, 2)
+  }
   // the rule is written once, by main.tsx, from the page's own entry, before the first render; nothing else writes a style
   const m = srcOf('main.tsx')
   assert.equal(codeOf(Object.values(text).join('\n')).split('coloursCss(').length - 1, 1, 'coloursCss is called once')

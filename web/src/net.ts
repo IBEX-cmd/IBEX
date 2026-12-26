@@ -4,6 +4,7 @@
 // branch on network — it reads this module's exports.
 import { TESTNET } from './testnet.gen'
 import { FACTS } from './chainfacts'
+import { MORE_NET } from './chains/nets'
 
 export const IS_TESTNET = import.meta.env.VITE_NET === 'testnet'
 
@@ -141,7 +142,9 @@ const ROBINHOOD = {
 /** One entry per chain, by chain id, beside the chain's facts in chainfacts.ts. `NET` is the entry of the page's
  *  chain, chosen once as the modules load (FACTS, from the address the page was loaded at): every module reads
  *  `NET` and builds its constants once, so a page holds one chain's addresses from load to unload. */
-export const CHAINS: Record<number, typeof ROBINHOOD> = { 4663: ROBINHOOD }
+/** What an entry holds: every chain's has Robinhood Chain's fields, each with a value of its own. */
+export type NetEntry = typeof ROBINHOOD
+export const CHAINS: Record<number, NetEntry> = { 4663: ROBINHOOD, ...MORE_NET }
 
 export const NET = IS_TESTNET ? TESTNET_NET : CHAINS[FACTS.id]
 

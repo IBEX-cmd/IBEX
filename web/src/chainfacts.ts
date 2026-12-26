@@ -1,7 +1,10 @@
-// What differs per chain and is NOT in net.ts's NET: the outward links and data hosts of the pages. No imports, so the landing page and the tests can read it
+// What differs per chain and is NOT in net.ts's NET: the outward links and data hosts of the pages. It imports only the list of
+// further chains (chains/index.ts, which imports nothing but a type), so the landing page and the tests can read it
 // without the app. One entry per chain; a page is of one chain from load to unload, and FACTS is that
 // chain's entry. Only Robinhood Chain is configured: chainfacts.test.mjs fails on any of these written
 // anywhere else in web/src or web/api.
+import { MORE_FACTS } from './chains/index.ts'
+
 export type ChainFacts = {
   /** the chain id, as the footers show it */
   id: number
@@ -33,12 +36,17 @@ export type ChainFacts = {
   /** the deposit form's preview on the price chart: its colour, and the word the line under the chart calls it by.
    *  It must stand apart from the chain's band colour. */
   preview: { colour: string; word: string }
+  /** the label beside the logo on this chain's app pages, with its ground and its text colour; null: none, which
+   *  is the chain a visitor lands on. */
+  badge: { text: string; colour: string; onColour: string } | null
 }
 
 /** The colours a chain may set, and the style variable each one is. `fill` is a button, a bar or an outline, `onFill`
  *  the text on it; `accent` is text. The ONE place these variable names are written outside a read in a style sheet. */
 export const COLOUR_VARS = {
   accent: '--ib-green', accentDim: '--ib-green-dim', fill: '--ib-fill', onFill: '--ib-on-fill', bandEdge: '--ib-band-edge', selBg: '--ib-sel-bg',
+  // the dot of the logo in the app's bar; the wordmark of the landing page, the Docs and the Academy keeps its own
+  dot: '--ib-dot',
 } as const
 export type ColourName = keyof typeof COLOUR_VARS
 
@@ -68,6 +76,16 @@ export const chartColours = (f: Pick<ChainFacts, 'colours' | 'preview'>): { band
   return { band, bandDim, bandRgb: rgb(band), preview, previewRgb: rgb(preview), previewWord: f.preview.word }
 }
 
+/** A chain's badge as the bar draws it, or null. The text is a short plain name and both colours are six-digit hex:
+ *  anything else is refused, so an entry cannot put markup or a style of its own into the bar. */
+export const badgeOf = (f: Pick<ChainFacts, 'badge'>): { text: string; colour: string; onColour: string } | null => {
+  const b = f.badge
+  if (b === null) return null
+  if (typeof b.text !== 'string' || !/^[A-Za-z][A-Za-z ]{1,19}$/.test(b.text)) throw new Error('a badge is a short plain name')
+  if (![b.colour, b.onColour].every((c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c))) throw new Error('a badge needs six-digit hex colours')
+  return { text: b.text, colour: b.colour, onColour: b.onColour }
+}
+
 const ROBINHOOD: ChainFacts = {
   id: 4663,
   name: 'Robinhood Chain',
@@ -84,9 +102,10 @@ const ROBINHOOD: ChainFacts = {
   bundled: true,
   colours: {},
   preview: { colour: '#5aa0ff', word: 'blue' },
+  badge: null,
 }
 
-export const CHAIN_FACTS: Record<number, ChainFacts> = { 4663: ROBINHOOD }
+export const CHAIN_FACTS: Record<number, ChainFacts> = { 4663: ROBINHOOD, ...MORE_FACTS }
 
 /** The chain an address-bar hash names: the ONE reader. The page asks it when it loads, the router at every
  *  change of the address, and sendTx before every send. */
