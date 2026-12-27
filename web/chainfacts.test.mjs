@@ -458,9 +458,63 @@ assert.deepEqual(built, {
 // the send refuses when the address bar names another chain than the page's, and BEFORE it asks the wallet anything
 {
   const w = codeOf(text['src/wallet.ts'])
-  const fn = w.slice(w.indexOf('export async function sendTx'))
-  const chk = fn.indexOf('chainOfHash(location.hash) !== FACTS.id'), ens = fn.indexOf('await ensureChain(p)')
-  assert.ok(w.indexOf('export async function sendTx') >= 0 && chk >= 0 && ens >= 0 && chk < ens, 'sendTx compares the address bar with the page before ensureChain')
+  // sendTx counts the send and hands it to sendOnce, which does the work (design 29.26)
+  const outer = w.slice(w.indexOf('export async function sendTx'), w.indexOf('async function sendOnce'))
+  assert.ok(outer.includes('sending++; asking++\n') && outer.includes('try { return await sendOnce(req, opts, answered) } finally { answered(); sending--; lastEndAt = lastSendAt = Date.now(); reloadIfIdle() }'), 'sendTx counts the tab busy from its first line until the wallet has answered')
+  assert.ok(outer.indexOf('if (moved) throw new WalletMoved(MOVED_LINE)') >= 0 && outer.indexOf('if (moved) throw new WalletMoved(MOVED_LINE)') < outer.indexOf('sending++; asking++'), 'a tab that let go sends nothing')
+  assert.equal(w.slice(w.indexOf('async function sendOnce')).split('answered()').length - 1, 2, 'the wallet has answered at each of the two hashes')
+  assert.ok(/async function withWallet<T>\(f: \(\) => Promise<T>\): Promise<T> \{\s*if \(moved\) throw new WalletMoved\(MOVED_LINE\)\s*asking\+\+\s*try \{ return await f\(\) \} finally \{ asking-- \}\s*\}/.test(w), 'no wallet request leaves a tab that let go, and each is counted')
+  // what makes a tab busy, whole: a pairing window, a wallet request, or a page's action in progress
+  assert.ok(w.includes("const busyNow = (): Busy | null => pairing > 0 ? 'pairing' : asking > 0 ? 'wallet' : runs > 0 ? 'run' : null"), 'busyNow')
+  // connect counts its pairing window, then the wallet request after it, and balances on every exit
+  assert.ok(w.includes("const c = { pairing: k === 'walletconnect' }\n  if (c.pairing) pairing++; else asking++\n  const paired = () => { if (c.pairing) { c.pairing = false; pairing--; asking++ } }\n  try { return await connectOnce(k, paired, pick) } finally { if (c.pairing) pairing--; else asking--; reloadIfIdle() }"), 'connect counts the pairing')
+  // a result stays eight seconds, and the wait ends in another look, never in the reload itself
+  assert.ok(w.includes("const left = (bare ? lastSendAt : lastEndAt) + 8000 - Date.now()\n  if (left <= 0) { location.reload(); return }") && w.includes('if (reloadTimer === null) reloadTimer = setTimeout(() => { reloadTimer = null; reloadIfIdle() }, left)'), 'the eight seconds')
+  assert.equal(w.split('location.reload()').length - 1, 2, 'the wallet module reloads in two places: when idle, and a page brought back from the page cache')
+  assert.ok(w.includes('finally { runs--; lastEndAt = Date.now(); reloadIfIdle() }') && w.includes('lastEndAt = lastSendAt = Date.now()'), 'the eight seconds count from the end of a send and of an action')
+  assert.ok(w.includes('if (had) setTab({ note: WATCH_LINE }); else bare = true'), 'a tab that had no wallet waits only for a send it made')
+  // ONE answer to "which wallet is this tab's": the saved ibex.wallet. No second mark beside it (three rounds of defects, 2026-12-27)
+  assert.ok(!/KEEP_KEY|keepMark|ibex\.wc\.keep/.test(w), 'no second mark for the way in')
+  assert.ok(codeOf(text['src/ListPool.tsx']).includes('if (e instanceof WalletMoved && confirmedTxs() > before) setErr(MOVED_STEP_LINE)\n      else if (!isUserRejection(e)) setErr(refusal(e,'), "the listing page's between-steps sentence")
+  assert.ok(w.includes("if (!reloadWhenIdle || runs !== 0 || sending !== 0 || asking !== 0 || pairing !== 0 || typeof location === 'undefined') return"), 'no reload while anything is in progress')
+  assert.ok(/export async function inRun<T>\(f: \(\) => Promise<T>\): Promise<T> \{\s*runs\+\+\s*try \{ return await f\(\) \} finally \{ runs--; lastEndAt = Date\.now\(\); reloadIfIdle\(\) \}\s*\}/.test(w), 'inRun counts the action')
+  assert.ok(codeOf(text['src/Ibex.tsx']).includes('try { await inRun(async () => { await fn((l) => setBusy(l)); await refreshRef.current() }); return true }'), "the app page's every action is one run")
+  assert.ok(codeOf(text['src/ListPool.tsx']).includes('const list = () => inRun(listOnce)'), "the listing page's action is one run")
+  // the tab that holds the lock answers an ask through these two, and each ends in the reload when idle
+  assert.ok(w.includes('if (forced) { const lost = sending > 0 && provider !== null && provider === wcProvider; void letGo(); if (lost) setTab({ note: TAKEN_LINE }) }\n    reloadWhenIdle = true\n    reloadIfIdle()\n  },'), 'gone')
+  assert.ok(w.includes("if (t.r === 'wallet') throw new TabBusy(BUSY_LINE)") && w.includes("if (t.r === 'pairing') throw new TabBusy(PAIRING_LINE)"), 'the two busy answers end connect with their lines')
+  const fn = w.slice(w.indexOf('async function sendOnce'))
+  const chk = fn.indexOf('chainOfHash(location.hash) !== FACTS.id'), ens = fn.indexOf('ensureChain(p)')
+  assert.ok(fn.includes('await withWallet(() => ensureChain(p))'), "the send's network step is a counted wallet request")
+  assert.ok(w.indexOf('async function sendOnce') >= 0 && chk >= 0 && ens >= 0 && chk < ens, 'the send compares the address bar with the page before ensureChain')
+  // one tab at a time holds the WalletConnect client: the client is started in two places only, each after the lock
+  assert.equal(w.split('wcInit()').length - 1, 3, 'wcInit() is named where it is defined and called twice')
+  assert.equal(w.split('await wcInit()').length - 1, 2, 'the client is started in two places')
+  const conn = w.slice(w.indexOf('async function connectOnce'), w.indexOf('function wire(') > w.indexOf('async function connectOnce') ? w.indexOf('function wire(') : w.indexOf('export async function restore'))
+  assert.ok(conn.indexOf('await tab.take()') >= 0 && conn.indexOf('await tab.take()') < conn.indexOf('await wcInit()'), 'connect takes the lock before it starts the client')
+  assert.ok(conn.indexOf("if (t.r === 'wallet') throw") < conn.indexOf('await wcInit()') && conn.indexOf("if (t.r === 'pairing') throw") < conn.indexOf('await wcInit()'), 'a busy answer ends connect before the client')
+  const res = w.slice(w.indexOf('async function resume('), w.indexOf('function watchTabs('))
+  assert.ok(res.indexOf('await tab.ask()') >= 0 && res.indexOf("if (h === 'elsewhere') {") > res.indexOf('await tab.ask()') && res.indexOf("if (h === 'elsewhere') {") < res.indexOf('await wcInit()'), 'restore starts the client only with the lock (or with no lock to ask for)')
+  assert.ok(res.includes("if (tab.on && !shown) return\n") && res.indexOf('if (tab.on && !shown) return') < res.indexOf('tab.ask()'), 'a hidden tab does not ask')
+  assert.ok(res.includes("const h = tab.on && atLoad && gaveMark() ? 'elsewhere' : await tab.ask()"), 'a tab that gave does not ask at its own reload')
+  assert.ok(res.includes("if (h === 'elsewhere') { setTab({ watch: { addr: watchedAddr() } }); return }"), 'a tab without the lock watches and starts nothing')
+  assert.ok(res.includes('if (resuming || moved || wcSpent || provider || pairing > 0) return'), 'resume leaves a tab alone that is connected, gave, or is pairing')
+  assert.ok(!/steal|tab\.take/.test(res), 'restore never takes from another tab')
+  // letting go: the account and provider are dropped BEFORE the connection is closed, and nothing reopens it
+  const lg = w.slice(w.indexOf('async function letGo('), w.indexOf('let moved = false'))
+  const at = (x) => { const i = lg.indexOf(x); assert.ok(i >= 0, `letGo: ${x}`); return i }
+  assert.ok(at('account = null; provider = null') < at('transportClose') && at('moved = true') < at('transportClose') && at('wcSpent = true') < at('transportClose'), 'letGo stops the tab before it closes the connection')
+  assert.ok(/if \(!provider \|\| provider === wc\) \{\s*const had = provider !== null\s*account = null; provider = null\s*moved = true\s*if \(had\) setTab\(\{ note: WATCH_LINE \}\); else bare = true\s*\}\s*emit\(\)/.test(lg), 'a tab on a browser wallet keeps it, and is not marked as moved, when its unused client goes')
+  assert.equal(lg.split('moved = true').length - 1, 1, 'letGo marks the tab as moved in one place')
+  assert.ok(/export async function restore\(\): Promise<void> \{\s*watchTabs\(\)\s*if \(provider\) return\s/.test(w), 'restore leaves a tab alone that already has a wallet')
+  // the wallet a tab has is the one picked last: whatever waited through a Connect or a Disconnect sets nothing
+  assert.equal(w.split('provider = ').length - 1, 8, 'the places that set or clear the provider (count them again when one is added)')
+  assert.ok(w.includes('const pick = ++presses\n') && /export async function disconnect\(\) \{\s*settled = \+\+presses\s/.test(w), 'every Connect takes a number, and a Disconnect settles')
+  assert.equal(w.split('settled = ').length - 1, 3, 'settled is written where it is declared, where a Connect sets the wallet, and at Disconnect')
+  assert.ok(w.includes('if (pick < settled) return accs[0] as Address\n  settled = pick\n  provider = p\n'), 'a Connect gives way only to a later press that set the wallet, or to a Disconnect')
+  assert.ok(w.includes('const still = () => was === settled && !provider') && w.includes('if (still()) { provider = p; account = a; emit() }') && w.includes('if (held && still()) { provider = held.p;'), 'restore sets nothing after a press')
+  assert.ok(res.includes('const wc = await wcInit()\n    if (was !== settled || provider) return\n    if (wc.session && wc.accounts?.length) {\n      provider = wc;'), 'resume sets nothing after a press')
+  assert.ok(w.includes("if (moved || (wcSpent && k === 'walletconnect')) throw new WalletMoved(MOVED_LINE)"), 'a closed client is never started again without the reload')
   assert.equal(w.split('chainOfHash(location.hash) !== FACTS.id').length, 2, 'one such check, in sendTx')
 }
 // a wallet that left the page's network between the switch and the send: viem refuses before it
@@ -510,7 +564,7 @@ assert.deepEqual(built, {
   // both of sendTx's sends go through it, and nothing else in the site sends
   const w = codeOf(text['src/wallet.ts'])
   assert.equal((w.match(/\.writeContract\(/g) ?? []).length, 2)
-  assert.equal((w.match(/await onPageNetwork\(\(\) => wcb?\.writeContract\(/g) ?? []).length, 2, 'a send that does not go through onPageNetwork')
+  assert.equal((w.match(/await withWallet\(\(\) => onPageNetwork\(\(\) => wcb?\.writeContract\(/g) ?? []).length, 2, 'a send that does not go through onPageNetwork, counted as a request with the wallet')
   assert.equal((w.match(/\), \(\) => ensureChain\(p\), FACTS\.name\)/g) ?? []).length, 2)
   for (const f of files) if (f !== 'src/wallet.ts') assert.doesNotMatch(codeOf(text[f]), /\.writeContract\(|\.sendTransaction\(|eth_sendTransaction/, `${f} sends a transaction itself`)
 }
@@ -591,7 +645,7 @@ assert.equal(FACTS.keyPrefix, '')
 assert.equal(FACTS.gasKeptEth, '0.0003')
 {
   // one list for both rules below: a name of one chain is on it AND written through savedKey()
-  const ONE_CHAIN = ['ibex.zapout', 'ibex.community.tokens.v1', 'ibex.community.ack.', 'ibex.ref.seen.v1', 'ibex.topup', 'ibex.wallet']
+  const ONE_CHAIN = ['ibex.zapout', 'ibex.community.tokens.v1', 'ibex.community.ack.', 'ibex.ref.seen.v1', 'ibex.topup', 'ibex.wallet', 'ibex.wallet.addr']
   const names = ONE_CHAIN
   const seen = {}
   for (const f of files) for (const n of names) {
@@ -601,9 +655,10 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
     assert.equal(all, through, `${f}: ${n} is written without savedKey()`)
     if (all) seen[n] = (seen[n] ?? 0) + all
   }
-  assert.deepEqual(seen, { 'ibex.zapout': 1, 'ibex.community.tokens.v1': 1, 'ibex.community.ack.': 1, 'ibex.ref.seen.v1': 1, 'ibex.topup': 2, 'ibex.wallet': 1 })
+  assert.deepEqual(seen, { 'ibex.zapout': 1, 'ibex.community.tokens.v1': 1, 'ibex.community.ack.': 1, 'ibex.ref.seen.v1': 1, 'ibex.topup': 2, 'ibex.wallet': 2, 'ibex.wallet.addr': 1 })
   // every name the site saves under is on one of two lists: a NEW one is a decision (one chain's, or shared)
-  const SHARED = ['ibex.addr', 'ibex.mode', 'ibex.panicAuto', 'ibex.panicPct', 'ibex.ref', 'ibex.chunkReload']
+  // 'ibex.wc' names the one browser lock and channel of the whole site, and 'ibex.wc.gave' is a tab's own mark (design 29.26)
+  const SHARED = ['ibex.addr', 'ibex.mode', 'ibex.panicAuto', 'ibex.panicPct', 'ibex.ref', 'ibex.chunkReload', 'ibex.wc', 'ibex.wc.gave']
   const found = new Set()
   for (const f of files) for (const m of codeOf(text[f]).matchAll(/['"`](ibex\.[A-Za-z0-9.]+)/g)) found.add(m[1])
   assert.deepEqual([...found].sort(), [...SHARED, ...ONE_CHAIN].sort(), 'a saved name is new: put it on SHARED or ONE_CHAIN (and through savedKey())')
@@ -852,13 +907,15 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   assert.equal(calls.length, 3)
   for (const c of calls) {
     // a contract send is handed to onPageNetwork with the switch and the network's name after it, and nothing else
-    const AFTER = ', () => ensureChain(p), FACTS.name)'
+    // (the last bracket closes withWallet, which counts the request as one that is with the wallet: design 29.26)
+    const AFTER = ', () => ensureChain(p), FACTS.name))'
     const arg = c[1] === 'writeContract' && c[2].endsWith(AFTER) ? c[2].slice(0, -AFTER.length) : c[2]
     assert.match(arg, /^\{.*\}( as any)?\)$/, `a send that is not one closed line: ${c[0].slice(0, 60)}`)
     assert.doesNotMatch(arg.replace('...(request as any)', ''), /chain|assertChainId|\.\.\./i, `a send that names its own chain, skips the check or spreads something in: ${c[0].slice(0, 60)}`)
   }
   assert.ok(w.includes('const simulate = () => client.simulateContract({ ...req, account } as any)'), 'the simulated request is sendTx\'s own req')
   assert.match(w, /export async function sendTx\(req: \{\n  address: Address; abi: Abi; functionName: string\n  args\?: readonly unknown\[\]; value\?: bigint\n\}, /, "sendTx's request has no chain field")
+  assert.match(w, /async function sendOnce\(req: \{\n  address: Address; abi: Abi; functionName: string\n  args\?: readonly unknown\[\]; value\?: bigint\n\}, opts: /, "sendOnce's request has no chain field")
   assert.equal(w.split('assertChainId').length - 1, 0)
   for (const c of clients) assert.match(c[1], /(^|[\s,{])chain: robinhoodChain(,|\s|$)/, `a wallet client without the page's chain: ${c[0]}`)
   assert.equal(codeOf(Object.values(text).join('\n')).split('robinhoodChain = ').length - 1, 1, 'robinhoodChain is defined once (src/chain.ts)')

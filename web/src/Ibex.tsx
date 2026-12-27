@@ -26,7 +26,7 @@ import { TxReplaced } from './replaced'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, TRACK_GAS, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { WrongNetwork } from './network'
 import { allowanceUnderFee, type PoolFee } from './stopfee'
-import { AccountChanged, confirmedTxs, connect, disconnect, errText, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, type WalletKind } from './wallet'
+import { AccountChanged, confirmedTxs, connect, disconnect, errText, inRun, MOVED_STEP_LINE, WalletMoved, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, useTabState, WATCH_BUTTON, WATCH_LINE, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
 // the chart library is its own chunk, fetched the first time a chart opens
@@ -3511,6 +3511,14 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
   // An emptied box also forgets the saved address: it used to come back at the next load, which is not what somebody
   // who clears it on a shared computer expects (Verify, 2026-12-23). A half-typed address forgets nothing.
   const setAddr = (v: string) => { unremembered.current = null; linkHold.current = false; carriedAddr = null; carriedIsLink = false; if (normAddr(v) === '') lsDel('ibex.addr'); setAddrRaw(normAddr(v)) }
+  // the wallet is connected in another tab (design 29.26): its address is shown here read-only when the box is
+  // empty, and like a link's address it is never written to this browser's memory as the visitor's own
+  const tabState = useTabState()
+  const watchedAddr = tabState.watch?.addr ?? null
+  useEffect(() => {
+    if (!watchedAddr || account) return
+    setAddrRaw((cur) => { if (cur !== '') return cur; unremembered.current = watchedAddr.toLowerCase(); return normAddr(watchedAddr) })
+  }, [watchedAddr, account])
   const [positions, setPositions] = useState<VaultPosition[]>([])
   /** the address whose positions were last read successfully (lower case); the positions page counts until it is this one */
   const [posReadFor, setPosReadFor] = useState<string | null>(null)
@@ -3842,10 +3850,11 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
   const run: Runner = async (label, fn) => {
     setBusy(label); setStatus(''); statusOwner.current = null; setStatusAt(label)
     const before = confirmedTxs()
-    try { await fn((l) => setBusy(l)); await refreshRef.current(); return true }
+    // the whole action is one run for the wallet module: this tab does not give its wallet to another tab inside it
+    try { await inRun(async () => { await fn((l) => setBusy(l)); await refreshRef.current() }); return true }
     // a failed run may have changed the wallet on its way (the form's swap landed, the deposit was refused): the
     // balances are read again, not awaited, so what the forms compare with is not from before it (Checker, 2026-12-15)
-    catch (e) { setStatus(isUserRejection(e) ? cancelled(confirmedTxs() > before) : e instanceof TxReplaced ? e.message + (confirmedTxs() > before ? ' What you confirmed before it has gone through.' : '') : errText(e)); statusOwner.current = 'run'; void refreshRef.current().catch(() => {}); return false }
+    catch (e) { setStatus(isUserRejection(e) ? cancelled(confirmedTxs() > before) : e instanceof TxReplaced ? e.message + (confirmedTxs() > before ? ' What you confirmed before it has gone through.' : '') : e instanceof WalletMoved && confirmedTxs() > before ? MOVED_STEP_LINE : errText(e)); statusOwner.current = 'run'; void refreshRef.current().catch(() => {}); return false }
     finally { setBusy('') }
   }
 
@@ -3938,6 +3947,11 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
 
       {busy && <div className="busy">{busy}…</div>}
       {status && <div className="err">{status}</div>}
+      {tabState.note && <div className="hint">{tabState.note}</div>}
+      {tabState.watch && !account && (
+        <div className="hint">{WATCH_LINE}{' '}
+          <button className="linkbtn" disabled={!!busy} onClick={() => doConnect('walletconnect')}>{WATCH_BUTTON}</button></div>
+      )}
 
       {view === 'positions' && valid && !isOwner && account && (
         <div className="hint">Viewing {short(addr)} read-only.{' '}

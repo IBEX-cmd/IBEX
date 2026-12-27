@@ -4,7 +4,7 @@ import './ibex.css'
 import { Brand } from './ui'
 import { FACTS, route } from './chainfacts'
 import { client, WETH } from './chain'
-import { connect, errText, hasWallet, hasWalletConnect, isUserRejection, restore, sendTx, useAccount } from './wallet'
+import { confirmedTxs, connect, errText, inRun, MOVED_STEP_LINE, WalletMoved, hasWallet, hasWalletConnect, isUserRejection, restore, sendTx, useAccount, useTabState, WATCH_BUTTON, WATCH_LINE } from './wallet'
 import {
   communitySymbol, FACADE_KEY_ABI, fetchV4HookListingState, fetchV4ListingOpen, fetchV4ObservedListingState, V4_OBSERVED_ADAPTER, isCuratedToken, LISTING_ABI, PRICE_GAP_BLOCK_PCT, PRICE_REFERENCE_ABI, loadCommunityPools, V4_ADAPTER, V4_HOOK_ADAPTER, V4_POSM, VAULT2, VAULT_ABI, VAULT_POOLS, VENUE_ADAPTER, type V3Venue, type Venue,
 } from './vaultdata'
@@ -308,6 +308,7 @@ const fmtEth = (wei: bigint) => {
  *  The page offers nothing while the vault says listing is closed. */
 export default function ListPool({ onHome, onBoard, onOpen, prefill, stray }: { onHome: () => void; onBoard: () => void; onOpen: (poolId: string) => void; prefill?: string | null; stray?: boolean }) {
   const account = useAccount()
+  const tabState = useTabState()
   const [terms, setTerms] = useState<{ open: boolean; fee: bigint; gasPrice: bigint | null } | null | 'failed'>(null)
   // '#/list/<address>' (from Top fee pools): the address typed in once, as if pasted. It ticks nothing, and the
   // address bar goes back to '#/list' so a reload does not type it again (design_hunt.md 3.3)
@@ -394,12 +395,15 @@ export default function ListPool({ onHome, onBoard, onOpen, prefill, stray }: { 
   }, [addr, again])
 
   const found = look.state === 'found' ? look.found : null
-  const list = async () => {
+  // one run for the wallet module: registering and listing are two transactions of one press
+  const list = () => inRun(listOnce)
+  const listOnce = async () => {
     if (!found || terms === null || terms === 'failed' || !terms.open) return
     setErr('')
     let timer: ReturnType<typeof setTimeout> | undefined
     const sent = (text: string) => () => { setBusy(text); setSlow(false); clearTimeout(timer); timer = setTimeout(() => setSlow(true), 60_000) }
     const landed = () => { clearTimeout(timer); setSlow(false) }
+    const before = confirmedTxs()
     try {
       let key = found.key, pool = found.pool, twoSteps = false
       if (found.v4 && !found.v4.registered) {
@@ -433,7 +437,9 @@ export default function ListPool({ onHome, onBoard, onOpen, prefill, stray }: { 
       await loadCommunityPools(true)
       setDone(id)
     } catch (e) {
-      if (!isUserRejection(e)) setErr(refusal(e, !!found.v4 && (found.v4.adapter === V4_HOOK_ADAPTER || found.v4.adapter === V4_OBSERVED_ADAPTER)))
+      // the wallet was taken to another tab between the registration and the listing
+      if (e instanceof WalletMoved && confirmedTxs() > before) setErr(MOVED_STEP_LINE)
+      else if (!isUserRejection(e)) setErr(refusal(e, !!found.v4 && (found.v4.adapter === V4_HOOK_ADAPTER || found.v4.adapter === V4_OBSERVED_ADAPTER)))
     } finally { landed(); setBusy('') }
   }
   const doConnect = async (kind: 'injected' | 'walletconnect') => {
@@ -547,6 +553,11 @@ export default function ListPool({ onHome, onBoard, onOpen, prefill, stray }: { 
                   {' '}These are the tokens I mean to list, and I understand the {terms.fee > 0n ? `${fmtEth(terms.fee)} ETH ` : ''}fee is not refunded
                 </label>
               </div>
+            )}
+            {tabState.note && <div className="hint">{tabState.note}</div>}
+            {tabState.watch && !account && (
+              <div className="hint">{WATCH_LINE}{' '}
+                <button className="linkbtn" onClick={() => doConnect('walletconnect')}>{WATCH_BUTTON}</button></div>
             )}
             {!account ? (
               <div className="listconnect">
