@@ -355,8 +355,31 @@ async function connectOnce(k: WalletKind, paired: () => void, pick: number): Pro
     // it has none (t.r 'off') every tab has a client: a session that serves another shown chain may be in use in
     // another tab, and is NOT ended; the wallet is asked to add this page's chain to it instead (ensureChain below).
     const inUse = t.r === 'off' && otherShown(CHAIN_FACTS, FACTS.id).some((id) => sessionAccounts(wc.session, id).length)
-    if (wc.session && !inUse && !sessionAccounts(wc.session, robinhoodChain.id).length) { try { await wc.disconnect() } catch { /* offline: local state is cleared anyway */ } lsDel(ADDR_KEY) }
-    if (!wc.session) await wc.connect()   // the QR / deep-link modal; resolves once a wallet has approved
+    if (wc.session && !inUse && !sessionAccounts(wc.session, robinhoodChain.id).length) {
+      // if the provider's disconnect throws, its own reset is not run and the session stays: no pairing starts
+      // below, and the wallet is asked to add this page's chain to that session (ensureChain)
+      try { await wc.disconnect() } catch { /* the session may stay: see above */ }
+      lsDel(ADDR_KEY)
+      // the session is ended: the saved way in goes NOW, not after the pairing, so that a tab closed with its QR
+      // window open leaves no other tab saying the wallet is connected in another tab
+      if (!wc.session && lsGet(KIND_KEY) === 'walletconnect') lsDel(KIND_KEY)
+    }
+    try {
+      // the QR / deep-link modal; resolves once a wallet has approved
+      if (!wc.session) await wc.connect()
+    } finally {
+      // the window was closed, or the pairing failed, and no session is left (an old one was ended above, or was
+      // gone already): a saved WalletConnect way in is now false. It goes, so that the other tabs stop saying the
+      // wallet is connected in another tab (they hear the storage event), and so does this tab's own watching
+      // line, which no event reaches and which goes whatever is saved (this tab holds the lock: it watches nobody).
+      // Only while this tab HOLDS the lock at this moment, so is the one client: without a lock another tab's client
+      // may hold a session this one has not seen, and a tab whose lock was taken by force while its window was open
+      // (it was suspended) would remove the names the taking tab has just saved (Checker, 2026-12-27).
+      if (!wc.session && tab.holding()) {
+        if (lsGet(KIND_KEY) === 'walletconnect') { lsDel(KIND_KEY); lsDel(ADDR_KEY) }
+        setTab({ watch: null })
+      }
+    }
     paired()
     p = wc
     // the session's accounts for this page's chain; a wallet that approved none for it yet is asked to add the

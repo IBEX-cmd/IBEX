@@ -797,9 +797,17 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   // reused, and a wallet restored, by the SESSION's accounts for the page's chain
   assert.equal(w.split('wc.accounts').length - 1, 1, 'the provider\'s own account list is read in another place than the one fall-back')
   assert.ok(w.includes('    const mine = sessionAccounts(wc.session, robinhoodChain.id)\n    accs = mine.length ? mine : wc.accounts\n'), 'connect takes another account than the session\'s for the page\'s chain')
-  assert.ok(w.includes("    const inUse = t.r === 'off' && otherShown(CHAIN_FACTS, FACTS.id).some((id) => sessionAccounts(wc.session, id).length)\n    if (wc.session && !inUse && !sessionAccounts(wc.session, robinhoodChain.id).length) { try { await wc.disconnect() }"), 'a held session is reused, or ended, by something else than its accounts for the page\'s chain; or one that another tab may be using is ended where no lock exists')
+  assert.ok(w.includes("    const inUse = t.r === 'off' && otherShown(CHAIN_FACTS, FACTS.id).some((id) => sessionAccounts(wc.session, id).length)\n    if (wc.session && !inUse && !sessionAccounts(wc.session, robinhoodChain.id).length) {\n      try { await wc.disconnect() }"), 'a held session is reused, or ended, by something else than its accounts for the page\'s chain; or one that another tab may be using is ended where no lock exists')
   assert.ok(w.includes('    account = ((a as string[])[0] as Address | undefined) ?? null\n    if (account && p === wcProvider) account = pageAccount(wcProvider.session, robinhoodChain.id, account) as Address\n'), 'an account change does not start from the wallet\'s pick, or takes another chain\'s account')
   assert.equal(w.split('pageAccount(').length - 1, 1)
+  // a pairing that ends with no session ends like a failed first pairing, with no saved names, and the tab clears
+  // its own watching line too (the phone test of 2026-12-27: a closed QR window after a re-pairing left both tabs
+  // saying the wallet was connected in another tab); only where the tab holds the lock
+  assert.ok(w.includes("    try {\n      if (!wc.session) await wc.connect()\n    } finally {\n      if (!wc.session && tab.holding()) {\n        if (lsGet(KIND_KEY) === 'walletconnect') { lsDel(KIND_KEY); lsDel(ADDR_KEY) }\n        setTab({ watch: null })\n      }\n    }\n    paired()\n"), 'a pairing that ends with no session leaves the saved way in, or this tab\'s watching line, or clears them in a tab that does not hold the lock at that moment')
+  assert.equal(w.split('await wc.connect()').length - 1, 1)
+  // and where an old session is ended the saved way in goes at once (a tab closed with its QR window open runs no
+  // finally), only once the session is really gone and only a WalletConnect one
+  assert.ok(w.includes("      try { await wc.disconnect() } catch {  }\n      lsDel(ADDR_KEY)\n      if (!wc.session && lsGet(KIND_KEY) === 'walletconnect') lsDel(KIND_KEY)\n    }\n    try {\n"), 'ending a session the page lacks leaves the saved way in until the pairing ends, or removes it while the session stays, or removes a browser wallet\'s')
   assert.equal(w.split('sessionAccounts(').length - 1, 5)
   // at load the page's chain is set IN THE PAGE and only for a session that has it; a switch request can reach
   // the wallet, and is made in one place (ensureChain, before a send or at a connect the visitor pressed)
