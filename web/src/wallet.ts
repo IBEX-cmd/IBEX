@@ -12,8 +12,8 @@
 import { useSyncExternalStore } from 'react'
 import { createWalletClient, custom, type Abi, type Address, type TransactionReceipt } from 'viem'
 import { onPageNetwork } from './network'
-import { chainOfHash, FACTS, savedKey } from './chainfacts'
-import { prefixedStore } from './wcstore'
+import { CHAIN_FACTS, chainOfHash, FACTS } from './chainfacts'
+import { offeredChains, otherShown, pageAccount, sessionAccounts } from './wcchains'
 import { browserEnv, makeTab, type Busy } from './wctab'
 import { client, robinhoodChain } from './chain'
 import { WC_PROJECT_ID } from './net'
@@ -26,11 +26,12 @@ interface EthProvider {
 declare global { interface Window { ethereum?: EthProvider } }
 
 export type WalletKind = 'injected' | 'walletconnect'
-// which way the last session came in, for restore(); a chain's own, like the session itself (design 29.24)
-const KIND_KEY = savedKey('ibex.wallet')
+// which way the last session came in, for restore(). One name for every chain's pages: a wallet is one wallet, and
+// a WalletConnect session is one session that carries every shown chain (design 29.25)
+const KIND_KEY = 'ibex.wallet'
 // the WalletConnect account, for a tab that may only watch it (design 29.26): written by the tab that holds the
 // client, read by the others. Display only: a tab that takes the wallet over reads its account from the session.
-const ADDR_KEY = savedKey('ibex.wallet.addr')
+const ADDR_KEY = 'ibex.wallet.addr'
 // this tab gave the wallet to another tab and reloaded: it does not ask for it back until it is shown again
 const GAVE_KEY = 'ibex.wc.gave'
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* fine */ } }
@@ -69,6 +70,8 @@ type WcProvider = EthProvider & {
   accounts: string[]; chainId: number
   connect: () => Promise<void>; disconnect: () => Promise<void>
   session?: unknown
+  /** the client under the provider: its setDefaultChain sets the chain in this page and cannot reach the wallet */
+  signer?: { setDefaultChain?: (chain: string) => void }
 }
 
 let account: Address | null = null
@@ -266,17 +269,15 @@ function wcInit(): Promise<WcProvider> {
 }
 async function wcInitOnce(): Promise<WcProvider> {
   const { EthereumProvider } = await import('@walletconnect/ethereum-provider')
-  // a page of a chain other than the landing one keeps its session under its own names (wcstore.ts); the landing
-  // chain hands in nothing, so its saved sessions are where they always were
-  const own = FACTS.keyPrefix
-    ? { storage: prefixedStore(new (await import('@walletconnect/keyvaluestorage')).KeyValueStorage(), FACTS.keyPrefix) }
-    : {}
+  // ONE session for every chain's pages, in WalletConnect's own store under its own names (design 29.25): a wallet
+  // keeps one session per site, so a page offers every chain the switch shows and each page uses its own
+  const others = otherShown(CHAIN_FACTS, FACTS.id)
   const p = await EthereumProvider.init({
-    ...own,
     projectId: WC_PROJECT_ID,
-    // Ethereum mainnet beside our chain so a wallet that has never seen ours
+    // Ethereum mainnet beside our chains so a wallet that has never seen ours
     // can still form a session; ensureChain then asks it to add the chain
-    optionalChains: [robinhoodChain.id, 1],
+    optionalChains: offeredChains(robinhoodChain.id, others),
+    // a node for the page's own chain alone: a page holds one chain's addresses and reads nowhere else
     rpcMap: { [robinhoodChain.id]: robinhoodChain.rpcUrls.default.http[0] },
     showQrModal: true,
     qrModalOptions: { themeMode: 'dark' },
@@ -299,6 +300,9 @@ function wire(p: EthProvider) {
     // (gate-2 review 2026-09-07)
     if (provider !== p) return
     account = ((a as string[])[0] as Address | undefined) ?? null
+    // the wallet's pick stands. WalletConnect lists the accounts of the chain the WALLET stands on, though: a pick
+    // the session lists for another chain and not for this page's gives way to the session's account for the page's
+    if (account && p === wcProvider) account = pageAccount(wcProvider.session, robinhoodChain.id, account) as Address
     if (p === wcProvider) { if (account) lsSet(ADDR_KEY, account); else lsDel(ADDR_KEY) }
     if (!account) provider = null
     emit()
@@ -346,12 +350,19 @@ async function connectOnce(k: WalletKind, paired: () => void, pick: number): Pro
     const wc = await wcInit()
     // a session the browser still holds: connect() would start a new pairing
     // whose modal never opens and never rejects. Reuse it if it carries an
-    // account, otherwise clear it and pair afresh.
-    if (wc.session && !wc.accounts?.length) { try { await wc.disconnect() } catch { /* offline: local state is cleared anyway */ } lsDel(ADDR_KEY) }
+    // account for THIS page's chain, otherwise clear it and pair afresh. Where the browser has the lock this tab is
+    // the only one with a client (design 29.26), so ending a session here takes it from no other tab's hands. Where
+    // it has none (t.r 'off') every tab has a client: a session that serves another shown chain may be in use in
+    // another tab, and is NOT ended; the wallet is asked to add this page's chain to it instead (ensureChain below).
+    const inUse = t.r === 'off' && otherShown(CHAIN_FACTS, FACTS.id).some((id) => sessionAccounts(wc.session, id).length)
+    if (wc.session && !inUse && !sessionAccounts(wc.session, robinhoodChain.id).length) { try { await wc.disconnect() } catch { /* offline: local state is cleared anyway */ } lsDel(ADDR_KEY) }
     if (!wc.session) await wc.connect()   // the QR / deep-link modal; resolves once a wallet has approved
     paired()
     p = wc
-    accs = wc.accounts
+    // the session's accounts for this page's chain; a wallet that approved none for it yet is asked to add the
+    // chain below (ensureChain), with the accounts it did give
+    const mine = sessionAccounts(wc.session, robinhoodChain.id)
+    accs = mine.length ? mine : wc.accounts
   } else if (DEV_PK) {
     p = await devProvider()
     accs = (await p.request({ method: 'eth_accounts' })) as string[]
@@ -442,12 +453,18 @@ async function resume(atLoad: boolean): Promise<void> {
     const wc = await wcInit()
     // the client took its time to load: a Connect or Disconnect pressed meanwhile stands, and this sets nothing
     if (was !== settled || provider) return
-    if (wc.session && wc.accounts?.length) {
-      provider = wc; account = wc.accounts[0] as Address; wire(wc)
+    const mine = sessionAccounts(wc.session, robinhoodChain.id)
+    if (mine.length) {
+      // the chain the provider stands on is saved under one name for every tab and may be another page's: this
+      // page's is set in the page, which cannot reach the wallet (never a switch request at load), before the
+      // account is taken
+      if (wc.chainId !== robinhoodChain.id) wc.signer?.setDefaultChain?.(`eip155:${robinhoodChain.id}`)
+      provider = wc; account = mine[0] as Address; wire(wc)
       lsSet(ADDR_KEY, account)
-    } else if (h === 'held') {
-      // the saved session is gone (ended while no tab was open): say so to the other tabs, or they would show
-      // the watching line for a wallet that is connected nowhere
+    } else if (h === 'held' && !otherShown(CHAIN_FACTS, FACTS.id).some((id) => sessionAccounts(wc.session, id).length)) {
+      // the saved session is gone (ended while no tab was open), or serves no chain the site shows: say so to the
+      // other tabs, or they would show the watching line for a wallet that is connected nowhere. A session that
+      // serves another shown chain stays: this page shows no wallet, and that chain's pages restore it.
       lsDel(KIND_KEY); lsDel(ADDR_KEY)
     }
     setTab({ watch: null })

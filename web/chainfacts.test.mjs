@@ -513,7 +513,7 @@ assert.deepEqual(built, {
   assert.equal(w.split('settled = ').length - 1, 3, 'settled is written where it is declared, where a Connect sets the wallet, and at Disconnect')
   assert.ok(w.includes('if (pick < settled) return accs[0] as Address\n  settled = pick\n  provider = p\n'), 'a Connect gives way only to a later press that set the wallet, or to a Disconnect')
   assert.ok(w.includes('const still = () => was === settled && !provider') && w.includes('if (still()) { provider = p; account = a; emit() }') && w.includes('if (held && still()) { provider = held.p;'), 'restore sets nothing after a press')
-  assert.ok(res.includes('const wc = await wcInit()\n    if (was !== settled || provider) return\n    if (wc.session && wc.accounts?.length) {\n      provider = wc;'), 'resume sets nothing after a press')
+  assert.ok(res.includes('const wc = await wcInit()\n    if (was !== settled || provider) return\n    const mine = sessionAccounts(wc.session, robinhoodChain.id)\n    if (mine.length) {'), 'resume sets nothing after a press')
   assert.ok(w.includes("if (moved || (wcSpent && k === 'walletconnect')) throw new WalletMoved(MOVED_LINE)"), 'a closed client is never started again without the reload')
   assert.equal(w.split('chainOfHash(location.hash) !== FACTS.id').length, 2, 'one such check, in sendTx')
 }
@@ -645,7 +645,7 @@ assert.equal(FACTS.keyPrefix, '')
 assert.equal(FACTS.gasKeptEth, '0.0003')
 {
   // one list for both rules below: a name of one chain is on it AND written through savedKey()
-  const ONE_CHAIN = ['ibex.zapout', 'ibex.community.tokens.v1', 'ibex.community.ack.', 'ibex.ref.seen.v1', 'ibex.topup', 'ibex.wallet', 'ibex.wallet.addr']
+  const ONE_CHAIN = ['ibex.zapout', 'ibex.community.tokens.v1', 'ibex.community.ack.', 'ibex.ref.seen.v1', 'ibex.topup']
   const names = ONE_CHAIN
   const seen = {}
   for (const f of files) for (const n of names) {
@@ -655,10 +655,12 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
     assert.equal(all, through, `${f}: ${n} is written without savedKey()`)
     if (all) seen[n] = (seen[n] ?? 0) + all
   }
-  assert.deepEqual(seen, { 'ibex.zapout': 1, 'ibex.community.tokens.v1': 1, 'ibex.community.ack.': 1, 'ibex.ref.seen.v1': 1, 'ibex.topup': 2, 'ibex.wallet': 2, 'ibex.wallet.addr': 1 })
+  assert.deepEqual(seen, { 'ibex.zapout': 1, 'ibex.community.tokens.v1': 1, 'ibex.community.ack.': 1, 'ibex.ref.seen.v1': 1, 'ibex.topup': 2 })
   // every name the site saves under is on one of two lists: a NEW one is a decision (one chain's, or shared)
   // 'ibex.wc' names the one browser lock and channel of the whole site, and 'ibex.wc.gave' is a tab's own mark (design 29.26)
-  const SHARED = ['ibex.addr', 'ibex.mode', 'ibex.panicAuto', 'ibex.panicPct', 'ibex.ref', 'ibex.chunkReload', 'ibex.wc', 'ibex.wc.gave']
+  // 'ibex.wallet' and 'ibex.wallet.addr' are every chain's: a wallet is one wallet, and a WalletConnect session is ONE session
+  // carrying every shown chain (design 29.25); a name of their own per chain would bring back two sessions, which a wallet ends
+  const SHARED = ['ibex.addr', 'ibex.mode', 'ibex.panicAuto', 'ibex.panicPct', 'ibex.ref', 'ibex.chunkReload', 'ibex.wc', 'ibex.wc.gave', 'ibex.wallet', 'ibex.wallet.addr']
   const found = new Set()
   for (const f of files) for (const m of codeOf(text[f]).matchAll(/['"`](ibex\.[A-Za-z0-9.]+)/g)) found.add(m[1])
   assert.deepEqual([...found].sort(), [...SHARED, ...ONE_CHAIN].sort(), 'a saved name is new: put it on SHARED or ONE_CHAIN (and through savedKey())')
@@ -733,52 +735,87 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
     }
   }
 }
-// WalletConnect's saved session is a chain's own (design 29.24): a page with a key prefix hands WalletConnect the
-// package's store with that prefix before every name; the landing chain hands in nothing.
+// ONE WalletConnect session for every shown chain (design 29.25): no store of a chain's own, every shown chain
+// offered, and a page's account read from the SESSION for the page's own chain.
 {
-  const { prefixedStore } = await import('./src/wcstore.ts')
-  const mem = () => { const m = new Map(); return { m, getKeys: async () => [...m.keys()], getEntries: async () => [...m.entries()], getItem: async (k) => m.get(k), setItem: async (k, v) => { m.set(k, v) }, removeItem: async (k) => { m.delete(k) } } }
-  const inner = mem(), x = prefixedStore(inner, 'x.'), y = prefixedStore(inner, 'y.')
-  const UP = 'wc@2:universal_provider:', BARE = ['wc@2:ethereum_provider:/chainId', `${UP}/namespaces`, 'wc@2:client:0.3//session']
-  for (const k of BARE) { await inner.setItem(k, 'landing'); await x.setItem(k, 'x'); await y.setItem(k, 'y') }
-  assert.deepEqual((await x.getKeys()).sort(), [...BARE].sort(), 'a chain\'s store lists other names than its own, or not by their bare names')
-  assert.deepEqual((await x.getEntries()).map(([k, v]) => [k, v]).sort(), BARE.map((k) => [k, 'x']).sort())
-  assert.equal(await x.getItem(BARE[0]), 'x'); assert.equal(await y.getItem(BARE[0]), 'y'); assert.equal(await inner.getItem(BARE[0]), 'landing')
-  // WalletConnect's own clean-up after a disconnect, as the installed package does it: every listed name that
-  // starts with its provider's prefix is removed. Run by one chain's page it must leave the two others whole.
-  const cleanup = async (s) => { for (const k of await s.getKeys()) if (k.startsWith(UP)) await s.removeItem(k) }
-  await cleanup(x)
-  assert.equal(await x.getItem(BARE[1]), undefined); assert.equal(await y.getItem(BARE[1]), 'y'); assert.equal(await inner.getItem(BARE[1]), 'landing')
-  await cleanup(inner)   // the landing chain's page: it lists the prefixed names too, and none starts with the provider's prefix
-  assert.equal(await inner.getItem(BARE[1]), undefined); assert.equal(await y.getItem(BARE[1]), 'y')
-  assert.equal(inner.m.size, 3 * BARE.length - 2)
-  for (const bad of ['', 'x', 'X.', 'x..', '.', 'wc@', 'x. ']) assert.throws(() => prefixedStore(inner, bad), `a store with the prefix ${JSON.stringify(bad)} is made`)
-  // wallet.ts: the store is handed in under the chain's key prefix and no other way; the installed packages are the
-  // ones this was read against (a newer one is read again before its number is written here)
+  const { otherShown, offeredChains, pageAccount, sessionAccounts } = await import('./src/wcchains.ts')
+  const T = { 4663: { id: 4663, inSwitch: true }, 99: { id: 99, inSwitch: true }, 98: { id: 98, inSwitch: false }, 7: { id: 7, inSwitch: true } }
+  assert.deepEqual(otherShown({ 4663: T[4663] }, 4663), [], 'one chain: no other is shown')
+  assert.deepEqual(otherShown(T, 4663), [7, 99], 'the other shown chains, never a hidden one, never the page\'s own')
+  assert.deepEqual(otherShown(T, 98), [7, 99, 4663], 'a hidden chain\'s page offers the shown ones')
+  assert.deepEqual(otherShown(T, 46630), [7, 99, 4663])
+  assert.deepEqual(otherShown(CHAIN_FACTS, FACTS.id), [], 'with the table as it is, a page offers no other chain')
+  assert.deepEqual(offeredChains(4663, []), [4663, 1], 'one chain: the page\'s chain and Ethereum mainnet, as always')
+  assert.deepEqual(offeredChains(99, [7, 4663]), [99, 7, 4663, 1], 'the page\'s own chain first')
+  assert.deepEqual(offeredChains(1, [1, 4663]), [1, 4663], 'no chain twice')
+  const A = '0x' + 'aB'.repeat(20), B = '0x' + '12'.repeat(20)
+  const S = { namespaces: { eip155: { accounts: [`eip155:1:${A}`, `eip155:4663:${A}`, `eip155:4663:${B}`, `eip155:4663:${A.toLowerCase()}`, `eip155:46630:${B}`, 'eip155:4663:0x12', 7, null] }, 'eip155:99': { accounts: [`eip155:99:${B}`] }, solana: { accounts: [`eip155:4663:${B}`] } } }
+  assert.deepEqual(sessionAccounts(S, 4663), [A, B], 'a chain\'s accounts in the session\'s order, once each, whole addresses only, eip155 only')
+  assert.deepEqual(sessionAccounts(S, 1), [A]); assert.deepEqual(sessionAccounts(S, 99), [B], 'a namespace keyed by its chain counts')
+  assert.deepEqual(sessionAccounts(S, 466), [], 'a chain id that another begins with has no account')
+  assert.deepEqual(sessionAccounts(S, 8), [])
+  for (const none of [undefined, null, {}, { namespaces: null }, { namespaces: 'x' }, { namespaces: { eip155: null } }, { namespaces: { eip155: { accounts: 'x' } } }]) assert.deepEqual(sessionAccounts(none, 4663), [], 'no session, or a broken one, has no account')
+
+  // an account change: the wallet's pick stands, unless the session lists it for another chain and not the page's
+  {
+    const C = '0x' + 'cd'.repeat(20), P = { namespaces: { eip155: { accounts: [`eip155:4663:${A}`, `eip155:4663:${B}`, `eip155:1:${C}`] } } }
+    assert.equal(pageAccount(P, 4663, B), B, 'the second account of the page\'s chain, picked in the wallet, is not taken')
+    const up = (x) => '0x' + x.slice(2).toUpperCase()
+    assert.equal(pageAccount(P, 4663, up(B)), up(B))
+    assert.equal(pageAccount(P, 4663, up(C)), A, 'another chain\'s account in another spelling is not known again')
+    assert.equal(pageAccount({ namespaces: { eip155: { accounts: [`eip155:4663:${A}`] }, solana: { accounts: [`solana:1:${C}`, `x:1:${C}`] } } }, 4663, C), C, 'an address held by a namespace that is not eip155 counts as another chain\'s')
+    assert.equal(pageAccount(P, 4663, A), A)
+    assert.equal(pageAccount(P, 4663, C), A, 'an account of another chain alone is taken for the page\'s')
+    const N = '0x' + '77'.repeat(20)
+    assert.equal(pageAccount(P, 4663, N), N, 'a pick the session does not list yet (the event came before the update) is not taken')
+    assert.equal(pageAccount({ namespaces: { eip155: { accounts: [`eip155:1:${C}`] } } }, 4663, C), C, 'a session with no account for the page\'s chain changes nothing')
+    for (const none of [undefined, null, {}, { namespaces: 'x' }]) assert.equal(pageAccount(none, 4663, A), A)
+  }
   const w = codeOf(text['src/wallet.ts'])
-  assert.equal(w.split('prefixedStore(').length - 1, 1); assert.equal(w.split('storage:').length - 1, 1)
-  assert.ok(/const own = FACTS\.keyPrefix\s*\? \{ storage: prefixedStore\(new \(await import\('@walletconnect\/keyvaluestorage'\)\)\.KeyValueStorage\(\), FACTS\.keyPrefix\) \}\s*: \{\}/.test(w), 'wallet.ts does not hand WalletConnect a store by the chain\'s key prefix alone')
-  assert.ok(w.includes("const KIND_KEY = savedKey('ibex.wallet')"))
+  // no store is handed to WalletConnect and no name of its own per chain: the file is gone and nothing spells it
+  assert.ok(!files.includes('src/wcstore.ts'), 'the store per chain is back')
+  for (const f of files) assert.doesNotMatch(codeOf(text[f]), /wcstore|prefixedStore|keyvaluestorage|KeyValueStorage|customStoragePrefix|storageOptions/, `${f}: WalletConnect is given a store or a name prefix of the page's own`)
+  assert.ok(w.includes("const KIND_KEY = 'ibex.wallet'\n") && w.includes("const ADDR_KEY = 'ibex.wallet.addr'\n"), 'the way in and the watched address are not one name for every chain')
   const fs = await import('node:fs'), ver = (n) => JSON.parse(fs.readFileSync(new URL(`./node_modules/@walletconnect/${n}/package.json`, import.meta.url), 'utf8')).version
   // the versions are the LOCK's (what Vercel installs), and the packages installed here must be the lock's too: on
   // 2026-12-27 this Mac's were older than the lock, and the code had been read in a version that does not ship
   const lock = JSON.parse(fs.readFileSync(new URL('./package-lock.json', import.meta.url), 'utf8')).packages
-  const WC = ['keyvaluestorage', 'ethereum-provider', 'universal-provider', 'core', 'sign-client']
-  assert.deepEqual(WC.map((n) => lock[`node_modules/@walletconnect/${n}`].version), ['1.1.1', '2.26.1', '2.26.1', '2.26.1', '2.26.1'], 'the lock names another WalletConnect: read again how it takes and uses a storage (design 29.24)')
+  const WC = ['ethereum-provider', 'universal-provider', 'core', 'sign-client']
+  assert.deepEqual(WC.map((n) => lock[`node_modules/@walletconnect/${n}`].version), ['2.26.1', '2.26.1', '2.26.1', '2.26.1'], 'the lock names another WalletConnect: read again how it keeps its chain, answers a switch and lists accounts (design 29.25)')
   assert.deepEqual(WC.map(ver), WC.map((n) => lock[`node_modules/@walletconnect/${n}`].version), 'the WalletConnect packages installed here are not the lock\'s: run npm ci in web/')
   for (const n of ['viem', 'vite', 'react']) assert.equal(JSON.parse(fs.readFileSync(new URL(`./node_modules/${n}/package.json`, import.meta.url), 'utf8')).version, lock[`node_modules/${n}`].version, `${n} installed here is not the lock's: run npm ci in web/`)
-  // the store reaches init: spread first into the options, and nothing else there speaks of storage
+  // init's options are plain names, exactly today's six, nothing spread in: a core, a client or a storage of the
+  // page's own would bring a second store
   const init = /EthereumProvider\.init\(\{([\s\S]*?)\n  \}\)/.exec(w)[1]
-  assert.ok(/^\s*\.\.\.own,\s/.test(init), 'the store is not spread into init\'s options, first')
-  assert.doesNotMatch(init.replace(/^\s*\.\.\.own,/, ''), /storage|own\b|\.\.\./i, 'init\'s options name a storage, or spread something, besides the store')
-  // a core or a client of the page's own would bring its own storage (2.26.1 hands both on), and a computed name
-  // could spell any of these: init's options are plain names, and exactly today's
-  assert.deepEqual([...init.matchAll(/^    ([A-Za-z]+):/gm)].map((m) => m[1]), ['projectId', 'optionalChains', 'rpcMap', 'showQrModal', 'qrModalOptions', 'metadata'], 'init has another option than today\'s six: read what it does with the storage first')
-  assert.doesNotMatch(init, /^    \[|\bcore\b|\bclient\b/m, 'init has a computed option name, or a core or client of its own')
-  assert.doesNotMatch(w, /\bown\.|delete own|Object\.assign\(own/, 'the store is changed after it is made')
+  assert.deepEqual([...init.matchAll(/^    ([A-Za-z]+):/gm)].map((m) => m[1]), ['projectId', 'optionalChains', 'rpcMap', 'showQrModal', 'qrModalOptions', 'metadata'], 'init has another option than today\'s six')
+  assert.doesNotMatch(init, /^    \[|\bcore\b|\bclient\b|storage|\.\.\./mi, 'init has a computed option name, a spread, or a core, client or storage of its own')
+  // what a page offers: every shown chain, the page's first; with one chain in the table that is [its chain, 1]
+  assert.ok(init.includes('    optionalChains: offeredChains(robinhoodChain.id, others),\n    rpcMap: { [robinhoodChain.id]: robinhoodChain.rpcUrls.default.http[0] },\n'), 'what a page offers a wallet is not the shown chains, or it names a node that is not its own chain\'s')
+  assert.ok(w.includes('  const others = otherShown(CHAIN_FACTS, FACTS.id)\n  const p = await EthereumProvider.init({'), 'the other chains offered are not the table\'s shown ones')
+  assert.ok(init.includes('description: `Concentrated liquidity on ${FACTS.name}, kept for you.`'), 'the description a wallet shows changed: its wording is the owner\'s')
+  // the provider's own account list is filtered by a chain every tab shares: it decides nothing. A session is
+  // reused, and a wallet restored, by the SESSION's accounts for the page's chain
+  assert.equal(w.split('wc.accounts').length - 1, 1, 'the provider\'s own account list is read in another place than the one fall-back')
+  assert.ok(w.includes('    const mine = sessionAccounts(wc.session, robinhoodChain.id)\n    accs = mine.length ? mine : wc.accounts\n'), 'connect takes another account than the session\'s for the page\'s chain')
+  assert.ok(w.includes("    const inUse = t.r === 'off' && otherShown(CHAIN_FACTS, FACTS.id).some((id) => sessionAccounts(wc.session, id).length)\n    if (wc.session && !inUse && !sessionAccounts(wc.session, robinhoodChain.id).length) { try { await wc.disconnect() }"), 'a held session is reused, or ended, by something else than its accounts for the page\'s chain; or one that another tab may be using is ended where no lock exists')
+  assert.ok(w.includes('    account = ((a as string[])[0] as Address | undefined) ?? null\n    if (account && p === wcProvider) account = pageAccount(wcProvider.session, robinhoodChain.id, account) as Address\n'), 'an account change does not start from the wallet\'s pick, or takes another chain\'s account')
+  assert.equal(w.split('pageAccount(').length - 1, 1)
+  assert.equal(w.split('sessionAccounts(').length - 1, 5)
+  // at load the page's chain is set IN THE PAGE and only for a session that has it; a switch request can reach
+  // the wallet, and is made in one place (ensureChain, before a send or at a connect the visitor pressed)
+  assert.equal(w.split('setDefaultChain').length - 1, 2)
+  assert.ok(w.includes('    if (mine.length) {\n      if (wc.chainId !== robinhoodChain.id) wc.signer?.setDefaultChain?.(`eip155:${robinhoodChain.id}`)\n      provider = wc; account = mine[0] as Address; wire(wc)\n'), 'restore sets the chain some other way, or takes the account before it')
+  assert.equal(w.split('wallet_switchEthereumChain').length - 1, 2, 'a switch request is made outside ensureChain (the dev signer answers one)')
+  const res = /async function resume\(atLoad: boolean\)[\s\S]*?\n}\n/.exec(w)[0]
+  assert.doesNotMatch(res, /ensureChain|\.request\(/, 'restore asks the wallet something at load')
+  // the saved names go only when the session serves no shown chain at all
+  assert.ok(res.includes("    } else if (h === 'held' && !otherShown(CHAIN_FACTS, FACTS.id).some((id) => sessionAccounts(wc.session, id).length)) {\n      lsDel(KIND_KEY); lsDel(ADDR_KEY)\n    }"), 'restore forgets a session that serves another shown chain, or keeps one that serves none')
+  const deps = JSON.parse(text['package.json'] ?? fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).dependencies
+  assert.equal(deps['@walletconnect/keyvaluestorage'], undefined, 'the store package is a dependency of the site\'s own again')
+  // the installed provider, as read: accounts filtered by its own chain, a request sent under its own chain, a switch
+  // to an approved chain answered in the page
   const dist = (n) => fs.readFileSync(new URL(`./node_modules/@walletconnect/${n}/dist/index.js`, import.meta.url), 'utf8')
-  assert.ok(dist('ethereum-provider').includes('storage:t.storage,') && dist('universal-provider').includes('storage:this.providerOpts.storage,') && dist('core').includes('this.storage=t?.storage?t.storage:new '), 'the installed WalletConnect no longer passes a handed-in storage down to its core')
-  assert.equal(JSON.parse(text['package.json'] ?? fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).dependencies['@walletconnect/keyvaluestorage'], '1.1.1')
+  assert.ok(dist('ethereum-provider').includes('this.signer.request(t,this.formatChainId(this.chainId),e)') && dist('ethereum-provider').includes('===this.chainId).map(') && dist('universal-provider').includes('if(this.isChainApproved(s))this.setDefaultChain(`${s}`);else if'), 'the installed WalletConnect no longer keeps its chain, lists accounts or answers a switch as read (design 29.25)')
 }
 
 // The links beside the logo (design 29.24): one per OTHER chain that is shown, in a tab of its own, and nothing else.
