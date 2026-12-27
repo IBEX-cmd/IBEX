@@ -12,7 +12,8 @@
 import { useSyncExternalStore } from 'react'
 import { createWalletClient, custom, type Abi, type Address, type TransactionReceipt } from 'viem'
 import { onPageNetwork } from './network'
-import { chainOfHash, FACTS } from './chainfacts'
+import { chainOfHash, FACTS, savedKey } from './chainfacts'
+import { prefixedStore } from './wcstore'
 import { client, robinhoodChain } from './chain'
 import { WC_PROJECT_ID } from './net'
 import { minedReceipt, TxReplaced } from './replaced'
@@ -24,7 +25,8 @@ interface EthProvider {
 declare global { interface Window { ethereum?: EthProvider } }
 
 export type WalletKind = 'injected' | 'walletconnect'
-const KIND_KEY = 'ibex.wallet'   // which way the last session came in, for restore()
+// which way the last session came in, for restore(); a chain's own, like the session itself (design 29.24)
+const KIND_KEY = savedKey('ibex.wallet')
 
 type WcProvider = EthProvider & {
   accounts: string[]; chainId: number
@@ -149,7 +151,13 @@ function wcInit(): Promise<WcProvider> {
 }
 async function wcInitOnce(): Promise<WcProvider> {
   const { EthereumProvider } = await import('@walletconnect/ethereum-provider')
+  // a page of a chain other than the landing one keeps its session under its own names (wcstore.ts); the landing
+  // chain hands in nothing, so its saved sessions are where they always were
+  const own = FACTS.keyPrefix
+    ? { storage: prefixedStore(new (await import('@walletconnect/keyvaluestorage')).KeyValueStorage(), FACTS.keyPrefix) }
+    : {}
   const p = await EthereumProvider.init({
+    ...own,
     projectId: WC_PROJECT_ID,
     // Ethereum mainnet beside our chain so a wallet that has never seen ours
     // can still form a session; ensureChain then asks it to add the chain

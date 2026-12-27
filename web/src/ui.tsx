@@ -1,5 +1,5 @@
 import { Logo } from './Wordmark'
-import { FACTS, badgeOf } from './chainfacts'
+import { FACTS, badgeOf, switchLinks } from './chainfacts'
 
 const BADGE = badgeOf(FACTS)
 
@@ -10,11 +10,14 @@ export function Brand({ onHome }: { onHome: () => void }) {
       <Logo className="bword" />
     </button>
   )
-  if (!BADGE) return home
+  // the other chains' pages, each in a tab of its own: this page stays as it is, with what was typed into it
+  const others = switchLinks(location.hash)
+  if (!BADGE && others.length === 0) return home
   return (
     <span className="bbrandrow">
       {home}
-      <span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>
+      {BADGE && <span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>}
+      {others.map((o) => <a key={o.id} className="cswitch" href={o.href} target="_blank" rel="noopener">{o.name}</a>)}
     </span>
   )
 }

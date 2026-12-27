@@ -34,6 +34,9 @@ export type ChainFacts = {
   hotPools: boolean
   /** the box publishes price histories for this chain: without them no Simulator link and no Simulate button */
   simulator: boolean
+  /** pages of the OTHER chains show a link to this chain beside the logo. False: its pages answer at their address
+   *  and nothing leads there. The landing chain's is true: every other chain's page leads back to it. */
+  inSwitch: boolean
   /** the accent colours of the app's views on this chain's pages, by the names of COLOUR_VARS. Empty: the style
    *  sheets' own colours, which is Robinhood Chain's look. The Docs, the Academy and the landing page take none. */
   colours: Readonly<Partial<Record<ColourName, string>>>
@@ -106,6 +109,7 @@ const ROBINHOOD: ChainFacts = {
   bundled: true,
   hotPools: true,
   simulator: true,
+  inSwitch: true,
   colours: {},
   preview: { colour: '#5aa0ff', word: 'blue' },
   badge: null,
@@ -136,6 +140,19 @@ export const FACTS: ChainFacts = CHAIN_FACTS[chainOfHash(typeof location === 'un
 /** Every address inside the site is written by this, so a page's links stay on the page's chain:
  *  route('/pools') is '#/pools' on Robinhood Chain. chainfacts.test.mjs fails on a route written any other way. */
 export const route = (path: string): string => `#${FACTS.routePrefix}${path}`
+
+/** The ONE other way a route is written: an address on ANOTHER chain's pages, for the link beside the logo. */
+const routeOn = (f: Pick<ChainFacts, 'routePrefix'>, path: string): string => `#${f.routePrefix}${path}`
+
+/** The links beside the logo: one for every other chain of the table that is shown, by name. Each opens that
+ *  chain's pool board; from My positions it opens My positions there, for the same address when the page shows one
+ *  (an address is the same on every chain; a pool or a position number is not). `hash` is the page's address. */
+export const switchLinksIn = (table: Record<number, Pick<ChainFacts, 'id' | 'name' | 'routePrefix' | 'inSwitch'>>, here: Pick<ChainFacts, 'id' | 'routePrefix'>, hash: string): { id: number; name: string; href: string }[] => {
+  const m = /^\/positions(\/0x[0-9a-fA-F]{40})?$/.exec(stripPrefix(hash, here.routePrefix).split('?')[0].slice(1))
+  const path = m ? `/positions${m[1] ?? ''}` : '/pools'
+  return Object.values(table).filter((f) => f.id !== here.id && f.inSwitch).map((f) => ({ id: f.id, name: f.name, href: routeOn(f, path) }))
+}
+export const switchLinks = (hash: string) => switchLinksIn(CHAIN_FACTS, FACTS, hash)
 
 /** A hash without a chain's prefix, as the router and the link readers know it: with prefix '/x', '#/x/pools'
  *  is '#/pools', and the prefix alone ('#/x') is that chain's first page, '#/'. Robinhood Chain's prefix is '', so

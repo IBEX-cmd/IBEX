@@ -6,13 +6,13 @@ import { createHash } from 'node:crypto'
 // AND count, never by whole file: a new one fails until it is moved or listed.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { CHAIN_FACTS, COLOUR_VARS, FACTS, badgeOf, chainOfHash, chainOfHashIn, chartColours, coloursCss, pathOf, relayPath, relayPathOf, route, savedKey, stripPrefix } from './src/chainfacts.ts'
+import { CHAIN_FACTS, COLOUR_VARS, FACTS, badgeOf, chainOfHash, chainOfHashIn, chartColours, coloursCss, pathOf, relayPath, relayPathOf, route, savedKey, stripPrefix, switchLinks, switchLinksIn } from './src/chainfacts.ts'
 
 // today's values, held to the literals they replaced
 assert.deepEqual(FACTS, {
   id: 4663, name: 'Robinhood Chain', scan: 'https://robin.etherscan.io', dexscreener: 'https://dexscreener.com/robinhood',
   gecko: 'robinhood', blob: 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/',
-  lookbackBlocks: [400, 2000, 20000, 200000, 900000], indexStaleBlocks: 6000, routePrefix: '', keyPrefix: '', gasKeptEth: '0.0003', bundled: true, hotPools: true, simulator: true, colours: {}, preview: { colour: '#5aa0ff', word: 'blue' }, badge: null,
+  lookbackBlocks: [400, 2000, 20000, 200000, 900000], indexStaleBlocks: 6000, routePrefix: '', keyPrefix: '', gasKeptEth: '0.0003', bundled: true, hotPools: true, simulator: true, inSwitch: true, colours: {}, preview: { colour: '#5aa0ff', word: 'blue' }, badge: null,
 })
 // Robinhood Chain's addresses are what they always were, and every hash is Robinhood Chain's
 assert.equal(route('/pools'), '#/pools')
@@ -452,7 +452,7 @@ for (const f of files) {
   if (n) built[f] = n
 }
 assert.deepEqual(built, {
-  'src/chainfacts.ts': 3, // route(), hasPrefix() and stripPrefix()
+  'src/chainfacts.ts': 4, // route(), routeOn(), hasPrefix() and stripPrefix()
   'src/BandChart.tsx': 1, 'src/Ibex.tsx': 3, 'src/ZapOutFlow.tsx': 1, // position numbers as text (#12), not addresses
 }, 'a hash is put together outside route() and chainOfHash() (src/chainfacts.ts)')
 // the send refuses when the address bar names another chain than the page's, and BEFORE it asks the wallet anything
@@ -535,10 +535,11 @@ for (const h of ['#/xy', '#/xy?a=1', '#/X', '#x', '#/', '', '#/pools/x']) assert
 }
 assert.equal(stripPrefix('#/pools', ''), '#/pools')
 {
-  // the address bar is READ in three places only: the page's chain at load, the router, sendTx
+  // the address bar is READ in four places only: the page's chain at load, the router, sendTx, and the links
+  // beside the logo (which page the other chain's link opens; it decides nothing about THIS page)
   const reads = {}
   for (const f of files) { const n = (codeOf(text[f]).match(/location\.hash(?!\s*=[^=])/g) ?? []).length; if (n) reads[f] = n }
-  assert.deepEqual(reads, { 'src/chainfacts.ts': 1, 'src/main.tsx': 3, 'src/wallet.ts': 1 }, 'the address bar is read somewhere new')
+  assert.deepEqual(reads, { 'src/chainfacts.ts': 1, 'src/main.tsx': 3, 'src/ui.tsx': 1, 'src/wallet.ts': 1 }, 'the address bar is read somewhere new')
   const other = {}
   for (const f of files) { const n = (codeOf(text[f]).match(/location\.href|\}\s*=\s*(window\.)?location\b|document\.URL/g) ?? []).length; if (n) other[f] = n }
   assert.deepEqual(other, {}, 'the whole address is read somewhere new')
@@ -590,7 +591,7 @@ assert.equal(FACTS.keyPrefix, '')
 assert.equal(FACTS.gasKeptEth, '0.0003')
 {
   // one list for both rules below: a name of one chain is on it AND written through savedKey()
-  const ONE_CHAIN = ['ibex.zapout', 'ibex.community.tokens.v1', 'ibex.community.ack.', 'ibex.ref.seen.v1', 'ibex.topup']
+  const ONE_CHAIN = ['ibex.zapout', 'ibex.community.tokens.v1', 'ibex.community.ack.', 'ibex.ref.seen.v1', 'ibex.topup', 'ibex.wallet']
   const names = ONE_CHAIN
   const seen = {}
   for (const f of files) for (const n of names) {
@@ -600,9 +601,9 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
     assert.equal(all, through, `${f}: ${n} is written without savedKey()`)
     if (all) seen[n] = (seen[n] ?? 0) + all
   }
-  assert.deepEqual(seen, { 'ibex.zapout': 1, 'ibex.community.tokens.v1': 1, 'ibex.community.ack.': 1, 'ibex.ref.seen.v1': 1, 'ibex.topup': 2 })
+  assert.deepEqual(seen, { 'ibex.zapout': 1, 'ibex.community.tokens.v1': 1, 'ibex.community.ack.': 1, 'ibex.ref.seen.v1': 1, 'ibex.topup': 2, 'ibex.wallet': 1 })
   // every name the site saves under is on one of two lists: a NEW one is a decision (one chain's, or shared)
-  const SHARED = ['ibex.wallet', 'ibex.addr', 'ibex.mode', 'ibex.panicAuto', 'ibex.panicPct', 'ibex.ref', 'ibex.chunkReload']
+  const SHARED = ['ibex.addr', 'ibex.mode', 'ibex.panicAuto', 'ibex.panicPct', 'ibex.ref', 'ibex.chunkReload']
   const found = new Set()
   for (const f of files) for (const m of codeOf(text[f]).matchAll(/['"`](ibex\.[A-Za-z0-9.]+)/g)) found.add(m[1])
   assert.deepEqual([...found].sort(), [...SHARED, ...ONE_CHAIN].sort(), 'a saved name is new: put it on SHARED or ONE_CHAIN (and through savedKey())')
@@ -677,6 +678,79 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
     }
   }
 }
+// WalletConnect's saved session is a chain's own (design 29.24): a page with a key prefix hands WalletConnect the
+// package's store with that prefix before every name; the landing chain hands in nothing.
+{
+  const { prefixedStore } = await import('./src/wcstore.ts')
+  const mem = () => { const m = new Map(); return { m, getKeys: async () => [...m.keys()], getEntries: async () => [...m.entries()], getItem: async (k) => m.get(k), setItem: async (k, v) => { m.set(k, v) }, removeItem: async (k) => { m.delete(k) } } }
+  const inner = mem(), x = prefixedStore(inner, 'x.'), y = prefixedStore(inner, 'y.')
+  const UP = 'wc@2:universal_provider:', BARE = ['wc@2:ethereum_provider:/chainId', `${UP}/namespaces`, 'wc@2:client:0.3//session']
+  for (const k of BARE) { await inner.setItem(k, 'landing'); await x.setItem(k, 'x'); await y.setItem(k, 'y') }
+  assert.deepEqual((await x.getKeys()).sort(), [...BARE].sort(), 'a chain\'s store lists other names than its own, or not by their bare names')
+  assert.deepEqual((await x.getEntries()).map(([k, v]) => [k, v]).sort(), BARE.map((k) => [k, 'x']).sort())
+  assert.equal(await x.getItem(BARE[0]), 'x'); assert.equal(await y.getItem(BARE[0]), 'y'); assert.equal(await inner.getItem(BARE[0]), 'landing')
+  // WalletConnect's own clean-up after a disconnect, as the installed package does it: every listed name that
+  // starts with its provider's prefix is removed. Run by one chain's page it must leave the two others whole.
+  const cleanup = async (s) => { for (const k of await s.getKeys()) if (k.startsWith(UP)) await s.removeItem(k) }
+  await cleanup(x)
+  assert.equal(await x.getItem(BARE[1]), undefined); assert.equal(await y.getItem(BARE[1]), 'y'); assert.equal(await inner.getItem(BARE[1]), 'landing')
+  await cleanup(inner)   // the landing chain's page: it lists the prefixed names too, and none starts with the provider's prefix
+  assert.equal(await inner.getItem(BARE[1]), undefined); assert.equal(await y.getItem(BARE[1]), 'y')
+  assert.equal(inner.m.size, 3 * BARE.length - 2)
+  for (const bad of ['', 'x', 'X.', 'x..', '.', 'wc@', 'x. ']) assert.throws(() => prefixedStore(inner, bad), `a store with the prefix ${JSON.stringify(bad)} is made`)
+  // wallet.ts: the store is handed in under the chain's key prefix and no other way; the installed packages are the
+  // ones this was read against (a newer one is read again before its number is written here)
+  const w = codeOf(text['src/wallet.ts'])
+  assert.equal(w.split('prefixedStore(').length - 1, 1); assert.equal(w.split('storage:').length - 1, 1)
+  assert.ok(/const own = FACTS\.keyPrefix\s*\? \{ storage: prefixedStore\(new \(await import\('@walletconnect\/keyvaluestorage'\)\)\.KeyValueStorage\(\), FACTS\.keyPrefix\) \}\s*: \{\}/.test(w), 'wallet.ts does not hand WalletConnect a store by the chain\'s key prefix alone')
+  assert.ok(w.includes("const KIND_KEY = savedKey('ibex.wallet')"))
+  const fs = await import('node:fs'), ver = (n) => JSON.parse(fs.readFileSync(new URL(`./node_modules/@walletconnect/${n}/package.json`, import.meta.url), 'utf8')).version
+  // the versions are the LOCK's (what Vercel installs), and the packages installed here must be the lock's too: on
+  // 2026-12-27 this Mac's were older than the lock, and the code had been read in a version that does not ship
+  const lock = JSON.parse(fs.readFileSync(new URL('./package-lock.json', import.meta.url), 'utf8')).packages
+  const WC = ['keyvaluestorage', 'ethereum-provider', 'universal-provider', 'core', 'sign-client']
+  assert.deepEqual(WC.map((n) => lock[`node_modules/@walletconnect/${n}`].version), ['1.1.1', '2.26.1', '2.26.1', '2.26.1', '2.26.1'], 'the lock names another WalletConnect: read again how it takes and uses a storage (design 29.24)')
+  assert.deepEqual(WC.map(ver), WC.map((n) => lock[`node_modules/@walletconnect/${n}`].version), 'the WalletConnect packages installed here are not the lock\'s: run npm ci in web/')
+  for (const n of ['viem', 'vite', 'react']) assert.equal(JSON.parse(fs.readFileSync(new URL(`./node_modules/${n}/package.json`, import.meta.url), 'utf8')).version, lock[`node_modules/${n}`].version, `${n} installed here is not the lock's: run npm ci in web/`)
+  // the store reaches init: spread first into the options, and nothing else there speaks of storage
+  const init = /EthereumProvider\.init\(\{([\s\S]*?)\n  \}\)/.exec(w)[1]
+  assert.ok(/^\s*\.\.\.own,\s/.test(init), 'the store is not spread into init\'s options, first')
+  assert.doesNotMatch(init.replace(/^\s*\.\.\.own,/, ''), /storage|own\b|\.\.\./i, 'init\'s options name a storage, or spread something, besides the store')
+  // a core or a client of the page's own would bring its own storage (2.26.1 hands both on), and a computed name
+  // could spell any of these: init's options are plain names, and exactly today's
+  assert.deepEqual([...init.matchAll(/^    ([A-Za-z]+):/gm)].map((m) => m[1]), ['projectId', 'optionalChains', 'rpcMap', 'showQrModal', 'qrModalOptions', 'metadata'], 'init has another option than today\'s six: read what it does with the storage first')
+  assert.doesNotMatch(init, /^    \[|\bcore\b|\bclient\b/m, 'init has a computed option name, or a core or client of its own')
+  assert.doesNotMatch(w, /\bown\.|delete own|Object\.assign\(own/, 'the store is changed after it is made')
+  const dist = (n) => fs.readFileSync(new URL(`./node_modules/@walletconnect/${n}/dist/index.js`, import.meta.url), 'utf8')
+  assert.ok(dist('ethereum-provider').includes('storage:t.storage,') && dist('universal-provider').includes('storage:this.providerOpts.storage,') && dist('core').includes('this.storage=t?.storage?t.storage:new '), 'the installed WalletConnect no longer passes a handed-in storage down to its core')
+  assert.equal(JSON.parse(text['package.json'] ?? fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).dependencies['@walletconnect/keyvaluestorage'], '1.1.1')
+}
+
+// The links beside the logo (design 29.24): one per OTHER chain that is shown, in a tab of its own, and nothing else.
+{
+  const T = { 4663: { id: 4663, name: 'Landing', routePrefix: '', inSwitch: true }, 99: { id: 99, name: 'Other', routePrefix: '/x', inSwitch: true }, 98: { id: 98, name: 'Hidden', routePrefix: '/y', inSwitch: false } }
+  const A = '0x' + 'aB'.repeat(20)
+  const on = (here, hash) => switchLinksIn(T, T[here], hash).map((l) => `${l.name} ${l.href}`)
+  assert.deepEqual(switchLinks('#/pools'), [], 'with one chain in the table no link is drawn')
+  assert.deepEqual(on(4663, '#/pools'), ['Other #/x/pools'], 'the landing chain shows the shown chain, never the hidden one, never itself')
+  assert.deepEqual(on(99, '#/x/app/0xabc/deposit?w=100'), ['Landing #/pools'], 'a pool page leads to the other chain\'s board, with nothing carried')
+  assert.deepEqual(on(98, '#/y/pools'), ['Other #/x/pools', 'Landing #/pools'], 'a hidden chain\'s page leads to the shown ones, in the order of their chain ids')
+  assert.deepEqual(on(4663, '#/positions'), ['Other #/x/positions'], 'My positions leads to My positions')
+  assert.deepEqual(on(99, `#/x/positions/${A}`), [`Landing #/positions/${A}`], 'and carries a whole address')
+  assert.deepEqual(on(4663, `#/positions/${A}?x=1`), [`Other #/x/positions/${A}`], 'without the query')
+  for (const bad of [`#/positions/${A}0`, `#/positions/${A.slice(0, 41)}`, '#/positions/javascript:alert(1)', `#/positions/${A}/../x`, '#/positions/%0a', `#/positionsX/${A}`])
+    assert.deepEqual(on(4663, bad), ['Other #/x/pools'], `anything but a whole address is not carried: ${bad}`)
+  const ui = text['src/ui.tsx']
+  assert.equal(ui.split('{others.map((o) => <a key={o.id} className="cswitch" href={o.href} target="_blank" rel="noopener">{o.name}</a>)}').length - 1, 1, 'the link beside the logo: a plain anchor, a new tab, noopener, the chain\'s name as its text')
+  assert.equal((ui.match(/target="_blank"/g) ?? []).length, 1, 'ui.tsx opens one kind of link in a new tab')
+  // read at every draw, inside Brand: read once when the page loads, the link would go stale as the visitor moves
+  {
+    const start = ui.indexOf('export function Brand('), end = ui.indexOf('\n}\n', start), at = ui.indexOf('\n  const others = switchLinks(location.hash)\n')
+    assert.ok(start >= 0 && at > start && at < end && ui.split('switchLinks(').length - 1 === 1, 'the links beside the logo are read inside Brand, at each draw')
+  }
+  assert.ok(!files.some((f) => f !== 'src/chainfacts.ts' && /\brouteOn\b/.test(text[f])), 'a route of another chain is built in one place, for the link beside the logo')
+}
+
 // What a page does not draw, and says otherwise, on a chain that lacks a thing (design 29.23; the owner's approved
 // wording): decided by the chain's entry and facts, never by its name. Robinhood Chain has every one of them, so
 // its pages keep each control and each sentence word for word.
@@ -859,7 +933,7 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
     assert.throws(() => badgeOf({ badge: bad }), /short plain name|six-digit hex/, `a badge that must be refused: ${JSON.stringify(bad)}`)
   {
     const ui = srcOf('ui.tsx'), wm = srcOf('Wordmark.tsx'), css = srcOf('ibex.css')
-    assert.ok(ui.includes('const BADGE = badgeOf(FACTS)') && ui.includes('if (!BADGE) return home'), 'the badge is drawn from something other than the checked entry, or where a chain has none')
+    assert.ok(ui.includes('const BADGE = badgeOf(FACTS)') && ui.includes('if (!BADGE && others.length === 0) return home') && ui.includes('{BADGE && <span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>}'), 'the badge is drawn from something other than the checked entry, or where a chain has none')
     assert.equal(ui.split('cbadge').length - 1, 1, 'the badge is drawn once')
     assert.ok(ui.includes('<span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>'), 'the badge shows something other than its name on its ground, in its text colour')
     assert.ok(css.includes('.bword .ldot { fill: var(--ib-dot, #B9F511); }'), "the bar's dot does not fall back to the brand lime")
