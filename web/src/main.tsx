@@ -13,7 +13,7 @@ import { captureRef } from './referral'
 import { appViewKey, parseDepositLink, parseWatchLink } from './agentlink'
 import { parseListLink } from './hunt'
 import './index.css'
-import { chainOfHash, coloursCss, FACTS, pathOf, route } from './chainfacts'
+import { chainOfHash, coloursCss, FACTS, isShippedPath, pathOf, route } from './chainfacts'
 
 /** Hash routing, no dependency: #/ landing · #/pools board · #/app dashboard
  *  (optionally #/app/<poolId> focused on one pool) · #/positions the wallet's positions · #/docs · #/academy.
@@ -35,6 +35,14 @@ function Router() {
     return () => removeEventListener('hashchange', on)
   }, [])
   const go = (h: string) => { location.hash = h }
+  // The Docs and the Video Academy are one chain's (chainfacts.ts, routeIn). An address that asks for them under
+  // another chain's prefix is sent to that chain's: route() gives its address, and the listener above then loads
+  // the page again as that chain's. Nothing of them is drawn here.
+  const elsewhere = !FACTS.bundled && isShippedPath(hash.slice(1))
+  useEffect(() => {
+    if (elsewhere) location.replace(location.pathname + location.search + route(hash.slice(1)))
+  }, [elsewhere, hash])
+  if (elsewhere) return null
   if (hash.startsWith('#/app')) {
     // Any path segment is passed through: Ibex tells the user when a deep
     // link doesn't resolve, instead of a near-miss silently opening a

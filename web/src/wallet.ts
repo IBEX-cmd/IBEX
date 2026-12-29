@@ -282,7 +282,7 @@ async function wcInitOnce(): Promise<WcProvider> {
     showQrModal: true,
     qrModalOptions: { themeMode: 'dark' },
     metadata: {
-      name: 'IBEX', description: `Concentrated liquidity on ${FACTS.name}, kept for you.`,
+      name: 'IBEX', description: 'Concentrated liquidity, kept for you.',
       url: location.origin, icons: [`${location.origin}/favicon.svg`],
     },
   })

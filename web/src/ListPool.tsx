@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { encodeAbiParameters, encodePacked, isAddress, keccak256, type Abi } from 'viem'
 import './ibex.css'
 import { Brand } from './ui'
-import { FACTS, route } from './chainfacts'
+import { FACTS, route, SHIPPED_LINK } from './chainfacts'
 import { client, WETH } from './chain'
 import { confirmedTxs, connect, errText, inRun, MOVED_STEP_LINE, WalletMoved, hasWallet, hasWalletConnect, isUserRejection, restore, sendTx, useAccount, useTabState, WATCH_BUTTON, WATCH_LINE } from './wallet'
 import {
@@ -453,7 +453,7 @@ export default function ListPool({ onHome, onBoard, onOpen, prefill, stray }: { 
         <Brand onHome={onHome} />
         <div className="boardlinks">
           <a href={route('/pools')} onClick={(e) => { e.preventDefault(); onBoard() }}>← All pools</a>
-          <a href={route('/docs')}>Docs</a>
+          <a href={route('/docs')} {...SHIPPED_LINK}>Docs</a>
         </div>
       </nav>
 

@@ -27,8 +27,9 @@ export type ChainFacts = {
   keyPrefix: string
   /** ETH a wallet keeps back for gas when the site offers to use "all" of it */
   gasKeptEth: string
-  /** the files shipped with the site itself (the token icons' list, the bundled band recommendations) are this
-   *  chain's: they are one chain's, and a page of any other chain reads neither */
+  /** the files shipped with the site itself (the token icons' list, the bundled band recommendations, and the Docs
+   *  and the Video Academy with every contract address they name) are this chain's: they are one chain's, and a
+   *  page of any other chain reads none of them */
   bundled: boolean
   /** the box publishes a list of top fee pools for this chain: without one the board draws no "Hot pools" tab */
   hotPools: boolean
@@ -139,10 +140,31 @@ export const FACTS: ChainFacts = CHAIN_FACTS[chainOfHash(typeof location === 'un
 
 /** Every address inside the site is written by this, so a page's links stay on the page's chain:
  *  route('/pools') is '#/pools' on Robinhood Chain. chainfacts.test.mjs fails on a route written any other way. */
-export const route = (path: string): string => `#${FACTS.routePrefix}${path}`
+export const route = (path: string): string => routeIn(CHAIN_FACTS, FACTS, path)
 
-/** The ONE other way a route is written: an address on ANOTHER chain's pages, for the link beside the logo. */
+/** The ONE other way a route is written: an address on ANOTHER chain's pages, for the link beside the logo and for
+ *  the Docs (below). */
 const routeOn = (f: Pick<ChainFacts, 'routePrefix'>, path: string): string => `#${f.routePrefix}${path}`
+
+/** route(), with the table and the page's chain handed in. The Docs and the Video Academy are shipped with the
+ *  site and describe ONE chain, the one whose entry says `bundled`: its fees, its venues, its contracts' addresses.
+ *  On a page of any other chain a link to them opens that chain's Docs, never a copy under the page's own prefix,
+ *  where those addresses would read as the page's chain's (the Checker, 2026-12-29: a vault address with no code
+ *  there, linked to that chain's explorer). Every other route stays on the page's chain. */
+export const routeIn = (table: Record<number, Pick<ChainFacts, 'routePrefix' | 'bundled'>>, here: Pick<ChainFacts, 'routePrefix' | 'bundled'>, path: string): string => {
+  const shipped = here.bundled || !isShippedPath(path) ? here : Object.values(table).find((f) => f.bundled) ?? here
+  return routeOn(shipped, path)
+}
+/** The pages that are one chain's, by the SAME rule the router chooses them with (main.tsx: an address that starts
+ *  with '#/docs' or '#/academy', whatever follows: a section, '?…', '#…'). A narrower rule here left
+ *  '#/<prefix>/docs?x' drawn under another chain's prefix (the Checker, 2026-12-29). */
+export const SHIPPED_PAGES = ['/docs', '/academy'] as const
+export const isShippedPath = (path: string): boolean => SHIPPED_PAGES.some((p) => path.startsWith(p))
+/** Spread into every link to those pages outside them: on a page of another chain the link opens a new tab, as the
+ *  link beside the logo does. In the same tab the address would name another chain and the page would be loaded
+ *  again, ending whatever it was in the middle of (a deposit waiting for its panic sell's signature). On the chain
+ *  the pages are of it adds nothing. */
+export const SHIPPED_LINK: { target?: '_blank'; rel?: 'noreferrer' } = FACTS.bundled ? {} : { target: '_blank', rel: 'noreferrer' }
 
 /** The links beside the logo: one for every other chain of the table that is shown, by name. Each opens that
  *  chain's pool board; from My positions it opens My positions there, for the same address when the page shows one

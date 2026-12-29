@@ -6,7 +6,7 @@ import { ago, Brand } from './ui'
 import tokenIcons from './tokenicons.json'
 import { DOLLAR_SYMBOL, hubOf, fetchListingOpen, fmtApr, fmtNetDay, incomeApr, isCuratedToken, netPctDay, VAULT_POOLS, fetchBandRecs, type BandRecs, type VaultPool, type Venue } from './vaultdata'
 import { usePools } from './poollist'
-import { FACTS, route } from './chainfacts'
+import { FACTS, route, SHIPPED_LINK } from './chainfacts'
 import { NET } from './net'
 
 /** Pool board — the entry screen behind Launch App (IA decision 2026-08-31:
@@ -164,11 +164,15 @@ export default function Pools({ onOpen, onHome, pickSim }: {
           <a href={route('/app')}>My dashboard</a>
           <a href={route('/positions')}>My positions</a>
           {FACTS.simulator && <a href={pickSim ? route('/pools') : route('/pools/simulate')} className={pickSim ? 'on' : ''}>Simulator</a>}
-          <a href={route('/docs')}>Docs</a>
+          <a href={route('/docs')} {...SHIPPED_LINK}>Docs</a>
           {X_URL && <a href={X_URL} target="_blank" rel="noreferrer">X</a>}
           {TG_URL && <a href={TG_URL} target="_blank" rel="noreferrer">Telegram</a>}
           {DISCORD_URL && <a href={DISCORD_URL} target="_blank" rel="noreferrer">Discord</a>}
-          <a href={route('/docs/contracts')}>Contracts</a>
+          {/* the Docs' table of contracts is one chain's (chainfacts.ts, routeIn): on another chain's board the link
+              goes to that chain's own vault on its explorer */}
+          {FACTS.bundled
+            ? <a href={route('/docs/contracts')} {...SHIPPED_LINK}>Contracts</a>
+            : <a href={`${FACTS.scan}/address/${NET.vault2}`} target="_blank" rel="noreferrer">Contracts</a>}
           {recs && (
             <span className="recstamp">
               Band data updated {ago(recs.generated)} · {(recs.samples ?? 0).toLocaleString()} samples over {Math.round(recs.window_h ?? 0)}h

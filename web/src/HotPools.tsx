@@ -5,7 +5,7 @@ import uniMark from './assets/uniswap-mark.png'
 import { ago, Brand } from './ui'
 import { fetchVaultPoolAddrs, KNOWN_NAMES } from './vaultdata'
 import { usePools, usePoolsAnswered, usePoolsSettled } from './poollist'
-import { FACTS, route } from './chainfacts'
+import { FACTS, route, SHIPPED_LINK } from './chainfacts'
 import { HUNT_FILE, readHuntFile, shareShown, rowName, showable, type HuntFile, type HuntRow } from './hunt'
 
 /** Top fee pools, behind "Hot pools" on the board (docs/design_hunt.md 3.4): the pools on the up. exchange and
@@ -54,7 +54,7 @@ export default function HotPools({ onHome }: { onHome: () => void }) {
         <Brand onHome={onHome} />
         <div className="boardlinks">
           <a href={route('/pools')}>← All pools</a>
-          <a href={route('/docs')}>Docs</a>
+          <a href={route('/docs')} {...SHIPPED_LINK}>Docs</a>
         </div>
       </nav>
 
@@ -66,7 +66,7 @@ export default function HotPools({ onHome }: { onHome: () => void }) {
           <p className="dim">
             Pools not on IBEX yet, ranked by the fees they paid their liquidity providers over the last seven days.
             IBEX has checked nothing about these tokens, and a pool listed from here is a community pool, at your own
-            risk. <a href={route('/docs/hot')}>How this is measured</a>
+            risk. <a href={route('/docs/hot')} {...SHIPPED_LINK}>How this is measured</a>
           </p>
         </div>
       </header>

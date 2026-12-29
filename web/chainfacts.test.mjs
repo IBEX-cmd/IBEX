@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 // AND count, never by whole file: a new one fails until it is moved or listed.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { CHAIN_FACTS, COLOUR_VARS, FACTS, badgeOf, chainOfHash, chainOfHashIn, chartColours, coloursCss, pathOf, relayPath, relayPathOf, route, savedKey, stripPrefix, switchLinks, switchLinksIn } from './src/chainfacts.ts'
+import { CHAIN_FACTS, COLOUR_VARS, FACTS, badgeOf, chainOfHash, chainOfHashIn, chartColours, coloursCss, SHIPPED_LINK, SHIPPED_PAGES, isShippedPath, pathOf, relayPath, relayPathOf, route, routeIn, savedKey, stripPrefix, switchLinks, switchLinksIn } from './src/chainfacts.ts'
 
 // today's values, held to the literals they replaced
 assert.deepEqual(FACTS, {
@@ -139,7 +139,6 @@ for (const f of files) {
 assert.deepEqual(addrs, {
   'src/chain.ts': 1,         // Multicall3, the same address on every chain
   'src/Docs.tsx': 13,        // the Docs' contract table, fixed text
-  'src/Landing.tsx': 1,      // the landing page's Contracts link (the vault); the landing page does not load the app
   'api/rpc.js': 3,           // the relay's vault set: a serverless function with no build step
 }, 'an address is written outside NET, the pool list or the listed exceptions')
 assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100, 'the pool list holds its addresses')
@@ -430,7 +429,7 @@ assert.equal(relayPathOf({ ...FACTS, id: 1, routePrefix: '/x' }, true), '/api/rp
   assert.ok(v.indexOf('fileChain !== NET.chainId') < v.indexOf("if (!fin(d.generated)) return null"), 'the file\'s chain is looked at after its figures')
 }
 // the landing page's vault is NET's
-assert.ok(text['src/net.ts'].includes("vault2: '0xb5f57050a16fa7054fdf59b241f34ac99b713369'") && text['src/Landing.tsx'].includes('/address/0xb5f57050a16fa7054fdf59b241f34ac99b713369'))
+assert.ok(text['src/net.ts'].includes("vault2: '0xb5f57050a16fa7054fdf59b241f34ac99b713369'") && text['src/Landing.tsx'].includes('/address/${NET.vault2}`}'), 'the landing page reads the vault from NET (a literal there was Robinhood Chain\'s on every chain\'s page)')
 
 // 4. routes: a '#/' in code (comments aside) only where routes are READ, and in the agent links, which are
 // Robinhood Chain's for good
@@ -440,7 +439,7 @@ for (const f of files) {
   if (n) routes[f] = n
 }
 assert.deepEqual(routes, {
-  'src/main.tsx': 16, // the router: the one place that reads the address
+  'src/main.tsx': 16, // the router: the one place that reads the address (the Docs' and the Academy's pages are named once each; what is one chain's is asked of isShippedPath)
   'src/chainfacts.ts': 1, // stripPrefix(): a chain's prefix alone is that chain's first page, '#/'
   'src/agentlink.ts': 4,  // the agent links' readers and the hash a used link leaves, all as the ROUTER knows them (prefix off)
   'src/hunt.ts': 1,  // the list link's reader ('#/list/<address>'), handed the address as the router knows it (pathOf, in main.tsx)
@@ -452,7 +451,7 @@ for (const f of files) {
   if (n) built[f] = n
 }
 assert.deepEqual(built, {
-  'src/chainfacts.ts': 4, // route(), routeOn(), hasPrefix() and stripPrefix()
+  'src/chainfacts.ts': 3, // routeOn() (route() and routeIn() build through it), hasPrefix() and stripPrefix()
   'src/BandChart.tsx': 1, 'src/Ibex.tsx': 3, 'src/ZapOutFlow.tsx': 1, // position numbers as text (#12), not addresses
 }, 'a hash is put together outside route() and chainOfHash() (src/chainfacts.ts)')
 // the send refuses when the address bar names another chain than the page's, and BEFORE it asks the wallet anything
@@ -631,7 +630,7 @@ assert.equal(stripPrefix('#/pools', ''), '#/pools')
   }
   assert.equal(codeOf(text['src/HotPools.tsx']).split('readHuntFile(d, Date.now() / 1000, FACTS.id)').length - 1, 1, 'the list is read without the page\'s chain')
   assert.equal(codeOf(text['src/ListPool.tsx']).split("location.replace(location.pathname + location.search + route('/list'))").length - 1, 1, 'a used list link leaves the page\'s chain')
-  assert.equal(Object.values(text).map(codeOf).join('\n').split('location.replace(').length - 1, 2, 'two location.replace in the site: a used deposit link and a used list link')
+  assert.equal(Object.values(text).map(codeOf).join('\n').split('location.replace(').length - 1, 3, 'three location.replace in the site: a used deposit link, a used list link, and the router sending the Docs\' address to the chain they are of')
 }
 // the address bar is written only through route(), or by the router's own go()
 {
@@ -792,7 +791,7 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   // what a page offers: every shown chain, the page's first; with one chain in the table that is [its chain, 1]
   assert.ok(init.includes('    optionalChains: offeredChains(robinhoodChain.id, others),\n    rpcMap: { [robinhoodChain.id]: robinhoodChain.rpcUrls.default.http[0] },\n'), 'what a page offers a wallet is not the shown chains, or it names a node that is not its own chain\'s')
   assert.ok(w.includes('  const others = otherShown(CHAIN_FACTS, FACTS.id)\n  const p = await EthereumProvider.init({'), 'the other chains offered are not the table\'s shown ones')
-  assert.ok(init.includes('description: `Concentrated liquidity on ${FACTS.name}, kept for you.`'), 'the description a wallet shows changed: its wording is the owner\'s')
+  assert.ok(init.includes("description: 'Concentrated liquidity, kept for you.',"), 'the description a wallet shows changed: its wording is the owner\'s (2026-12-28: it names no chain, one session serves every chain)')
   // the provider's own account list is filtered by a chain every tab shares: it decides nothing. A session is
   // reused, and a wallet restored, by the SESSION's accounts for the page's chain
   assert.equal(w.split('wc.accounts').length - 1, 1, 'the provider\'s own account list is read in another place than the one fall-back')
@@ -841,7 +840,7 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   for (const bad of [`#/positions/${A}0`, `#/positions/${A.slice(0, 41)}`, '#/positions/javascript:alert(1)', `#/positions/${A}/../x`, '#/positions/%0a', `#/positionsX/${A}`])
     assert.deepEqual(on(4663, bad), ['Other #/x/pools'], `anything but a whole address is not carried: ${bad}`)
   const ui = text['src/ui.tsx']
-  assert.equal(ui.split('{others.map((o) => <a key={o.id} className="cswitch" href={o.href} target="_blank" rel="noopener">{o.name}</a>)}').length - 1, 1, 'the link beside the logo: a plain anchor, a new tab, noopener, the chain\'s name as its text')
+  assert.equal(ui.split('{others.map((o) => <a key={o.id} className="cswitch" href={o.href} target="_blank" rel="noopener" title={`Opens IBEX on ${o.name} in a new tab.`}>{o.name}</a>)}').length - 1, 1, 'the link beside the logo: a plain anchor, a new tab, noopener, the chain\'s name as its text, and the owner\'s approved hover text (2026-12-28)')
   assert.equal((ui.match(/target="_blank"/g) ?? []).length, 1, 'ui.tsx opens one kind of link in a new tab')
   // read at every draw, inside Brand: read once when the page loads, the link would go stale as the visitor moves
   {
@@ -1163,4 +1162,44 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   for (const f of ['src/Ibex.tsx', 'src/Pools.tsx', 'src/ZapOutFlow.tsx', 'src/positions.ts']) assert.equal((codeOf(text[f]).match(MILLION) ?? []).length, 0, `a fixed million in ${f}`)
 }
 
+// The Docs and the Video Academy are shipped with the site and are ONE chain's (the entry that says `bundled`). From a
+// page of another chain a link to them opens that chain's; every other route stays on the page's chain; and the
+// chain that owns them is untouched. (A copy under another chain's prefix showed its vault's address, which has no
+// code there, linked to that chain's explorer.)
+{
+  const own = { routePrefix: '', bundled: true }, other = { routePrefix: '/x', bundled: false }, table = { 1: own, 2: other }
+  for (const p of ['/docs', '/docs/contracts', '/docs/terms', '/academy', '/docs?x=1', '/docs#contracts', '/academy?x', '/docs/contracts?x=1#y']) {
+    assert.equal(routeIn(table, other, p), `#${p}`, `${p} from another chain's page opens the chain the Docs are of`)
+    assert.equal(routeIn(table, own, p), `#${p}`)
+    assert.equal(route(p), `#${p}`)
+    assert.equal(isShippedPath(p), true)
+  }
+  for (const p of ['/', '/pools', '/app/0xabc', '/positions', '/list', '/app/docs', '/pools/docs', '/hot']) {
+    assert.equal(routeIn(table, other, p), `#/x${p}`, `${p} stays on the page's chain`)
+    assert.equal(isShippedPath(p), false)
+  }
+  // no entry says `bundled` (cannot be: the table's own rule): the link stays where it is and never throws
+  assert.equal(routeIn({ 2: other }, other, '/docs'), '#/x/docs')
+  const m = text['src/main.tsx'], po = text['src/Pools.tsx'], la = text['src/Landing.tsx']
+  assert.ok(m.includes('const elsewhere = !FACTS.bundled && isShippedPath(hash.slice(1))') && m.includes('if (elsewhere) return null')
+    && m.includes('if (elsewhere) location.replace(location.pathname + location.search + route(hash.slice(1)))'), 'a typed address of the Docs under another chain is sent on, and nothing of them is drawn')
+  assert.ok(m.indexOf('if (elsewhere) return null') < m.indexOf("if (hash.startsWith('#/app'))"), 'before any page is chosen')
+  // ONE rule: the pages the router draws as the Docs and the Academy are exactly those isShippedPath names
+  assert.deepEqual([...SHIPPED_PAGES], ['/docs', '/academy'])
+  for (const p of SHIPPED_PAGES) assert.equal(m.split(`if (hash.startsWith('#${p}'))`).length - 1, 1, `the router chooses ${p} by the same start of the address`)
+  assert.equal((m.match(/hash\.startsWith\('#\/(docs|academy)/g) ?? []).length, 2, 'and by nothing else')
+  // a link to them from any other page carries SHIPPED_LINK (a new tab on another chain's page; nothing on this one)
+  assert.deepEqual(SHIPPED_LINK, {})
+  let links = 0
+  for (const f of files) {
+    if (f === 'src/Docs.tsx' || f === 'src/Academy.tsx') continue
+    for (const hit of codeOf(text[f]).matchAll(/route\((['`])\/(docs|academy)[^)]*\)([^\n]{0,24})/g)) {
+      assert.ok(hit[3].startsWith('} {...SHIPPED_LINK}>'), `${f}: a link to the Docs or the Academy without SHIPPED_LINK`)
+      links++
+    }
+  }
+  assert.equal(links, 10, 'ten such links outside the Docs and the Academy themselves')
+  assert.ok(po.includes("{FACTS.bundled\n            ? <a href={route('/docs/contracts')} {...SHIPPED_LINK}>Contracts</a>\n            : <a href={`${FACTS.scan}/address/${NET.vault2}`} target=\"_blank\" rel=\"noreferrer\">Contracts</a>}"), 'the board\'s Contracts link is the page\'s own vault where the Docs are not the chain\'s')
+  assert.ok(la.includes('<a href={`${FACTS.scan}/address/${NET.vault2}`}') && !/0x[0-9a-fA-F]{40}/.test(la), 'the landing page names the page\'s own vault, from NET')
+}
 console.log(`chainfacts: all pass (${files.length} files walked)`)

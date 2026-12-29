@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, getAddress, keccak256, parseUnits, toBytes, toEventSelector, zeroAddress, type Abi, type TransactionReceipt } from 'viem'
 import { client, UP_TOKEN } from './chain'
-import { FACTS, route, savedKey } from './chainfacts'
+import { FACTS, route, savedKey, SHIPPED_LINK } from './chainfacts'
 import {
   ERC20_ABI, fetchBandRecs, fetchDepositBase, fetchEthPrice, fetchIndexStatus, fetchRealPnlInputs, fetchTank, fetchUpPrice,
   fetchVaultPositions, fetchSwapVia, fetchZapPoolState, type SwapCandidate, type SwapVia, fmtApr, fmtNetDay, GAS_BANK_WRITE_ABI, incomeApr,
@@ -4630,7 +4630,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
       <footer className="afoot">
         <a href={`${FACTS.scan}/address/${VAULT2}`} target="_blank" rel="noreferrer">Vault</a>
         <span className="dim">{loading ? 'Refreshing…' : 'Updates every 20s'}{isOwner ? '' : ' · read-only'}</span>
-        <a href={route('/docs/terms')}>© 2026 IBEX</a>
+        <a href={route('/docs/terms')} {...SHIPPED_LINK}>© 2026 IBEX</a>
       </footer>
     </div>
   )

@@ -17,7 +17,7 @@ export function Brand({ onHome }: { onHome: () => void }) {
     <span className="bbrandrow">
       {home}
       {BADGE && <span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>}
-      {others.map((o) => <a key={o.id} className="cswitch" href={o.href} target="_blank" rel="noopener">{o.name}</a>)}
+      {others.map((o) => <a key={o.id} className="cswitch" href={o.href} target="_blank" rel="noopener" title={`Opens IBEX on ${o.name} in a new tab.`}>{o.name}</a>)}
     </span>
   )
 }
