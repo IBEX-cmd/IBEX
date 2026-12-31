@@ -30,6 +30,11 @@ export default function Academy({ onHome }: { onHome: () => void }) {
           not recordings, and say so. The figures shown are examples from that day, not advice. Where a video and
           the <a href={route('/docs')}>Docs</a> differ, the Docs are right.
         </p>
+        {/* the owner's approved line (2026-12-29, the list's A8) */}
+        <p className="dsmall">
+          These videos show IBEX on Robinhood Chain. On Base the app works the same way, without up., UP and
+          the Simulator.
+        </p>
         {GROUPS.map(([g, name]) => (
           <section key={g}>
             <h2>{name}</h2>

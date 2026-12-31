@@ -2,7 +2,7 @@ import './landing.css'
 import hero from './assets/ibex-hero.webp'
 import tagline from './assets/ibex-tagline.png'
 import Wordmark from './Wordmark'
-import { FACTS, route, SHIPPED_LINK } from './chainfacts'
+import { FACTS, route, SHIPPED_LINK, switchLinks } from './chainfacts'
 import { NET } from './net'
 
 /** Deliberately spare. The lockup and the photograph carry it; anything that
@@ -15,6 +15,8 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
           <div className="marks">
             <Wordmark className="wordmark" />
             <img className="tagline" src={tagline} alt="Built to climb" />
+            {/* the owner's approved line (2026-12-29, the list's A6): shown from the day a second chain is in the switch */}
+            {switchLinks('/pools').length > 0 && <span className="livechains">Live on Robinhood Chain and Base.</span>}
           </div>
         </div>
         <button className="primary" onClick={onLaunch}>Launch App</button>

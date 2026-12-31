@@ -1,6 +1,7 @@
 # IBEX agent API
 
-IBEX is a liquidity vault on Robinhood Chain (chain id 4663). This API lets a program read the vault's pools, a
+IBEX is a liquidity vault on Robinhood Chain (chain id 4663). IBEX also runs on Base; this API covers Robinhood
+Chain only. This API lets a program read the vault's pools, a
 wallet's positions and its gas tank, and builds the unsigned transactions that open a position and close one. It
 never signs and never sends: you do, from your own address. It also builds the transactions that add funds to a
 position, that change a position's settings or its staking, that set or take off its panic sell, that place a

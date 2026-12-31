@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
 import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, fetchV4ObservedListingState, READ_TANK, V4_OBSERVED_ADAPTER, ZAP_V4, type FlowFees } from './vaultdata'
 import Wordmark from './Wordmark'
-import { FACTS, route } from './chainfacts'
+import { CHAIN_FACTS, FACTS, route } from './chainfacts'
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
@@ -24,6 +24,20 @@ const GAS_BANK2 = '0x3fc7de6ae883b43543a7d73896e7ea9bbb0a9341'
 const ADMIN2 = '0xBA69Bec9653abFF0b3b9a458262B9dfc2934dfe3'   // IbexAdminSatellite v8 (owns the diamond since 2026-12-09, the gas bank and the zap since 2026-12-10)
 const V8_SINCE = 'December 9, 2026'
 const scan2 = (a: string) => `${FACTS.scan}/address/${a}`
+// IBEX on Base: the Docs' second contracts table, fixed text like the first (the owner's decision of 2026-12-29: published,
+// linked to Blockscout). Written by script from the launch's record and the box's chain table, never by hand.
+const BASE_VAULT = '0x5403872825b44769484dBf34B32B92784d74f8D9'
+const BASE_ADMIN = '0x05F539F1772D254f9f4ea0fce05723E44f51773F'
+const BASE_GAS_BANK = '0x6B394d5c87D31512f810cD66799CfD07092ed57b'
+const BASE_UNI_ADAPTER = '0x3A26c72Ff8e2AF53C1E77120FC405B39e7b111AB'
+const BASE_V4_ADAPTER = '0xcc7D1906aEFA12E9E39C30963d706F2007fEd179'
+const BASE_V4_HOOK_ADAPTER = '0x7139062dfE1d3B830512A12ab5F3253760593338'
+const BASE_ZAP = '0x8A44ad74f689c611f5C67FeEF85700eCDD2c42Fa'
+const BASE_ZAP_V4 = '0x0eE71a7A6F4bE53B502F1Ac6D5Eb32e700FC50A9'
+const BASE_PRICE_REF = '0xf8B83F4B237fC035248DAE86f7C2acF9cb48c752'
+// its links go to that chain's own explorer, from its facts; with no such chain in the table the list is not drawn
+const BASE_SCAN = Object.values(CHAIN_FACTS).find((f) => f.name === 'Base')?.scan
+const scanBase = (a: string) => `${BASE_SCAN}/address/${a}`
 
 // The vault's code, read live from the diamond's loupe each time the page opens. The loupe lists
 // facet ADDRESSES only, so one function each facet is known to serve names it (facetAddress), and
@@ -343,7 +357,7 @@ const CL_PRIMER = 'https://developers.uniswap.org/docs/get-started/concepts/'
 /** The sections, grouped for the sidebar, in reading order. The ids are the h2 ids below and the
  *  page's addresses: '#/docs/<id>' shows that section (one at a time since 2026-11-29). */
 const GROUPS: [string, [string, string][]][] = [
-  ['Start here', [['start', 'Start here'], ['what', 'What IBEX does']]],
+  ['Start here', [['start', 'Start here'], ['what', 'What IBEX does'], ['base', 'IBEX on Base']]],
   ['Concepts', [['mm', 'Liquidity is market making'], ['bands', 'Bands and width'], ['snuggle', 'Not a rebalancer'], ['emissions', 'Emissions']]],
   ['Pools', [['pools', 'The pools'], ['community', 'Community pools'], ['hot', 'Hot pools']]],
   ['Using IBEX', [['deposit', 'Ways to get in'], ['guide', 'Using IBEX'], ['keeping', 'Keeping'], ['compound', 'Compounding and claiming'], ['shapes', 'Shapes (V2)'], ['agents', 'For AI agents']]],
@@ -790,7 +804,7 @@ export default function Docs({ onHome, scrollTo = null }: {
 
         <h2 id="start">Start here</h2>
         <p>
-          IBEX puts your liquidity in a price band on Robinhood Chain and a keeper moves the band
+          IBEX puts your liquidity in a price band on Robinhood Chain or on Base, and a keeper moves the band
           when the price leaves it. The position stays yours; you can withdraw at any time.
         </p>
         <p>
@@ -827,7 +841,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         <Sec id="what" active={active}>
         <h2 id="what">What IBEX does</h2>
         <p>
-          IBEX runs concentrated liquidity positions on Robinhood Chain so you
+          IBEX runs concentrated liquidity positions on Robinhood Chain and on Base so you
           do not have to babysit them. You choose a pool and a price band, and a
           keeper moves that band as the market moves, so your capital keeps
           working instead of drifting out of range and sitting idle. The
@@ -837,6 +851,34 @@ export default function Docs({ onHome, scrollTo = null }: {
           and pays it out only to you.
         </p>
 
+        </Sec>
+        <Sec id="base" active={active}>
+        <h2 id="base">IBEX on Base</h2>
+        {/* the owner's approved wording (2026-12-29, the list's A3): a change to it needs his approval again */}
+        <p>
+          IBEX on Base is a deployment of its own: its own vault, its own keeper and its own admin
+          contract. Nothing on chain is shared with Robinhood Chain, and a position on one chain is not
+          seen or moved from the other.
+        </p>
+        <p>
+          The terms are the same on both: a 1% entry fee, a 1% exit fee, no performance fee, and a
+          24-hour delay on every change that grants or moves funds.
+        </p>
+        <p>
+          What is different on Base: the pools are on Uniswap V3 and Uniswap V4. There is no up., no
+          gauge and no UP, so every pool on Base earns swap fees. There is no Hot pools list and no
+          Simulator on Base yet, and listing a pool yourself is not open there yet.
+        </p>
+        <p>
+          The link beside the logo opens the other chain&apos;s pages in a new tab. Your wallet must be on
+          the chain of the page you are using: the site asks it to switch.
+        </p>
+        <p>
+          The rest of these Docs hold for both chains, with these exceptions, which are about Robinhood
+          Chain only: up., gauges and UP; listing a pool yourself and community pools, with their caps
+          and the charge for price reads; the Hot pools list and the Simulator; the stock tokens
+          described there, which are Robinhood&apos;s; and the API for AI agents.
+        </p>
         </Sec>
         <Sec id="mm" active={active}>
         <h2 id="mm">Providing liquidity is market making</h2>
@@ -2047,6 +2089,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         </Sec>
         <Sec id="contracts" active={active}>
         <h2 id="contracts">Contracts</h2>
+        <h3>Robinhood Chain</h3>
         <ul className="dlinks">
           <li><a href={scan2(VAULT2)} target="_blank" rel="noreferrer">Vault (IBEX V2)</a>
             <code>{VAULT2}</code>
@@ -2138,6 +2181,29 @@ export default function Docs({ onHome, scrollTo = null }: {
           takes at least a day, and longer if the gauge itself will not let go. Since {V8_SINCE} the timelock is version 8, whose only
           change is a delay of 24 hours instead of one.
         </p>
+        {BASE_SCAN && (<>
+        <h3>Base</h3>
+        <ul className="dlinks">
+          <li><a href={scanBase(BASE_VAULT)} target="_blank" rel="noreferrer">Vault</a>
+            <code>{BASE_VAULT}</code></li>
+          <li><a href={scanBase(BASE_ADMIN)} target="_blank" rel="noreferrer">Admin timelock</a>
+            <code>{BASE_ADMIN}</code></li>
+          <li><a href={scanBase(BASE_GAS_BANK)} target="_blank" rel="noreferrer">Gas meter</a>
+            <code>{BASE_GAS_BANK}</code></li>
+          <li><a href={scanBase(BASE_UNI_ADAPTER)} target="_blank" rel="noreferrer">Uniswap V3 adapter</a>
+            <code>{BASE_UNI_ADAPTER}</code></li>
+          <li><a href={scanBase(BASE_V4_ADAPTER)} target="_blank" rel="noreferrer">Uniswap V4 adapter</a>
+            <code>{BASE_V4_ADAPTER}</code></li>
+          <li><a href={scanBase(BASE_V4_HOOK_ADAPTER)} target="_blank" rel="noreferrer">Uniswap V4 adapter for hooks and ETH</a>
+            <code>{BASE_V4_HOOK_ADAPTER}</code></li>
+          <li><a href={scanBase(BASE_ZAP)} target="_blank" rel="noreferrer">Zap</a>
+            <code>{BASE_ZAP}</code></li>
+          <li><a href={scanBase(BASE_ZAP_V4)} target="_blank" rel="noreferrer">Zap for Uniswap V4</a>
+            <code>{BASE_ZAP_V4}</code></li>
+          <li><a href={scanBase(BASE_PRICE_REF)} target="_blank" rel="noreferrer">Uniswap V4 price reference</a>
+            <code>{BASE_PRICE_REF}</code></li>
+        </ul>
+        </>)}
 
         </Sec>
         <Sec id="audit" active={active}>
@@ -2232,9 +2298,9 @@ export default function Docs({ onHome, scrollTo = null }: {
           <strong>The software is provided as is.</strong> IBEX is a set of
           smart contracts and a keeper. Smart contracts can contain bugs, ours
           included, and audits reduce that risk without removing it. IBEX also
-          depends on systems it does not control: Robinhood Chain and its RPC
+          depends on systems it does not control: the chain it runs on (Robinhood Chain or Base) and its RPC
           nodes, the up. and Uniswap contracts, the gauges, the tokenized-stock
-          issuer, price feeds and the internet. Any of them can fail, pause,
+          issuers, price feeds and the internet. Any of them can fail, pause,
           change or be attacked, and the keeper can stop keeping when its tank
           is empty or the chain is unreachable. No warranty of any kind is
           given, and to the fullest extent the law allows, the people who

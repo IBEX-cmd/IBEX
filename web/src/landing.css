@@ -102,3 +102,6 @@ button.primary:hover { filter: brightness(1.08); }
   .lfoot { justify-content: center; text-align: center; gap: 14px; }
   .flinks { justify-content: center; }
 }
+
+/* the one line under the lockup, from the day a second chain is in the switch */
+.livechains { display: block; margin-top: 8px; font-size: 13px; letter-spacing: 0.02em; color: #9aa3ad; }

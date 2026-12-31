@@ -138,7 +138,7 @@ for (const f of files) {
 }
 assert.deepEqual(addrs, {
   'src/chain.ts': 1,         // Multicall3, the same address on every chain
-  'src/Docs.tsx': 13,        // the Docs' contract table, fixed text
+  'src/Docs.tsx': 22,        // the Docs' contract table, fixed text
   'api/rpc.js': 3,           // the relay's vault set: a serverless function with no build step
 }, 'an address is written outside NET, the pool list or the listed exceptions')
 assert.ok((text['src/chains/robinhood.pools.ts'].match(ADDR) ?? []).length > 100, 'the pool list holds its addresses')
@@ -743,7 +743,7 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   assert.deepEqual(otherShown(T, 4663), [7, 99], 'the other shown chains, never a hidden one, never the page\'s own')
   assert.deepEqual(otherShown(T, 98), [7, 99, 4663], 'a hidden chain\'s page offers the shown ones')
   assert.deepEqual(otherShown(T, 46630), [7, 99, 4663])
-  assert.deepEqual(otherShown(CHAIN_FACTS, FACTS.id), [], 'with the table as it is, a page offers no other chain')
+  assert.deepEqual(otherShown(CHAIN_FACTS, FACTS.id), [8453], 'with the table as it is, a Robinhood Chain page offers Base too')
   assert.deepEqual(offeredChains(4663, []), [4663, 1], 'one chain: the page\'s chain and Ethereum mainnet, as always')
   assert.deepEqual(offeredChains(99, [7, 4663]), [99, 7, 4663, 1], 'the page\'s own chain first')
   assert.deepEqual(offeredChains(1, [1, 4663]), [1, 4663], 'no chain twice')
@@ -830,7 +830,7 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   const T = { 4663: { id: 4663, name: 'Landing', routePrefix: '', inSwitch: true }, 99: { id: 99, name: 'Other', routePrefix: '/x', inSwitch: true }, 98: { id: 98, name: 'Hidden', routePrefix: '/y', inSwitch: false } }
   const A = '0x' + 'aB'.repeat(20)
   const on = (here, hash) => switchLinksIn(T, T[here], hash).map((l) => `${l.name} ${l.href}`)
-  assert.deepEqual(switchLinks('#/pools'), [], 'with one chain in the table no link is drawn')
+  assert.deepEqual(switchLinks('#/pools'), [{ id: 8453, name: 'Base', href: '#/base/pools' }], 'the one other chain in the switch is linked, at the same page')
   assert.deepEqual(on(4663, '#/pools'), ['Other #/x/pools'], 'the landing chain shows the shown chain, never the hidden one, never itself')
   assert.deepEqual(on(99, '#/x/app/0xabc/deposit?w=100'), ['Landing #/pools'], 'a pool page leads to the other chain\'s board, with nothing carried')
   assert.deepEqual(on(98, '#/y/pools'), ['Other #/x/pools', 'Landing #/pools'], 'a hidden chain\'s page leads to the shown ones, in the order of their chain ids')
