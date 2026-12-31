@@ -1017,7 +1017,7 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
     for (const g of ['.addr:focus', '.tankact input:focus', '.deprow input:focus, .deprow select:focus', '.pbar input:focus', '.simrow input:focus', '.stopedit input:focus'])
       assert.ok(ib.includes(`${g} { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }`), `${g} lost its focus border`)
     // the panic sell editor's price box is wide enough for the longest price the editor fills in
-    assert.ok(ib.includes('.stopedit input:first-of-type { width: 11em; }'))
+    assert.ok(ib.includes('.stopedit input.price { width: 11em; }'))   // by its class since the percentage box stands before it (2026-12-31)
     // the simulator's boxes: the dark border on focus, and the invalid red still wins (it comes after)
     assert.ok(ib.includes('.simrow input:focus { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }\n.simrow input[aria-invalid="true"] { border-color: var(--ib-red, #e06c6c); }'))
     assert.ok(ib.includes('.stakechoice .seg button:focus-visible { outline-offset: -2px; }'))

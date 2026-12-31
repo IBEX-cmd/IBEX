@@ -25,7 +25,7 @@ import { closeIntoOne, PendingSales } from './ZapOutFlow'
 import { TxReplaced } from './replaced'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, TRACK_GAS, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { WrongNetwork } from './network'
-import { allowanceUnderFee, type PoolFee } from './stopfee'
+import { allowanceUnderFee, cleanPct, pctInRange, pctText, pctToPrice, pctUnder, readPrice, type PoolFee } from './stopfee'
 import { AccountChanged, confirmedTxs, connect, disconnect, errText, inRun, MOVED_STEP_LINE, WalletMoved, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, useTabState, WATCH_BUTTON, WATCH_LINE, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
@@ -255,8 +255,13 @@ function Range({ tick, p, vp, now, paused = false, stopNote = '' }: { tick: numb
             const guardsToken0 = p.stop.sellToken0 ?? !!p.sellSide
             const out = guardsToken0 ? vp.token1.symbol : vp.token0.symbol
             const word = p.strategy === STRATEGY_LIMIT ? 'stop' : 'panic sell'
+            // a plain band's panic sell also as a percentage under the band as it stands now (the owner, 2026-12-31);
+            // nothing when the band has since moved below it
+            const shownOf = (t: number) => shownPrice(vp, tickToPrice(t, vp.token0.decimals, vp.token1.decimals))
+            const under = p.strategy === STRATEGY_SPOT && !p.ranges
+              ? pctText(pctUnder(shownOf(inv ? p.tickUpper + vp.tickSpacing : p.tickLower - vp.tickSpacing), shownOf(p.stop.tick))) : ''
             return <span title={`If ${stopPrices(vp)} ${vp.venue === 'v4' ? 'all' : 'both'} pass this, the keeper closes the position and sells what it holds to ${out}, never for more than ${p.stop.slippageBps / 100}% under the fair price${stopNote ? '.' + stopNote : ''}`}>
-              {' · '}{word} at {priceAt(p.stop.tick)} → {out} (within {p.stop.slippageBps / 100}%)</span>
+              {' · '}{word} at {priceAt(p.stop.tick)}{under && <> ({under}% under the band)</>} → {out} (within {p.stop.slippageBps / 100}%)</span>
           })()}
         </span>
       </div>
@@ -789,7 +794,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // on a Uniswap V4 pool the vault judges a stop by the curated price too, and refuses one that price is past already
   const marketTick = vp.venue === 'v4' && priceCheck?.state === 'ok' ? priceCheck.midTick ?? null : null
   const [stopSlip, setStopSlip] = useState('3')
-  const stopTick = stopPrice !== '' ? shownPriceToTick(vp, Number(stopPrice)) : null
+  const stopTick = stopPrice !== '' ? shownPriceToTick(vp, readPrice(stopPrice)) : null
   const stopSlipBps = Math.round(Number(stopSlip || '0') * 100)
   // the diamond's own rules, mirrored so the form can say so before a signature: the stop
   // sits on the far side of the order from the fill (below the price for a sell) and the
@@ -898,13 +903,17 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // how far under the band the app puts it, in percent — the easy-mode dial (owner, 2026-10-05:
   // the checkbox alone had taken the number away); 1 to 90, a tenth by default
   const [panicPct, setPanicPct] = useState(() => lsGet('ibex.panicPct') ?? '10')
+  // expert mode's percentage box while it is being typed in; null = it shows what the price field gives
+  const [panicPctX, setPanicPctX] = useState<string | null>(null)
+  // asked for by a percentage that has given no price yet (out of 1 to 90, or the pool not read): never a silent "no panic sell"
+  const panicPctAsked = expert && panicPctX != null && panicPctX !== ''
   useEffect(() => { lsSet('ibex.panicAuto', panicAuto ? '1' : '0') }, [panicAuto])
   useEffect(() => { lsSet('ibex.panicPct', panicPct) }, [panicPct])
   // the trace for the next time: when this form is built and torn down
   useEffect(() => { console.info(`deposit form built for ${vp.label} (${account})`); return () => console.info(`deposit form torn down for ${vp.label}`) }, [vp.label, account])
   const panicPctOk = Number.isFinite(Number(panicPct)) && Number(panicPct) >= 1 && Number(panicPct) <= 90
   const panicFactor = 1 - (panicPctOk ? Number(panicPct) : 10) / 100
-  const panicTick = panicPrice !== '' ? shownPriceToTick(vp, Number(panicPrice)) : null
+  const panicTick = panicPrice !== '' ? shownPriceToTick(vp, readPrice(panicPrice)) : null
   // The band the panic sell must clear. A deposit of both tokens is centred on the price; a
   // one-token deposit is laid beside it (token0 above the pool tick, token1 below, the plain
   // width — SnuggleRebalanceLib/_buildDirectionalRange). With one token entered either button
@@ -928,7 +937,15 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const panicSuggestRaw = panicEdge != null ? (panicEdge * panicFactor).toFixed(pricePrecision(panicEdge * panicFactor)) : null
   const panicSuggest = panicSuggestRaw != null ? fmtShown(Number(panicSuggestRaw)) : null
   // ticked: the price follows the band and the percentage; a percentage that is not 1–90 arms nothing
-  useEffect(() => { if (panicAuto) { if (!panicPctOk) setPanicPrice(''); else if (panicSuggestRaw != null) setPanicPrice(panicSuggestRaw) } }, [panicAuto, panicSuggestRaw, panicPctOk])
+  useEffect(() => { if (panicAuto) { setPanicPctX(null); if (!panicPctOk) setPanicPrice(''); else if (panicSuggestRaw != null) setPanicPrice(panicSuggestRaw) } }, [panicAuto, panicSuggestRaw, panicPctOk])
+  // expert mode's typed percentage: gone when the mode changes; and when it gave no price because the pool was not
+  // read yet, the price is written once the band's edge is known (then the box shows what the price gives)
+  useEffect(() => { if (!expert) setPanicPctX(null) }, [expert])
+  useEffect(() => {
+    if (!expert || panicPctX == null || panicPrice !== '') return
+    const at = pctToPrice(panicEdge, panicPctX)
+    if (at != null) { setPanicPrice(at.toFixed(pricePrecision(at))); setPanicPctX(null) }
+  }, [expert, panicPctX, panicPrice, panicEdge])
   // easy mode has no price field: a price typed in expert mode becomes the auto value there
   // (or, were it unsettable, the box would show armed with an uneditable refusal under it)
   useEffect(() => { if (!expert && panicPrice !== '' && !panicAuto) setPanicAuto(true) }, [expert, panicPrice, panicAuto])
@@ -1292,8 +1309,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     // A panic sell that is asked for but not armed must stop the deposit, not be dropped in
     // silence (owner, 2026-10-05: a ticked box, a deposit, no stop and no message). Nothing
     // has been sent at this point.
-    if (stopsHere && shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '') && !panicOn) {
-      throw new Error(`The panic sell is ticked but not set. ${(panicWrong ?? (!panicPctOk ? 'Its percentage must be 1 to 90' : 'The pool price has not loaded yet; wait a moment')).replace(/\.$/, '')}. Fix it or untick the box, then deposit again. Nothing was sent.`)
+    if (stopsHere && shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '' || panicPctAsked) && !panicOn) {
+      throw new Error(`The panic sell is ticked but not set. ${(panicWrong ?? ((panicPctAsked ? !pctInRange(panicPctX!) : !panicPctOk) ? 'Its percentage must be 1 to 90' : 'The pool price has not loaded yet; wait a moment')).replace(/\.$/, '')}. Fix it or untick the box, then deposit again. Nothing was sent.`)
     }
     console.info(`deposit mode=${mode} panicOn=${panicOn} panicAuto=${panicAuto} panicPrice=${panicPrice || '(empty)'} panicTick=${panicTick} pct=${panicPct} expert=${expert} shape=${shape}`)
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200)
@@ -1805,7 +1822,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
                   <>
                     <label title={`If the price falls to this instead of rising into the order, the keeper closes the order and sells your ${base.symbol} back to ${quote.symbol} (paid from your V2 gas tank). It waits until ${stopPrices(vp)} ${vp.venue === 'v4' ? 'are all' : 'are both'} below the stop, and never sells for less than the allowance under the fair price — if the pool cannot absorb the sale within it, the order stays and the keeper tries again each cycle.${stopFeeNote(fees)}`}>
                       <span>Stop: sell back to {quote.symbol} if the price falls to</span>
-                      <input value={stopPrice} placeholder="no stop" onChange={(e) => setStopPrice(num(e.target.value))} inputMode="decimal" /></label>
+                      <input value={stopPrice} placeholder="no stop" onChange={(e) => setStopPrice(e.target.value)} inputMode="decimal" /></label>
                     {stopPrice !== '' && (
                       <label><span>Allowing up to (% under the fair price)</span>
                         <input value={stopSlip} onChange={(e) => setStopSlip(num(e.target.value))} inputMode="decimal" /></label>
@@ -1843,7 +1860,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               {shape === STRATEGY_LIMIT && <>{sell ? `Sells ${base.symbol} as the price rises through the order` : `Buys ${base.symbol} with ${quote.symbol} as the price falls through the order`}, earning
                 fees on the way. Never re-centred; {closeOnFill ? 'the keeper settles it to your wallet once fully crossed' : 'cancel it to settle'}{expiryH !== '' && !expiryBad ? `, or after ${expiryH} h` : ''}. </>}
               {shape === STRATEGY_LIMIT && sell && stopsHere && (stopOn
-                ? <>Stop: if the price falls to {Number(stopPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(stopPrice)) })} instead ({stopPrices(vp)}), the keeper closes the order and sells your {base.symbol} back to {quote.symbol} — never for more than {stopSlip}% under the fair price; if the pool cannot absorb the sale within that, the order stays and the keeper tries again each cycle.{stopFeeNote(fees)} </>
+                ? <>Stop: if the price falls to {readPrice(stopPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(readPrice(stopPrice)) })} instead ({stopPrices(vp)}), the keeper closes the order and sells your {base.symbol} back to {quote.symbol} — never for more than {stopSlip}% under the fair price; if the pool cannot absorb the sale within that, the order stays and the keeper tries again each cycle.{stopFeeNote(fees)} </>
                 : <>The stop is optional: a price below today&apos;s at which the keeper gives up on the order and sells your {base.symbol} back to {quote.symbol} — the one case IBEX swaps, because you asked for it. </>)}
               {preview && preview.length > 0 && (
                 <>
@@ -1915,9 +1932,24 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       {shape === STRATEGY_SPOT && stopsHere && (
         <div className="deprow opts">
           {expert ? (
-            <label title={`Optional. If the price falls to this, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price.${stopFeeNote(fees)} It needs one more signature after the deposit.`}>
-              <span>Panic sell: if the price falls to</span>
-              <input value={panicPrice} placeholder="no panic sell" onChange={(e) => { setPanicAuto(false); setPanicPrice(num(e.target.value)) }} inputMode="decimal" /></label>
+            <>
+              <span title={`Optional. If the price falls to this, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price.${stopFeeNote(fees)} It needs one more signature after the deposit.`}>
+                Panic sell: if the price falls
+              </span>
+              {/* The percentage and the price are one setting (the owner, 2026-12-31): typing either writes the other.
+                  A percentage that gives no price (not 1 to 90, or the pool not read yet) EMPTIES the price and stays
+                  in its box: the line below says nothing is set, and the deposit is refused until it is (stopfee.ts).
+                  Outside any label: a click beside one box must not land in the other. */}
+              <span className="panicpct">
+                <input className="pct" value={panicPctX ?? pctText(pctUnder(panicEdge, readPrice(panicPrice)))} aria-label="percent under the band" inputMode="decimal"
+                  onChange={(e) => { const v = cleanPct(e.target.value), at = pctToPrice(panicEdge, v)
+                    setPanicAuto(false); setPanicPctX(v === '' ? null : v); setPanicPrice(at != null ? at.toFixed(pricePrecision(at)) : '') }}
+                  onBlur={() => { if (panicPrice !== '') setPanicPctX(null) }} />
+                <span>% under the band, to</span>
+                <input className="price" value={panicPrice} placeholder="no panic sell" aria-label="panic sell price" inputMode="decimal"
+                  onChange={(e) => { setPanicAuto(false); setPanicPctX(null); setPanicPrice(e.target.value) }} />
+              </span>
+            </>
           ) : (
             <>
               <label className="check" title={`Optional. If the price falls this far under the band's lower edge, the keeper closes the band and sells everything back to ${quote.symbol} (paid from your V2 gas tank), never for more than ${STOP_DEFAULT_BPS / 100}% under the fair price.${stopFeeNote(fees)} It needs one more signature after the deposit.`}>
@@ -1935,10 +1967,11 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             {panicWrong ? panicWrong
               // ticked with a percentage that is not 1–90: nothing is armed, and the line says so
               : !expert && panicAuto && !panicPctOk ? <span className="warn">Enter 1 to 90 — no panic sell is set until then</span>
-              : panicOn ? <>Sells everything back to {quote.symbol} once {vp.venue === 'v4' ? <>the price ({stopPrices(vp)})</> : 'the price (live and its 5-minute average)'} is below {Number(panicPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(Number(panicPrice)) })}, within {STOP_DEFAULT_BPS / 100}% of the fair price — the one swap IBEX makes, because you asked for it. If the pool cannot absorb the sale, it waits and tries again each cycle.{stopFeeNote(fees)} One more signature after the deposit.</>
+              : panicPctAsked && panicPrice === '' ? <span className="warn">{pctInRange(panicPctX!) ? 'The pool price has not loaded yet; wait a moment' : 'Enter 1 to 90 — no panic sell is set until then'}</span>
+              : panicOn ? <>Sells everything back to {quote.symbol} once {vp.venue === 'v4' ? <>the price ({stopPrices(vp)})</> : 'the price (live and its 5-minute average)'} is below {readPrice(panicPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(readPrice(panicPrice)) })}, within {STOP_DEFAULT_BPS / 100}% of the fair price — the one swap IBEX makes, because you asked for it. If the pool cannot absorb the sale, it waits and tries again each cycle.{stopFeeNote(fees)} One more signature after the deposit.</>
               : expert ? <>Optional: a price below the band at which the keeper gives up and sells everything back to {quote.symbol}.
                   {panicEdge != null && <> The band's lower edge is ≈{fmtShown(panicEdge)} {priceLabel(vp)} today;{' '}
-                    <button type="button" className="linkish" onClick={() => { setPanicAuto(false); setPanicPrice(panicSuggestRaw!) }}>Use {panicSuggest}</button> ({panicPctOk ? Number(panicPct) : 10}% under it).</>}</>
+                    <button type="button" className="linkish" onClick={() => { setPanicAuto(false); setPanicPctX(null); setPanicPrice(panicSuggestRaw!) }}>Use {panicSuggest}</button> ({panicPctOk ? Number(panicPct) : 10}% under it).</>}</>
               : <>Optional: if the price crashes through the band, the keeper gives up and sells everything back to {quote.symbol} instead of holding the falling token.</>}
           </span>
         </div>
@@ -3547,7 +3580,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
   // the zap out (docs/design_zap_out.md): the token a closing position ends in, by position; '' = both tokens
   const [endTok, setEndTok] = useState<Record<string, string>>({})
   // a limit order's stop, edited on its card (cut 2026-10-03): price in the shown orientation, allowance in %
-  const [stopEdit, setStopEdit] = useState<{ key: string; price: string; slip: string } | null>(null)
+  const [stopEdit, setStopEdit] = useState<{ key: string; price: string; slip: string; pct: string } | null>(null)
   // the swap fee of the pool whose stop is being edited, read when the editor opens (up. and Uniswap V3; stopfee.ts)
   const [stopFee, setStopFee] = useState<{ key: string; fee: PoolFee } | null>(null)
   const stopFeeRead = useRef(0)   // each opening of the editor is a read of its own: a late answer of an earlier one is dropped
@@ -4485,7 +4518,11 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                                   const edgeTick = inv ? p.tickUpper + vp.tickSpacing : p.tickLower - vp.tickSpacing
                                   const edge = shownPrice(vp, tickToPrice(edgeTick, vp.token0.decimals, vp.token1.decimals)) * 0.9
                                   const prefill = spot && !p.stop && edge > 0 ? edge.toFixed(pricePrecision(edge)) : ''
-                                  setStopEdit({ key: pk(p), price: p.stop ? shownAt(p.stop.tick) : prefill, slip: p.stop ? String(p.stop.slippageBps / 100) : String(STOP_DEFAULT_BPS / 100) })
+                                  // a plain decimal, never the browser's own number format: "1.511,62" would be read back as 1.51
+                                  const plainAt = (tk: number) => { const v = shownPrice(vp, tickToPrice(tk, vp.token0.decimals, vp.token1.decimals)); return v.toFixed(pricePrecision(v)) }
+                                  const price0 = p.stop ? plainAt(p.stop.tick) : prefill
+                                  setStopEdit({ key: pk(p), price: price0, slip: p.stop ? String(p.stop.slippageBps / 100) : String(STOP_DEFAULT_BPS / 100),
+                                    pct: spot ? pctText(pctUnder(edge / 0.9, Number(price0))) : '' })
                                   if (vp.venue !== 'v4') {
                                     const key = pk(p), read = ++stopFeeRead.current
                                     setStopFee({ key, fee: null })
@@ -4504,8 +4541,10 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                                 onClick={() => run(`Removing the ${word} on #${p.id}`, () => sendTx({ ...VAULT2_TARGET, functionName: 'setStop', args: [p.id, 0, 0] }))}>Remove {word}</button>}
                             </>
                           )
-                          const t = shownPriceToTick(vp, Number(stopEdit.price.replace(/,/g, '')))
+                          const t = stopEdit.price === '' ? null : shownPriceToTick(vp, readPrice(stopEdit.price))
                           const bps = Math.round(Number(stopEdit.slip || '0') * 100)
+                          // the band's lower edge as shown, a spacing to spare: what "% under the band" is counted from
+                          const bandEdge = shownPrice(vp, tickToPrice(inv ? p.tickUpper + vp.tickSpacing : p.tickLower - vp.tickSpacing, vp.token0.decimals, vp.token1.decimals))
                           // a limit order: beyond the order on its far side; a band: below it in the shown
                           // orientation (which is above it in ticks when the quote is token0)
                           const beyond = t !== null && (spot ? (inv ? t > p.tickUpper : t < p.tickLower) : p.sellSide ? t < p.tickLower : t > p.tickUpper)
@@ -4517,7 +4556,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                           // why the button is off, said next to it — a tooltip alone left the owner
                           // guessing (2026-10-03: a panic sell typed inside the band)
                           const why = ok ? null
-                            : stopEdit.price === '' ? null
+                            : stopEdit.price === '' ? (spot && stopEdit.pct !== '' && !pctInRange(stopEdit.pct) ? 'Its percentage must be 1 to 90' : null)
                             : t === null ? 'Enter a price'
                             : !beyond ? (spot
                                 ? `Below the band — its lower edge is ${shownAt(inv ? p.tickUpper : p.tickLower)}`
@@ -4526,8 +4565,20 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                             : feeWhy || null
                           return (
                             <span className="stopedit">
-                              <span className="dim">Sell {spot ? 'everything' : ''} to {out} if the price falls to</span>
-                              <input value={stopEdit.price} placeholder="price" inputMode="decimal" onChange={(e) => setStopEdit({ ...stopEdit, price: e.target.value })} />
+                              {spot ? (
+                                <>
+                                  <span className="dim">Sell everything to {out} if the price falls</span>
+                                  {/* the percentage and the price are one setting: typing either writes the other */}
+                                  <input className="pct" value={stopEdit.pct} aria-label="percent under the band" inputMode="decimal"
+                                    onChange={(e) => { const v = cleanPct(e.target.value), at = pctToPrice(bandEdge, v)
+                                      // a percentage that gives no price empties the price: Save is then off, never an earlier price
+                                      setStopEdit({ ...stopEdit, pct: v, price: at != null ? at.toFixed(pricePrecision(at)) : '' }) }}
+                                    onBlur={() => { if (stopEdit.price !== '') setStopEdit({ ...stopEdit, pct: pctText(pctUnder(bandEdge, readPrice(stopEdit.price))) }) }} />
+                                  <span className="dim">% under the band, to</span>
+                                </>
+                              ) : <span className="dim">Sell to {out} if the price falls to</span>}
+                              <input className="price" value={stopEdit.price} placeholder="price" inputMode="decimal"
+                                onChange={(e) => { const v = e.target.value; setStopEdit({ ...stopEdit, price: v, pct: spot ? pctText(pctUnder(bandEdge, readPrice(v))) : '' }) }} />
                               <span className="dim">allowing</span>
                               <input value={stopEdit.slip} inputMode="decimal" onChange={(e) => setStopEdit({ ...stopEdit, slip: e.target.value })} />
                               <span className="dim">% under the fair price</span>

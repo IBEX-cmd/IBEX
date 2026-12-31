@@ -270,7 +270,9 @@ button.act.newpos { margin-left: 12px; }
 }
 /* the price box: the editor fills in up to about twelve characters on the cheapest tokens (0.0000007843), and a price
    that is signed must be seen whole: room for about sixteen */
-.stopedit input:first-of-type { width: 11em; }
+.stopedit input.price { width: 11em; }
+.stopedit input.pct { width: 4em; }   /* the percentage box beside the price */
+.deprow .panicpct input.price { width: 9em; }   /* the expert form's price box, past .panicpct's 3.5em */
 .stopedit input:focus { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }
 .readonlynote { margin-top: 11px; font-size: 13px; }
 
