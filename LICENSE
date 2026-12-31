@@ -19,6 +19,10 @@ Licensed Work:        IBEX — the smart contracts under contracts/src, the
                       up_keeper/ and scripts/ and the internal documentation
                       are part of the Licensed Work and are not published here.
 
+                      The marks of Base and Robinhood Chain under
+                      web/public/chainmarks/ belong to their respective owners
+                      and are not covered by this licence.
+
 Additional Use Grant: None.
 
                       Note: contracts deployed on Robinhood Chain before
