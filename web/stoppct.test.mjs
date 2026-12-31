@@ -1,6 +1,6 @@
 // The panic sell's percentage and price, each from the other (src/stopfee.ts): pure, read directly.
 import assert from 'node:assert/strict'
-import { cleanPct, pctInRange, plainPrice, pctToPrice, pctUnder, priceUnder, pctText, readPrice } from './src/stopfee.ts'
+import { cleanPct, COMMA_LINE, pctInRange, plainPrice, pctToPrice, pctUnder, priceUnder, pctText, readPrice, thousandsComma } from './src/stopfee.ts'
 
 assert.equal(pctText(pctUnder(100, 90)), '10')
 assert.equal(pctText(pctUnder(31.0896, 30.1543)), '3')
@@ -77,4 +77,49 @@ assert.ok(!/set(Stop|Panic)Price\((num|plainPrice)\(/.test(ib))
 assert.equal(ib.split('shownPriceToTick(vp, readPrice(').length - 1, 3, 'a tick is taken from a price box another way')
 const css = readFileSync(new URL('./src/ibex.css', import.meta.url), 'utf8')
 assert.ok(css.includes('.stopedit input.price { width: 11em; }') && !css.includes('.stopedit input:first-of-type'), 'the card\'s price box is no longer the wide one')
+// A thousands comma has its own line (the owner's approved sentence), in all three price boxes
+assert.equal(COMMA_LINE, 'Write the price without a thousands comma, for example 1500.')
+for (const t of ['1,500', ' 12,345 ', '1,511.62']) assert.ok(thousandsComma(t), t)
+for (const t of ['0,05', '1,5', '1500', '1,5000', '', 'abc']) assert.ok(!thousandsComma(t), t)
+assert.equal(ib.split('thousandsComma(').length - 1, 3, 'a price box says something else about a thousands comma')
+assert.ok(ib.includes("(thousandsComma(stopPrice) ? COMMA_LINE : 'Enter the stop as a price')") && ib.includes("(thousandsComma(panicPrice) ? COMMA_LINE : 'Enter the panic sell as a price')") && ib.includes("(thousandsComma(stopEdit.price) ? COMMA_LINE : 'Enter a price')"))
+
+// Expert form: a typed percentage stands and the price follows it (Verify, 2026-12-31: 3% typed, the band widened,
+// the price stayed and the form showed 0.1%). The handlers, as the form has them, run on a moving band edge:
+{
+  let pctX = null, price = ''
+  const follow = (edge) => { if (pctX == null) return; const at = pctToPrice(edge, pctX); const want = at != null ? at.toFixed(2) : ''; if (want !== price) price = want }
+  const typePct = (edge, v0) => { const v = cleanPct(v0), at = pctToPrice(edge, v); pctX = v === '' ? null : v; price = at != null ? at.toFixed(2) : '' }
+  const typePrice = (v) => { pctX = null; price = v }
+  const shown = (edge) => pctX ?? pctText(pctUnder(edge, readPrice(price)))
+  typePct(1500, '3'); assert.equal(price, '1455.00')
+  follow(1400); assert.equal(price, '1358.00', 'the band widened: the price follows the percentage'); assert.equal(shown(1400), '3')
+  follow(null); assert.equal(price, '', 'no band edge: no price, and the buttons are off'); follow(1600); assert.equal(price, '1552.00', 'and it comes back with the edge')
+  typePct(1600, '95'); assert.equal(price, ''); follow(1500); assert.equal(price, '', 'a percentage outside 1 to 90 never gives a price')
+  typePrice('1400'); follow(1300); assert.equal(price, '1400', 'a typed price stands when the band moves'); assert.notEqual(shown(1500), '3')
+  typePct(1500, ''); assert.equal(pctX, null); assert.equal(price, '', 'a cleared percentage takes the price with it')
+}
+// in the source: the effect that follows, no blur that drops the typed percentage, and the percentage cleared with the
+// price after a deposit (or the effect would write the price again)
+assert.ok(ib.includes("    if (!expert || panicPctX == null) return\n    const at = pctToPrice(panicEdge, panicPctX), want = at != null ? at.toFixed(pricePrecision(at)) : ''\n    if (want !== panicPrice) setPanicPrice(want)\n  }, [expert, panicPctX, panicPrice, panicEdge])"), 'the price no longer follows a typed percentage')
+assert.ok(!ib.includes("onBlur={() => { if (panicPrice !== '') setPanicPctX(null) }}"), "the expert form drops a typed percentage when its box loses focus")
+assert.ok(ib.includes("      setPanicPctX(null)   // a typed percentage goes with the price it gave, or it would write the price again\n      setPanicPrice('')"))
+// every other writer of the price takes the typed percentage away first
+assert.ok(ib.includes("onChange={(e) => { setPanicAuto(false); setPanicPctX(null); setPanicPrice(e.target.value) }}") && ib.includes("onClick={() => { setPanicAuto(false); setPanicPctX(null); setPanicPrice(panicSuggestRaw!) }}") && ib.includes("if (panicAuto) { setPanicPctX(null);"))
+
+// A panic sell asked for but not set: one name, the refusal at the press and all three deposit buttons
+assert.ok(ib.includes("const panicHeld = stopsHere && shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '' || panicPctAsked) && !panicOn\n"))
+assert.ok(ib.includes('    if (panicHeld) {\n      throw new Error(`The panic sell is ticked but not set.'))
+assert.equal(ib.split('|| panicHeld || !!busy} onClick={() => submit(').length - 1, 3, 'a deposit button stays on while a panic sell is asked for but not set')
+assert.equal(ib.split('onClick={() => submit(').length - 1, 3, 'a deposit button the panic sell does not hold')
+// whenever the buttons are held the line under the form says why (the Checker's LOW at 52805c7): every branch of that
+// line above "panicOn" covers a held case, the last of them catching what the others leave; and expert mode, which
+// has no tick box, drops an easy-mode tick whose percentage sets nothing
+{
+  const at = ib.indexOf('<span className="dim recnote">\n            {panicWrong ? panicWrong'), end = ib.indexOf(': panicOn ? <>Sells everything back to', at)
+  assert.ok(at > 0 && end > at)
+  assert.ok(ib.slice(at, end).includes(": panicHeld ? <span className=\"warn\">{panicAuto && !panicPctOk ? 'Enter 1 to 90 — no panic sell is set until then' : 'The pool price has not loaded yet; wait a moment'}</span>\n"), 'a held deposit with no reason under the form')
+  assert.ok(ib.includes('useEffect(() => { if (expert && panicAuto && !panicPctOk) setPanicAuto(false) }, [expert, panicAuto, panicPctOk])'))
+}
+
 console.log('stoppct: ok')

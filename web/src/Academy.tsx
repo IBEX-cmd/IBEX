@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import './docs.css'
 import Wordmark from './Wordmark'
-import { FACTS, route } from './chainfacts'
+import { footChains, route } from './chainfacts'
 import { LESSONS, type Lesson } from './lessons'
 
 const GROUPS: [Lesson['group'], string][] = [['start', 'Getting started'], ['easy', 'Easy mode'], ['expert', 'Expert mode'], ['more', 'More topics']]
@@ -64,7 +64,7 @@ export default function Academy({ onHome }: { onHome: () => void }) {
       </main>
       <footer className="dfoot">
         <button className="dback" onClick={onHome}>← IBEX</button>
-        <span>© 2026 IBEX · Chain {FACTS.id}</span>
+        <span>© 2026 IBEX · {footChains()}</span>
       </footer>
     </div>
   )

@@ -60,8 +60,13 @@ export const pctInRange = (typed: string): boolean => { const n = Number(typed);
  *  2026-12-31: "1,500" read as 1.5 would sign a stop that is in effect none). */
 export const plainPrice = (s: string): string => {
   const t = s.trim()
-  return /,\d{3}(?!\d)/.test(t) ? t : t.replace(',', '.')
+  return thousandsComma(t) ? t : t.replace(',', '.')
 }
+/** A price typed with the page's own thousands comma (a comma followed by exactly three digits): not a number here. */
+export const thousandsComma = (s: string): boolean => /,\d{3}(?!\d)/.test(s.trim())
+/** What a price box says when it holds one (the owner's approved sentence, 2026-12-31): "Enter … as a price" did
+ *  not say that the comma was the trouble. */
+export const COMMA_LINE = 'Write the price without a thousands comma, for example 1500.'
 /** The number a price box holds. The box keeps the text AS TYPED (a box that rewrote "1," to "1." at each key
  *  lost the comma before the three digits came, and read 1,500 as 1.5: the Checker's LOW, 2026-12-31), and every
  *  use of it as a number goes through here: the tick, the percentage beside it, the price written under the form.

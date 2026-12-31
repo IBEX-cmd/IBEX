@@ -6,13 +6,13 @@ import { createHash } from 'node:crypto'
 // AND count, never by whole file: a new one fails until it is moved or listed.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { CHAIN_FACTS, COLOUR_VARS, FACTS, badgeOf, chainOfHash, chainOfHashIn, chartColours, coloursCss, SHIPPED_LINK, SHIPPED_PAGES, isShippedPath, pathOf, relayPath, relayPathOf, route, routeIn, savedKey, stripPrefix, switchLinks, switchLinksIn } from './src/chainfacts.ts'
+import { CHAIN_FACTS, COLOUR_VARS, FACTS, badgeOf, markOf, markOfId, chainOfHash, chainOfHashIn, chartColours, coloursCss, SHIPPED_LINK, SHIPPED_PAGES, isShippedPath, pathOf, relayPath, relayPathOf, route, routeIn, savedKey, stripPrefix, switchLinks, switchLinksIn } from './src/chainfacts.ts'
 
 // today's values, held to the literals they replaced
 assert.deepEqual(FACTS, {
   id: 4663, name: 'Robinhood Chain', scan: 'https://robin.etherscan.io', dexscreener: 'https://dexscreener.com/robinhood',
   gecko: 'robinhood', blob: 'https://byeqiotui2qlazma.public.blob.vercel-storage.com/',
-  lookbackBlocks: [400, 2000, 20000, 200000, 900000], indexStaleBlocks: 6000, routePrefix: '', keyPrefix: '', gasKeptEth: '0.0003', bundled: true, hotPools: true, simulator: true, inSwitch: true, colours: {}, preview: { colour: '#5aa0ff', word: 'blue' }, badge: null,
+  lookbackBlocks: [400, 2000, 20000, 200000, 900000], indexStaleBlocks: 6000, routePrefix: '', keyPrefix: '', gasKeptEth: '0.0003', bundled: true, hotPools: true, simulator: true, inSwitch: true, colours: {}, preview: { colour: '#5aa0ff', word: 'blue' }, badge: null, mark: '/chainmarks/robinhood-chain.jpg',
 })
 // Robinhood Chain's addresses are what they always were, and every hash is Robinhood Chain's
 assert.equal(route('/pools'), '#/pools')
@@ -98,7 +98,7 @@ assert.deepEqual(count({
   'src/net.ts': { chainId: 2, explorer: 1 },            // NET: the chain id in the entry and as its key in CHAINS, and the explorer a wallet is told when the chain is added
   'src/BandChart.tsx': { gecko: 2 },                    // GeckoTerminal's API and page hosts; the chain's name in both comes from FACTS
   'src/lessons.ts': { chainId: 2 },                     // the Academy's captions, word for word from the videos
-  'src/Docs.tsx': { chainId: 1 },                       // one fixed sentence of the Docs ("Chain 4663. Read the source ...")
+  'src/Docs.tsx': { chainId: 1 },                       // one fixed sentence of the Docs ("Robinhood Chain is chain 4663 and Base is chain 8453. ...")
   'api/rpc.js': { blob: 1, chainId: 1 },                // the relay's index host and the one chain it serves: a serverless function with no build step
 }, 'a chain fact is written outside its one place (or an exception went away: update the list)')
 
@@ -840,7 +840,7 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
   for (const bad of [`#/positions/${A}0`, `#/positions/${A.slice(0, 41)}`, '#/positions/javascript:alert(1)', `#/positions/${A}/../x`, '#/positions/%0a', `#/positionsX/${A}`])
     assert.deepEqual(on(4663, bad), ['Other #/x/pools'], `anything but a whole address is not carried: ${bad}`)
   const ui = text['src/ui.tsx']
-  assert.equal(ui.split('{others.map((o) => <a key={o.id} className="cswitch" href={o.href} target="_blank" rel="noopener" title={`Opens IBEX on ${o.name} in a new tab.`}>{o.name}</a>)}').length - 1, 1, 'the link beside the logo: a plain anchor, a new tab, noopener, the chain\'s name as its text, and the owner\'s approved hover text (2026-12-28)')
+  assert.equal(ui.split('{others.map((o) => <a key={o.id} className="cchip cswitch" href={o.href} target="_blank" rel="noopener" title={`Opens IBEX on ${o.name} in a new tab.`}><Mark src={markOfId(o.id)} />{o.name}<span className="cnew" aria-hidden="true">↗</span></a>)}').length - 1, 1, 'the link beside the logo: a plain anchor, a new tab, noopener, the chain\'s name as its text, and the owner\'s approved hover text (2026-12-28)')
   assert.equal((ui.match(/target="_blank"/g) ?? []).length, 1, 'ui.tsx opens one kind of link in a new tab')
   // read at every draw, inside Brand: read once when the page loads, the link would go stale as the visitor moves
   {
@@ -1034,8 +1034,25 @@ assert.equal(FACTS.gasKeptEth, '0.0003')
     assert.throws(() => badgeOf({ badge: bad }), /short plain name|six-digit hex/, `a badge that must be refused: ${JSON.stringify(bad)}`)
   {
     const ui = srcOf('ui.tsx'), wm = srcOf('Wordmark.tsx'), css = srcOf('ibex.css')
-    assert.ok(ui.includes('const BADGE = badgeOf(FACTS)') && ui.includes('if (!BADGE && others.length === 0) return home') && ui.includes('{BADGE && <span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>}'), 'the badge is drawn from something other than the checked entry, or where a chain has none')
+    assert.ok(ui.includes('const BADGE = badgeOf(FACTS)') && ui.includes('if (!BADGE && others.length === 0) return home') && ui.includes('{others.length === 0 && BADGE && <span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>}'), 'the badge is drawn from something other than the checked entry, or where a chain has none')
     assert.equal(ui.split('cbadge').length - 1, 1, 'the badge is drawn once')
+    // the chips beside the logo, drawn only where another chain is shown: this chain's own, with its name from its
+    // entry, and each mark a file of this site drawn unchanged at 22px (Robinhood Chain's rules ask for 20 at least)
+    assert.ok(ui.includes('{others.length > 0 && <span className="cchip chere"><Mark src={MARK} />{FACTS.name}</span>}') && ui.includes('const MARK = markOf(FACTS)'), "this chain's chip")
+    assert.ok(ui.includes('const Mark = ({ src }: { src: string | null }) => (src ? <img className="cmark" src={src} alt="" width={22} height={22} /> : null)'), 'a mark is drawn another way')
+    assert.equal(ui.split('<img').length - 1, 1, 'ui.tsx draws one kind of image')
+    // the chips took about 200px of the app's bar: its address box starts narrow and grows to its old 380px, so the
+    // row does not break at laptop widths (measured one row from 1060px with no wallet connected); phones keep their rule
+    assert.ok(css.includes('@media (min-width: 641px) {\n  .anav .addr { flex: 1 1 140px; min-width: 120px; max-width: 380px; }\n}\n'), "the app bar's address box no longer gives way to the chips")
+    assert.ok(css.includes('.cchip .cmark { display: block; width: 22px; height: 22px; margin-left: -7px; }') && !/\.cmark[^}]*(border-radius|filter|opacity|transform)/.test(css), "a chain's mark is resized, rounded or tinted")
+    for (const f of Object.values(CHAIN_FACTS)) {
+      const m = markOf(f)
+      if (m !== null) assert.ok(readFileSync(new URL(`./public${m}`, import.meta.url)).length > 0, `chain ${f.id}'s mark is not a file of the site`)
+    }
+    assert.equal(markOf({ mark: null }), null)
+    assert.equal(markOfId(1), null, 'a chain that is not in the table has no mark')
+    for (const bad of ['https://x.example/a.svg', '//x.example/a.svg', '/chainmarks/../x.svg', '/chainmarks/a.gif', 'chainmarks/a.svg', '/chainmarks/A.svg', '/chainmarks/a.svg?x', 7, undefined])
+      assert.throws(() => markOf({ mark: bad }), /a file under \/chainmarks\//, `a mark that must be refused: ${String(bad)}`)
     assert.ok(ui.includes('<span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>'), 'the badge shows something other than its name on its ground, in its text colour')
     assert.ok(css.includes('.bword .ldot { fill: var(--ib-dot, #B9F511); }'), "the bar's dot does not fall back to the brand lime")
     // the wordmark of the landing page, the Docs and the Academy keeps its lime dot: only the bar's logo has the class

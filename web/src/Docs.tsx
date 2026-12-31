@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { client } from './chain'
 import { fetchFlowFees, fetchListingState, fetchV4HookListingOpen, fetchV4ListingOpen, fetchV4ObservedListingState, READ_TANK, V4_OBSERVED_ADAPTER, ZAP_V4, type FlowFees } from './vaultdata'
 import Wordmark from './Wordmark'
-import { CHAIN_FACTS, FACTS, route } from './chainfacts'
+import { CHAIN_FACTS, FACTS, footChains, route } from './chainfacts'
 
 const VAULT = '0xa5D95aF71BBA66b1f3B31DB657b5fA76F9c5f8Ed'
 const GAS_BANK = '0x78F6e54Bd2bd433AC13Ac7eb55E7321a34C68Fa1'
@@ -813,7 +813,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           two tokens. <i>Capacity</i> is the amount you can deposit before your own size starts to cut your return.
         </p>
         <p>
-          <strong>2. Try it on the past.</strong> Open a pool and press <i>Simulate</i>.
+          <strong>2. Try it on the past.</strong> On Robinhood Chain, open a pool and press <i>Simulate</i>.
           Pick a period, a band width and an amount, and see what that band would have done, with keeper
           gas and IBEX&apos;s fees taken off. The past is not a forecast.
         </p>
@@ -2148,7 +2148,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           <a href={scan2(ADMIN)} target="_blank" rel="noreferrer"><code>{ADMIN}</code></a>.
         </p>
         <p className="dsmall">
-          Chain 4663. Read the source on the explorer before you deposit.
+          Robinhood Chain is chain 4663 and Base is chain 8453. Read the source on the explorer before you deposit.
         </p>
         <p>
           The admin timelock is the only thing that can change the vault. It
@@ -2356,7 +2356,7 @@ export default function Docs({ onHome, scrollTo = null }: {
       <footer className="dfoot">
         <button className="dback" onClick={onHome}>← IBEX</button>
         <span>
-          © 2026 IBEX · Chain {FACTS.id} ·{' '}
+          © 2026 IBEX · {footChains()} ·{' '}
           <a href="https://github.com/IBEX-cmd/IBEX" target="_blank" rel="noreferrer">GitHub</a>
         </span>
       </footer>

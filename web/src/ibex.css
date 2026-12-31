@@ -49,6 +49,11 @@ a.vtab { text-decoration: none; }
   font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .addr:focus { outline: none; border-color: var(--ib-green-dim, #1f7a4c); }
+/* in the app's bar the box gives way before the row breaks (the chips beside the logo took about 200px of it):
+   it starts narrow and grows to its old width where there is room. Phones keep their own rule, below */
+@media (min-width: 641px) {
+  .anav .addr { flex: 1 1 140px; min-width: 120px; max-width: 380px; }
+}
 
 .err {
   margin: 14px 0 0; padding: 10px 13px; border-radius: 8px;
@@ -337,8 +342,14 @@ button.act.newpos { margin-left: 12px; }
 .bword .ldot { fill: var(--ib-dot, #B9F511); }
 /* a chain's badge beside the logo (its two colours come from the chain's entry) */
 .bbrandrow { display: flex; align-items: center; gap: 10px; }
-.cswitch { font: 500 12px/1 system-ui, sans-serif; color: #8a968f; text-decoration: none; white-space: nowrap; }
-.cswitch:hover { color: #e8efe9; text-decoration: underline; }
+/* the chains beside the logo: this chain's chip filled, each other chain's outlined (it opens in a new tab). A
+   chain's mark is drawn unchanged: no rounding, no tint, nothing over it */
+.cchip { display: inline-flex; align-items: center; gap: 8px; height: 30px; box-sizing: border-box; padding: 0 11px; border-radius: 8px; font: 500 13px/1 system-ui, sans-serif; white-space: nowrap; text-decoration: none; }
+.cchip .cmark { display: block; width: 22px; height: 22px; margin-left: -7px; }
+.chere { background: #16201b; color: #e8efe9; }
+.cswitch { border: 1px solid var(--ib-line, #1e2b25); color: #c5cfc8; }
+.cswitch:hover { color: #fff; border-color: #3a4841; }
+.cnew { color: #8a968f; font-size: 12px; margin-left: -3px; }
 .cbadge { font: 600 12px/1 system-ui, sans-serif; letter-spacing: 0.02em; padding: 5px 9px; border-radius: 6px; white-space: nowrap; }
 .vmark { display: inline-flex; align-items: center; gap: 7px; }
 .vmark img { border-radius: 4px; display: block; }
@@ -450,6 +461,11 @@ button.act.newpos { margin-left: 12px; }
 .tkletter { display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--ib-dim, #8b9a92); border: 1px solid var(--ib-line, #1e2b25); box-sizing: border-box; }
 .prname { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .pnamebtn { background: none; border: 0; padding: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--ib-text, #dfe7e2); cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* at phone width a pool's name wraps onto a second line: cut short, two pools of one pair read alike. A word wider
+   than the box breaks inside itself, so a long token name never runs on into the figures */
+@media (max-width: 640px) {
+  .pnamebtn { white-space: normal; overflow: visible; overflow-wrap: break-word; max-width: 100%; }
+}
 .ptags { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--ib-dim, #8b9a92); }
 /* short tags in small capitals (owner saw and kept that look, 2026-11-29); a warning reads as a sentence */
 .ptag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; letter-spacing: 0.07em; text-transform: uppercase; }

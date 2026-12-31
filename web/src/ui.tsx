@@ -1,9 +1,14 @@
 import { Logo } from './Wordmark'
-import { FACTS, badgeOf, switchLinks } from './chainfacts'
+import { FACTS, badgeOf, markOf, markOfId, switchLinks } from './chainfacts'
 
 const BADGE = badgeOf(FACTS)
+const MARK = markOf(FACTS)
 
-/** The dark-theme brand button (board + dashboard navs), and beside it the chain's badge where the chain has one. */
+/** A chain's own mark, unchanged, at the size its owner's rules allow (22px: Robinhood Chain's least is 20). */
+const Mark = ({ src }: { src: string | null }) => (src ? <img className="cmark" src={src} alt="" width={22} height={22} /> : null)
+
+/** The dark-theme brand button (board + dashboard navs). Beside it, where another chain is shown: this chain's chip
+ *  and a chip for each other chain; where none is, the chain's badge if it has one. */
 export function Brand({ onHome }: { onHome: () => void }) {
   const home = (
     <button className="bbrand" onClick={onHome} aria-label="IBEX — home">
@@ -16,8 +21,9 @@ export function Brand({ onHome }: { onHome: () => void }) {
   return (
     <span className="bbrandrow">
       {home}
-      {BADGE && <span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>}
-      {others.map((o) => <a key={o.id} className="cswitch" href={o.href} target="_blank" rel="noopener" title={`Opens IBEX on ${o.name} in a new tab.`}>{o.name}</a>)}
+      {others.length === 0 && BADGE && <span className="cbadge" style={{ background: BADGE.colour, color: BADGE.onColour }}>{BADGE.text}</span>}
+      {others.length > 0 && <span className="cchip chere"><Mark src={MARK} />{FACTS.name}</span>}
+      {others.map((o) => <a key={o.id} className="cchip cswitch" href={o.href} target="_blank" rel="noopener" title={`Opens IBEX on ${o.name} in a new tab.`}><Mark src={markOfId(o.id)} />{o.name}<span className="cnew" aria-hidden="true">↗</span></a>)}
     </span>
   )
 }

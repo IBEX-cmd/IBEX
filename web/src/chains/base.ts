@@ -19,4 +19,5 @@ export const BASE_FACTS: ChainFacts = {
   colours: { accent: '#96c0ff', fill: '#5b9dff', onFill: '#04101f', accentDim: '#3068d0', bandEdge: '#5b9dff', selBg: '#101a2e66', dot: '#96c0ff' },
   preview: { colour: '#e8efe9', word: 'white' },
   badge: { text: 'Base', colour: '#0000ff', onColour: '#ffffff' },
+  mark: '/chainmarks/base.svg',
 }

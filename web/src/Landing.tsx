@@ -2,7 +2,7 @@ import './landing.css'
 import hero from './assets/ibex-hero.webp'
 import tagline from './assets/ibex-tagline.png'
 import Wordmark from './Wordmark'
-import { FACTS, route, SHIPPED_LINK, switchLinks } from './chainfacts'
+import { FACTS, footChains, route, SHIPPED_LINK, switchLinks } from './chainfacts'
 import { NET } from './net'
 
 /** Deliberately spare. The lockup and the photograph carry it; anything that
@@ -49,7 +49,7 @@ export default function Landing({ onLaunch }: { onLaunch: () => void }) {
           </svg>
           AI-assisted band recommendations
         </span>
-        <span className="muted">© 2026 IBEX · Chain {FACTS.id}</span>
+        <span className="muted">© 2026 IBEX · {footChains()}</span>
       </footer>
     </div>
   )

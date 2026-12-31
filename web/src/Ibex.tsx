@@ -25,7 +25,7 @@ import { closeIntoOne, PendingSales } from './ZapOutFlow'
 import { TxReplaced } from './replaced'
 import { centred, CURVE_WEIGHTS, MAX_CURVE_RANGES, previewRanges, recutCostWei, recutGas, TRACK_GAS, SHAPE_BLURB, ShapeGlyph, shapeName, type ShapeRange } from './shapes'
 import { WrongNetwork } from './network'
-import { allowanceUnderFee, cleanPct, pctInRange, pctText, pctToPrice, pctUnder, readPrice, type PoolFee } from './stopfee'
+import { allowanceUnderFee, cleanPct, COMMA_LINE, pctInRange, pctText, pctToPrice, pctUnder, readPrice, thousandsComma, type PoolFee } from './stopfee'
 import { AccountChanged, confirmedTxs, connect, disconnect, errText, inRun, MOVED_STEP_LINE, WalletMoved, isUserRejection, hasWallet, hasWalletConnect, restore, sendTx, useAccount, useTabState, WATCH_BUTTON, WATCH_LINE, type WalletKind } from './wallet'
 import { fetchReferralStats, referralLink, referrerFor, type ReferralStats } from './referral'
 import './ibex.css'
@@ -800,7 +800,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   // sits on the far side of the order from the fill (below the price for a sell) and the
   // allowance is 0.1-10 %
   const stopWrong = stopPrice === '' ? null
-    : stopTick === null ? 'Enter the stop as a price'
+    : stopTick === null ? (thousandsComma(stopPrice) ? COMMA_LINE : 'Enter the stop as a price')
     : !pool ? null
     : (contractSell ? stopTick >= pool.tick - vp.tickSpacing : stopTick <= pool.tick + vp.tickSpacing)
       ? 'The stop must sit below the current price, not at or above it'
@@ -938,19 +938,24 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
   const panicSuggest = panicSuggestRaw != null ? fmtShown(Number(panicSuggestRaw)) : null
   // ticked: the price follows the band and the percentage; a percentage that is not 1–90 arms nothing
   useEffect(() => { if (panicAuto) { setPanicPctX(null); if (!panicPctOk) setPanicPrice(''); else if (panicSuggestRaw != null) setPanicPrice(panicSuggestRaw) } }, [panicAuto, panicSuggestRaw, panicPctOk])
-  // expert mode's typed percentage: gone when the mode changes; and when it gave no price because the pool was not
-  // read yet, the price is written once the band's edge is known (then the box shows what the price gives)
+  // expert mode's typed percentage: gone when the mode changes. While it stands it is what the user asked for, and the
+  // price follows it: when the band's edge moves (another width, a price that moved, a pool read at last) the price is
+  // worked out again from the percentage. A typed price takes the percentage away, and then the price is what stands
+  // and the percent box shows what it gives (Verify, 2026-12-31: 3% typed, the band widened, the form showed 0.1%)
   useEffect(() => { if (!expert) setPanicPctX(null) }, [expert])
+  // easy mode's tick with a percentage that is not 1-90 sets nothing, and expert mode has no tick box to untick: there
+  // it is dropped, or the form would hold the deposit with two empty boxes and no reason (the Checker, 2026-12-31)
+  useEffect(() => { if (expert && panicAuto && !panicPctOk) setPanicAuto(false) }, [expert, panicAuto, panicPctOk])
   useEffect(() => {
-    if (!expert || panicPctX == null || panicPrice !== '') return
-    const at = pctToPrice(panicEdge, panicPctX)
-    if (at != null) { setPanicPrice(at.toFixed(pricePrecision(at))); setPanicPctX(null) }
+    if (!expert || panicPctX == null) return
+    const at = pctToPrice(panicEdge, panicPctX), want = at != null ? at.toFixed(pricePrecision(at)) : ''
+    if (want !== panicPrice) setPanicPrice(want)
   }, [expert, panicPctX, panicPrice, panicEdge])
   // easy mode has no price field: a price typed in expert mode becomes the auto value there
   // (or, were it unsettable, the box would show armed with an uneditable refusal under it)
   useEffect(() => { if (!expert && panicPrice !== '' && !panicAuto) setPanicAuto(true) }, [expert, panicPrice, panicAuto])
   const panicWrong = panicPrice === '' ? null
-    : panicTick === null ? 'Enter the panic sell as a price'
+    : panicTick === null ? (thousandsComma(panicPrice) ? COMMA_LINE : 'Enter the panic sell as a price')
     : !panicBand ? null
     // outside the band on the side the price falls to, with a spacing to spare (the band's
     // edges snap to the spacing); the diamond refuses a stop inside the band or already past
@@ -1302,6 +1307,10 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
       + 'been delisted; existing positions and withdrawals are unaffected.')
   }
 
+  // a panic sell that is asked for (ticked, a price typed, or a percentage typed) but not set: the deposit buttons are
+  // off while it stands, with the reason under the form, and a press is refused as before
+  const panicHeld = stopsHere && shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '' || panicPctAsked) && !panicOn
+
   /** 'zap' sells the slice the band doesn't need and deposits both sides;
    *  'single' places the one token as a range order (auto-rebalance forced
    *  off, or the keeper would re-centre the fill); 'both' deposits as typed. */
@@ -1309,7 +1318,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
     // A panic sell that is asked for but not armed must stop the deposit, not be dropped in
     // silence (owner, 2026-10-05: a ticked box, a deposit, no stop and no message). Nothing
     // has been sent at this point.
-    if (stopsHere && shape === STRATEGY_SPOT && (panicAuto || panicPrice !== '' || panicPctAsked) && !panicOn) {
+    if (panicHeld) {
       throw new Error(`The panic sell is ticked but not set. ${(panicWrong ?? ((panicPctAsked ? !pctInRange(panicPctX!) : !panicPctOk) ? 'Its percentage must be 1 to 90' : 'The pool price has not loaded yet; wait a moment')).replace(/\.$/, '')}. Fix it or untick the box, then deposit again. Nothing was sent.`)
     }
     console.info(`deposit mode=${mode} panicOn=${panicOn} panicAuto=${panicAuto} panicPrice=${panicPrice || '(empty)'} panicTick=${panicTick} pct=${panicPct} expert=${expert} shape=${shape}`)
@@ -1468,6 +1477,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
           await new Promise((r) => setTimeout(r, 1500))
         }
       }
+      setPanicPctX(null)   // a typed percentage goes with the price it gave, or it would write the price again
       setPanicPrice('')   // the box stays as the user left it (persisted); the next form re-prices it
     }
     readsPaid.current = false
@@ -1943,8 +1953,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               <span className="panicpct">
                 <input className="pct" value={panicPctX ?? pctText(pctUnder(panicEdge, readPrice(panicPrice)))} aria-label="percent under the band" inputMode="decimal"
                   onChange={(e) => { const v = cleanPct(e.target.value), at = pctToPrice(panicEdge, v)
-                    setPanicAuto(false); setPanicPctX(v === '' ? null : v); setPanicPrice(at != null ? at.toFixed(pricePrecision(at)) : '') }}
-                  onBlur={() => { if (panicPrice !== '') setPanicPctX(null) }} />
+                    setPanicAuto(false); setPanicPctX(v === '' ? null : v); setPanicPrice(at != null ? at.toFixed(pricePrecision(at)) : '') }} />
                 <span>% under the band, to</span>
                 <input className="price" value={panicPrice} placeholder="no panic sell" aria-label="panic sell price" inputMode="decimal"
                   onChange={(e) => { setPanicAuto(false); setPanicPctX(null); setPanicPrice(e.target.value) }} />
@@ -1968,6 +1977,8 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
               // ticked with a percentage that is not 1–90: nothing is armed, and the line says so
               : !expert && panicAuto && !panicPctOk ? <span className="warn">Enter 1 to 90 — no panic sell is set until then</span>
               : panicPctAsked && panicPrice === '' ? <span className="warn">{pctInRange(panicPctX!) ? 'The pool price has not loaded yet; wait a moment' : 'Enter 1 to 90 — no panic sell is set until then'}</span>
+              // any other case in which the deposit is held (ticked and the pool not read yet): the reason the press gives
+              : panicHeld ? <span className="warn">{panicAuto && !panicPctOk ? 'Enter 1 to 90 — no panic sell is set until then' : 'The pool price has not loaded yet; wait a moment'}</span>
               : panicOn ? <>Sells everything back to {quote.symbol} once {vp.venue === 'v4' ? <>the price ({stopPrices(vp)})</> : 'the price (live and its 5-minute average)'} is below {readPrice(panicPrice).toLocaleString(undefined, { maximumFractionDigits: pricePrecision(readPrice(panicPrice)) })}, within {STOP_DEFAULT_BPS / 100}% of the fair price — the one swap IBEX makes, because you asked for it. If the pool cannot absorb the sale, it waits and tries again each cycle.{stopFeeNote(fees)} One more signature after the deposit.</>
               : expert ? <>Optional: a price below the band at which the keeper gives up and sells everything back to {quote.symbol}.
                   {panicEdge != null && <> The band's lower edge is ≈{fmtShown(panicEdge)} {priceLabel(vp)} today;{' '}
@@ -2072,7 +2083,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         <div className="deprow onesided">
           <div className="depchoice">
             {plan && (
-              <button className="act primaryact" disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || !!busy} onClick={() => submit('zap')}>
+              <button className="act primaryact" disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || panicHeld || !!busy} onClick={() => submit('zap')}>
                 Balance &amp; deposit{panicOn ? ' + panic sell' : ''}
               </button>
             )}
@@ -2087,7 +2098,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
             </span>
           </div>
           <div className="depchoice">
-            <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || !!busy} onClick={() => submit('single')}>
+            <button className={`act ${plan ? '' : 'primaryact'}`} disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || panicHeld || !!busy} onClick={() => submit('single')}>
               Deposit one-sided{panicOn ? ' + panic sell' : ''}
             </button>
             <span className="dim depnote">
@@ -2105,7 +2116,7 @@ function DepositForm({ vp, account, balances, recs, recAge, expert, onExpert, ru
         </div>
       ) : (
         <div className="deprow">
-          <button className="act primaryact" disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || ownPending || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
+          <button className="act primaryact" disabled={bad || tooSmall || shortTok !== null || readsUnfunded || capWrong !== null || ownPending || panicHeld || !!busy} onClick={() => submit(zapping ? 'zap' : 'both')}>
             {zapping ? 'Balance & deposit' : 'Deposit both tokens'}{panicOn ? ' + panic sell' : ''}
           </button>
           <span className="dim depnote">
@@ -4557,7 +4568,7 @@ export default function Ibex({ onHome, focusPoolId, simulate, onBoard, view, rep
                           // guessing (2026-10-03: a panic sell typed inside the band)
                           const why = ok ? null
                             : stopEdit.price === '' ? (spot && stopEdit.pct !== '' && !pctInRange(stopEdit.pct) ? 'Its percentage must be 1 to 90' : null)
-                            : t === null ? 'Enter a price'
+                            : t === null ? (thousandsComma(stopEdit.price) ? COMMA_LINE : 'Enter a price')
                             : !beyond ? (spot
                                 ? `Below the band — its lower edge is ${shownAt(inv ? p.tickUpper : p.tickLower)}`
                                 : `Beyond the order on its far side from the fill — past ${shownAt(p.sellSide ? p.tickLower : p.tickUpper)}`)

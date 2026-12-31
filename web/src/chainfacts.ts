@@ -45,8 +45,12 @@ export type ChainFacts = {
    *  It must stand apart from the chain's band colour. */
   preview: { colour: string; word: string }
   /** the label beside the logo on this chain's app pages, with its ground and its text colour; null: none, which
-   *  is the chain a visitor lands on. */
+   *  is the chain a visitor lands on. Drawn only where NO other chain is shown: where one is, the bar draws the
+   *  chains' chips instead, so with two chains in the switch no page draws a badge. */
   badge: { text: string; colour: string; onColour: string } | null
+  /** the chain's own published mark, a file of this site under public/chainmarks/, drawn unchanged beside the
+   *  chain's name in the bar; null: the name alone. */
+  mark: string | null
 }
 
 /** The colours a chain may set, and the style variable each one is. `fill` is a button, a bar or an outline, `onFill`
@@ -94,6 +98,13 @@ export const badgeOf = (f: Pick<ChainFacts, 'badge'>): { text: string; colour: s
   return { text: b.text, colour: b.colour, onColour: b.onColour }
 }
 
+/** A chain's mark as the bar draws it, or null: a file of this site's own chainmarks folder and nothing else. */
+export const markOf = (f: Pick<ChainFacts, 'mark'>): string | null => {
+  if (f.mark === null) return null
+  if (typeof f.mark !== 'string' || !/^\/chainmarks\/[a-z0-9-]+\.(svg|jpg|png)$/.test(f.mark)) throw new Error('a mark is a file under /chainmarks/')
+  return f.mark
+}
+
 const ROBINHOOD: ChainFacts = {
   id: 4663,
   name: 'Robinhood Chain',
@@ -114,6 +125,7 @@ const ROBINHOOD: ChainFacts = {
   colours: {},
   preview: { colour: '#5aa0ff', word: 'blue' },
   badge: null,
+  mark: '/chainmarks/robinhood-chain.jpg',
 }
 
 export const CHAIN_FACTS: Record<number, ChainFacts> = { 4663: ROBINHOOD, ...MORE_FACTS }
@@ -175,6 +187,11 @@ export const switchLinksIn = (table: Record<number, Pick<ChainFacts, 'id' | 'nam
   return Object.values(table).filter((f) => f.id !== here.id && f.inSwitch).map((f) => ({ id: f.id, name: f.name, href: routeOn(f, path) }))
 }
 export const switchLinks = (hash: string) => switchLinksIn(CHAIN_FACTS, FACTS, hash)
+/** What the footers of the landing page, the Docs and the Video Academy say after the year: both chains' names while
+ *  another chain is in the switch (the owner's approved words), and this chain's id as before otherwise. */
+export const footChains = (): string => (switchLinks('/pools').length > 0 ? 'Robinhood Chain and Base' : `Chain ${FACTS.id}`)
+/** The mark of a chain of the table, by its id; null where the chain has none or is not in the table. */
+export const markOfId = (id: number): string | null => (CHAIN_FACTS[id] ? markOf(CHAIN_FACTS[id]) : null)
 
 /** A hash without a chain's prefix, as the router and the link readers know it: with prefix '/x', '#/x/pools'
  *  is '#/pools', and the prefix alone ('#/x') is that chain's first page, '#/'. Robinhood Chain's prefix is '', so
