@@ -813,7 +813,7 @@ export default function Docs({ onHome, scrollTo = null }: {
           two tokens. <i>Capacity</i> is the amount you can deposit before your own size starts to cut your return.
         </p>
         <p>
-          <strong>2. Try it on the past.</strong> On Robinhood Chain, open a pool and press <i>Simulate</i>.
+          <strong>2. Try it on the past.</strong> Open a pool and press <i>Simulate</i>.
           Pick a period, a band width and an amount, and see what that band would have done, with keeper
           gas and IBEX&apos;s fees taken off. The past is not a forecast.
         </p>
@@ -866,8 +866,8 @@ export default function Docs({ onHome, scrollTo = null }: {
         </p>
         <p>
           What is different on Base: the pools are on Uniswap V3 and Uniswap V4. There is no up., no
-          gauge and no UP, so every pool on Base earns swap fees. There is no Hot pools list and no
-          Simulator on Base yet, and listing a pool yourself is not open there yet.
+          gauge and no UP, so every pool on Base earns swap fees. There is no Hot pools list on
+          Base yet, and listing a pool yourself is not open there yet.
         </p>
         <p>
           The link beside the logo opens the other chain&apos;s pages in a new tab. Your wallet must be on
@@ -876,7 +876,7 @@ export default function Docs({ onHome, scrollTo = null }: {
         <p>
           The rest of these Docs hold for both chains, with these exceptions, which are about Robinhood
           Chain only: up., gauges and UP; listing a pool yourself and community pools, with their caps
-          and the charge for price reads; the Hot pools list and the Simulator; the stock tokens
+          and the charge for price reads; the Hot pools list; the stock tokens
           described there, which are Robinhood&apos;s; and the API for AI agents.
         </p>
         </Sec>

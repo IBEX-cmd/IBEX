@@ -32,8 +32,7 @@ export default function Academy({ onHome }: { onHome: () => void }) {
         </p>
         {/* the owner's approved line (2026-12-29, the list's A8) */}
         <p className="dsmall">
-          These videos show IBEX on Robinhood Chain. On Base the app works the same way, without up., UP and
-          the Simulator.
+          These videos show IBEX on Robinhood Chain. On Base the app works the same way, without up. and UP.
         </p>
         {GROUPS.map(([g, name]) => (
           <section key={g}>
